@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Native Tactics: problem report collector.
+# Native Tactics: problem report collector (Claude, 2026-11-07).
 # Builds one zip on the Desktop with what is needed to look into a player's problem: a crash, a freeze, or something
 # that "just does not work" (mouse, keyboard, gamepad) without any error. Plain macOS tools only (no Python needed).
 #
@@ -19,17 +19,35 @@ set -u
 export LC_ALL=C
 RUNTIME_GLOB='Contents/Resources/*/build/*-native'
 
-runtime_root() {   # the app's runtime folder: the one with game_env.json
+runtime_root() {   # the app's runtime folder: the one with game_env.json (stm-native / macnativegames)
   local app=$1 d
   for d in "$app"/Contents/Resources/*(N/); do [[ -f $d/game_env.json ]] && { print -r -- $d; return 0; }; done
   return 1
 }
-running_app() {    # app bundle of a running game runtime, if any
+app_kind() {       # stm | nxnative | wizard
+  local app=$1
+  if runtime_root "$app" >/dev/null 2>&1; then print -r -- stm; return 0; fi
+  if [[ -x "$app/Contents/MacOS/dmhost" && -d "$app/Contents/Resources/dm" ]]; then print -r -- nxnative; return 0; fi
+  if [[ -x "$app/Contents/MacOS/NativeTactics" ]]; then print -r -- wizard; return 0; fi
+  return 1
+}
+nx_title_id() {    # read "game": "0100..." from Contents/Resources/dm/launcher.json
+  local lj="$1/Contents/Resources/dm/launcher.json"
+  [[ -f $lj ]] && sed -n 's/.*"game"[[:space:]]*:[[:space:]]*"\([0-9A-Fa-f]*\)".*/\1/p' "$lj" | head -1
+}
+running_app() {    # app bundle of a running game runtime (stm-native or nxnative dmhost), if any
   local line
-  line=$(pgrep -fl 'Contents/Resources/[^/]*/build/[^/]*-native' 2>/dev/null | head -1) || return 1
-  [[ -n $line ]] || return 1
-  line=${line#* }; line=${line%%/Contents/Resources/*}
-  [[ -d $line ]] && print -r -- $line
+  line=$(pgrep -fl 'Contents/Resources/[^/]*/build/[^/]*-native' 2>/dev/null | head -1)
+  if [[ -n $line ]]; then
+    line=${line#* }; line=${line%%/Contents/Resources/*}
+    [[ -d $line ]] && { print -r -- $line; return 0; }
+  fi
+  line=$(pgrep -fl 'Contents/MacOS/dmhost' 2>/dev/null | head -1)
+  if [[ -n $line ]]; then
+    line=${line#* }; line=${line%%/Contents/MacOS/dmhost*}
+    [[ -d $line ]] && { print -r -- $line; return 0; }
+  fi
+  return 1
 }
 env_value() {      # env_value <game_env.json> <NAME>: a string value from the flat JSON object (no Python on purpose)
   sed -n "s/.*\"$2\"[[:space:]]*:[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p" "$1" | head -1
@@ -54,6 +72,7 @@ command_file() {     # STM_REPORT_COMMAND_FILE: tests only
 is_running() {     # is_running <App.app>
   local exe
   for exe in "$1"/${~RUNTIME_GLOB}(N); do pgrep -f -- "$exe" >/dev/null 2>&1 && return 0; done
+  [[ -x "$1/Contents/MacOS/dmhost" ]] && pgrep -f -- "$1/Contents/MacOS/dmhost" >/dev/null 2>&1 && return 0
   return 1
 }
 supports() {       # supports <App.app> <command>: the runtime binary knows this exact diagnostic command
@@ -84,9 +103,11 @@ case $cmd in
 find-app)
   app=$(running_app) && { print -r -- $app; exit 0; }
   dir=${2:-$PWD}
-  for app in "$dir"/*.app(N/) /Applications/*.app(N/) "$HOME"/Downloads/*.app(N/); do
-    runtime_root "$app" >/dev/null 2>&1 && [[ -n $(print -r -- "$app"/${~RUNTIME_GLOB}(N)) ]] && { print -r -- $app; exit 0; }
+  for app in "$dir"/*.app(N/) "$HOME/Library/Application Support/NativeTactics/Games"/*.app(N/) /Applications/*.app(N/) "$HOME"/Downloads/*.app(N/); do
+    kind=$(app_kind "$app" 2>/dev/null) || continue
+    [[ $kind == stm || $kind == nxnative ]] && { print -r -- $app; exit 0; }
   done
+  [[ -d "/Applications/Native Tactics.app" ]] && { print -r -- "/Applications/Native Tactics.app"; exit 0; }
   exit 1 ;;
 snap)
   app=$2; tmp=$(mktemp -d "${TMPDIR:-/tmp}/stm-report.XXXXXX") || exit 1
@@ -95,46 +116,72 @@ snap)
   fi
   print -r -- $tmp ;;
 collect)
-  app=$2; category=${3:-"(not given)"}; note=${4:-""}; snapdir=${5:-""}
-  root=$(runtime_root "$app") || { print -u2 "not a Native Tactics game app: $app"; exit 2; }
+  app=${2%/}; category=${3:-"(not given)"}; note=${4:-""}; snapdir=${5:-""}
+  kind=$(app_kind "$app") || { print -u2 "not a Native Tactics game app: $app"; exit 2; }
   stamp=$(date +%Y%m%d-%H%M%S); name="NativeTactics-report-$stamp"
   work=$(mktemp -d "${TMPDIR:-/tmp}/stm-report.XXXXXX")/$name; mkdir -p $work/logs $work/crash
-  logs=$(logs_dir $root); running=no; is_running "$app" && running=yes
-  # a freeze: ask every game thread what it waits for (lands in the log), when this runtime knows the command
-  if [[ $running == yes ]] && [[ $category == *авис* || $category == *[Ff]reeze* ]] && supports "$app" threads; then
-    send "$app" threads && sleep 2
+  running=no; is_running "$app" && running=yes
+  root=""; logs=""; exe=""; tid=""
+  if [[ $kind == stm ]]; then
+    root=$(runtime_root "$app")
+    logs=$(logs_dir $root)
+    exe=$(print -r -- "$app"/${~RUNTIME_GLOB}(N[1]))
+    # a freeze: ask every game thread what it waits for (lands in the log), when this runtime knows the command
+    if [[ $running == yes ]] && [[ $category == *авис* || $category == *[Ff]reeze* ]] && supports "$app" threads; then
+      send "$app" threads && sleep 2
+    fi
+    if [[ -n $snapdir && -f $snapdir/game-frame.png ]] && png_done $snapdir/game-frame.png; then cp $snapdir/game-frame.png $work/
+    elif [[ $running == yes ]] && send "$app" "shot $work/game-frame.png"; then
+      for i in {1..40}; do png_done $work/game-frame.png && break; sleep 0.25; done
+    fi
+    for f in $logs/*.log(N); do log_part $f $work/logs/${f:t}; done
+  elif [[ $kind == nxnative ]]; then
+    logs=${STM_REPORT_LOGS_DIR:-$HOME/Library/Logs/nxnative}
+    exe="$app/Contents/MacOS/dmhost"
+    tid=$(nx_title_id "$app")
+    if [[ -n $tid ]]; then
+      for f in $logs/${tid}*.log(N); do log_part $f $work/logs/${f:t}; done
+    else
+      for f in $logs/*.log(Nom[1,3]); do log_part $f $work/logs/${f:t}; done
+    fi
+  else
+    logs=${STM_REPORT_LOGS_DIR:-$HOME/Library/Logs/nxnative}
+    exe="$app/Contents/MacOS/NativeTactics"
+    for f in $logs/*.log(Nom[1,5]); do log_part $f $work/logs/${f:t}; done
   fi
-  if [[ -n $snapdir && -f $snapdir/game-frame.png ]] && png_done $snapdir/game-frame.png; then cp $snapdir/game-frame.png $work/
-  elif [[ $running == yes ]] && send "$app" "shot $work/game-frame.png"; then
-    for i in {1..40}; do png_done $work/game-frame.png && break; sleep 0.25; done
-  fi
-  for f in $logs/*.log(N); do log_part $f $work/logs/${f:t}; done
   { print "== error lines (first 300) =="
-    cat $work/logs/*.log(N) 2>/dev/null | grep -n -E '\[[a-z-]+\] signal=|FAIL:|host abort|runtime_fail|fatal|panic|assert|crash|exception' | grep -v 'crash observer initialized' | head -300
+    cat $work/logs/*.log(N) 2>/dev/null | grep -n -i -E '\[[a-z-]+\] signal=|FAIL:|host abort|runtime_fail|fatal|panic|assert|crash|exception' | grep -v 'crash observer initialized' | head -300
   } > $work/errors.txt
   { print "== input lines, last 400 (mouse / keyboard / pad / click-walk) =="
     for f in $work/logs/*.log(N); do
-      print -r -- "-- ${f:t}: $(grep -c -E '\[(mario-mouse|mario-point|mario-nav|mario-input|totk-input|input)\]' $f) input line(s) in the saved part"
-      grep -E '\[(mario-mouse|mario-point|mario-nav|mario-input|totk-input|input)\]' $f | tail -400
+      print -r -- "-- ${f:t}: $(grep -c -E '\[(mario-mouse|mario-point|mario-nav|mario-input|totk-input|input|nt-report)\]|rdr (mouse|ui mouse|prompts|wheel)' $f) input line(s) in the saved part"
+      grep -E '\[(mario-mouse|mario-point|mario-nav|mario-input|totk-input|input|nt-report)\]|rdr (mouse|ui mouse|prompts|wheel)' $f | tail -400
     done
   } > $work/input-summary.txt
-  for f in $HOME/Library/Logs/DiagnosticReports/*-native*.ips(N.mh-72); do redact < $f > $work/crash/${f:t}; done
+  for f in $HOME/Library/Logs/DiagnosticReports/*-native*.ips(N.mh-72) $HOME/Library/Logs/DiagnosticReports/dmhost*.ips(N.mh-72) $HOME/Library/Logs/DiagnosticReports/NativeTactics*.ips(N.mh-72); do
+    redact < $f > $work/crash/${f:t}
+  done
   plist=$app/Contents/Info.plist
   pv() { /usr/libexec/PlistBuddy -c "Print :$1" $plist 2>/dev/null || print -- "-"; }
-  exe=$(print -r -- "$app"/${~RUNTIME_GLOB}(N[1]))
   layouts() { defaults read com.apple.HIToolbox $1 2>/dev/null | grep -E 'KeyboardLayout Name|Input Mode|Bundle ID' | sed 's/^ *//' | tr '\n' ' '; }
   {
     print "Native Tactics problem report / отчёт о проблеме"
     print "time: $(date '+%Y-%m-%d %H:%M:%S %z')"
     print "category / что случилось: $category"
     print "player note / описание: $note"
+    print "kind / тип сборки: $kind${tid:+ (title_id=$tid)}"
     print "game running when collected / игра была запущена: $running"
     print "game frame picture / снимок кадра: $([[ -f $work/game-frame.png ]] && print yes || print 'no (game not running or not drawing)')"
     print ""
-    print "app: ${app:t}  version $(pv CFBundleVersion)  revision $(pv STMControlsRevision)"
+    print "app: ${app:t}  version $(pv CFBundleShortVersionString) ($(pv CFBundleVersion))  revision $(pv STMControlsRevision)"
     print "runtime: ${exe:t}  sha256 $(shasum -a 256 $exe 2>/dev/null | cut -c1-64)"
     print "log folder: ${logs/#$HOME/~}"
-    print "game_env flags:"; sed -e "s|$HOME|~|g" -e 's/^/  /' $root/game_env.json
+    if [[ $kind == stm && -f $root/game_env.json ]]; then
+      print "game_env flags:"; sed -e "s|$HOME|~|g" -e 's/^/  /' $root/game_env.json
+    elif [[ $kind == nxnative && -f "$app/Contents/Resources/dm/launcher.json" ]]; then
+      print "launcher flags (from log):"
+      grep -m 30 '^launcher: ' $work/logs/*.log(N) 2>/dev/null | sed 's/^/  /' || true
+    fi
     print ""
     print "macOS: $(sw_vers -productVersion) ($(sw_vers -buildVersion))   Mac: $(sysctl -n hw.model)   chip: $(sysctl -n machdep.cpu.brand_string)   RAM: $(( $(sysctl -n hw.memsize) / 1073741824 )) GB"
     print "keyboard layout now: $(layouts AppleSelectedInputSources)"
