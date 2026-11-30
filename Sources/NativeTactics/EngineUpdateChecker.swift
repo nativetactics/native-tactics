@@ -112,7 +112,8 @@ enum EngineUpdateChecker {
         let fm = FileManager.default
         var candidates: [URL] = []
         if let configured = Prefs.enginePath("nxnative"), !configured.isEmpty {
-            let u = URL(fileURLWithPath: configured, isDirectory: true).standardizedFileURL
+            let expanded = (configured as NSString).expandingTildeInPath
+            let u = URL(fileURLWithPath: expanded, isDirectory: true).standardizedFileURL
             candidates.append(u)
             if u.lastPathComponent == "derived-nxnative" {
                 candidates.append(u.deletingLastPathComponent().appendingPathComponent("upstream-nxnative", isDirectory: true))

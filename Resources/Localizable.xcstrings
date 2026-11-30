@@ -4829,6 +4829,23 @@
         }
       }
     },
+    "Report a Problem…": {
+      "comment": "LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Report a Problem…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сообщить о проблеме…"
+          }
+        }
+      }
+    },
     "Rescan": {
       "comment": "Views.swift",
       "localizations": {

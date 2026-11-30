@@ -189,11 +189,35 @@ enum DiagnosticReport {
         return Array(matches.prefix(limit).map(\.0))
     }
 
-    /// Collects a sanitized offline diagnostic ZIP archive.
+    /// Finds up to `limit` recent game logs from ~/Library/Logs/nxnative (or override dir for tests).
+    static func recentGameLogs(maxAgeDays: Double = 14, limit: Int = 5, logsRoot: URL? = nil) -> [URL] {
+        let dir = logsRoot ?? FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Logs/nxnative", isDirectory: true)
+        guard let entries = try? FileManager.default.contentsOfDirectory(
+            at: dir,
+            includingPropertiesForKeys: [.contentModificationDateKey, .isRegularFileKey],
+            options: [.skipsHiddenFiles]
+        ) else { return [] }
+
+        let cutoff = Date().addingTimeInterval(-maxAgeDays * 86400)
+        var matches: [(URL, Date)] = []
+        for url in entries where url.pathExtension.lowercased() == "log" {
+            guard let vals = try? url.resourceValues(forKeys: [.contentModificationDateKey, .isRegularFileKey]),
+                  vals.isRegularFile == true,
+                  let mtime = vals.contentModificationDate,
+                  mtime >= cutoff else { continue }
+            matches.append((url, mtime))
+        }
+        matches.sort { $0.1 > $1.1 }
+        return Array(matches.prefix(limit).map(\.0))
+    }
+
+    /// Collects a sanitized offline diagnostic ZIP archive (launcher + recent game logs + crash reports).
     static func collect(
         to destinationURL: URL? = nil,
         includeCrashLogs: Bool = true,
-        crashDirOverride: URL? = nil
+        crashDirOverride: URL? = nil,
+        gameLogsDirOverride: URL? = nil
     ) throws -> DiagnosticReportResult {
         let fm = FileManager.default
         let stamp = {
@@ -252,8 +276,44 @@ enum DiagnosticReport {
             }
         }
 
+        var gameLogCount = 0
+        var errorDigestLines: [String] = []
+        let gameLogs = recentGameLogs(logsRoot: gameLogsDirOverride)
+        if !gameLogs.isEmpty {
+            let gdir = bundleDir.appendingPathComponent("game-logs", isDirectory: true)
+            try fm.createDirectory(at: gdir, withIntermediateDirectories: true)
+            for src in gameLogs {
+                guard let raw = try? Data(contentsOf: src) else { continue }
+                let maxSlice = 256 << 10
+                let sliced: Data
+                if raw.count > maxSlice {
+                    sliced = raw.prefix(64 << 10) + Data("\n... [trimmed] ...\n".utf8) + raw.suffix(maxSlice - (64 << 10))
+                } else {
+                    sliced = raw
+                }
+                let text = scrub(String(decoding: sliced, as: UTF8.self))
+                    .split(separator: "\n", omittingEmptySubsequences: false)
+                    .filter { !$0.localizedCaseInsensitiveContains("prod.keys") && !$0.localizedCaseInsensitiveContains("title.keys") }
+                    .joined(separator: "\n")
+                try text.write(to: gdir.appendingPathComponent(src.lastPathComponent), atomically: true, encoding: .utf8)
+                gameLogCount += 1
+                for line in text.split(separator: "\n") {
+                    let low = line.lowercased()
+                    if (low.contains("fatal") || low.contains("signal=") || low.contains("host abort") || low.contains("panic")) &&
+                        !low.contains("crash observer initialized") {
+                        errorDigestLines.append("\(src.lastPathComponent): \(line)")
+                        if errorDigestLines.count >= 200 { break }
+                    }
+                }
+            }
+        }
+        if !errorDigestLines.isEmpty {
+            try (errorDigestLines.joined(separator: "\n") + "\n")
+                .write(to: bundleDir.appendingPathComponent("errors.txt"), atomically: true, encoding: .utf8)
+        }
+
         var summary: [String: Any] = [
-            "schema": "nativetactics-diagnostic-1",
+            "schema": "nativetactics-diagnostic-2",
             "created_at": ISO8601DateFormatter().string(from: Date()),
             "app_version": appVer,
             "bundle_version": buildVer,
@@ -267,6 +327,7 @@ enum DiagnosticReport {
             "games_count": games.count,
             "games": games,
             "crash_logs_included": crashCount,
+            "game_logs_included": gameLogCount,
         ]
         if let r = receipt {
             summary["build_receipt"] = r
@@ -286,7 +347,9 @@ enum DiagnosticReport {
         Personal paths (/Users/<user>), usernames, emails, and auth tokens have been scrubbed.
         Files:
           - summary.json   App/build receipt, Mac hardware, Metal GPU, engines, game Title IDs
-          - launcher.log   Recent launcher log lines (if available)
+          - launcher.log   Recent Native Tactics launcher log lines (if available)
+          - game-logs/     Recent scrubbed game runtime logs (if available)
+          - errors.txt     Extracted FATAL / crash / signal lines (if any)
           - crashes/       Recent scrubbed .ips/.crash logs for NativeTactics/dmhost (if any)
         """
         try readme.write(to: bundleDir.appendingPathComponent("README.txt"), atomically: true, encoding: .utf8)

@@ -572,6 +572,13 @@ struct LibraryShelf: View {
                                 Label(L.t("Log…", "Журнал…"), systemImage: "doc.text")
                             }
                         }
+                        if !missing {
+                            Button {
+                                store.reportProblem(for: entry)
+                            } label: {
+                                Label(L.t("Report a Problem…", "Сообщить о проблеме…"), systemImage: "ladybug")
+                            }
+                        }
                         if !missing && entry.engine == "nxnative" {
                             Button {
                                 store.engineUpdateEntry = entry

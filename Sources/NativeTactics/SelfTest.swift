@@ -2799,21 +2799,29 @@ enum SelfTest {
             try FileManager.default.createDirectory(at: fakeCrashDir, withIntermediateDirectories: true)
             let fakeCrash = fakeCrashDir.appendingPathComponent("dmhost-2026-11-26.ips")
             try "crash in /Users/bob/app for bob@example.com\n".write(to: fakeCrash, atomically: true, encoding: .utf8)
+            let fakeGameLogsDir = diagTmp.appendingPathComponent("game-logs", isDirectory: true)
+            try FileManager.default.createDirectory(at: fakeGameLogsDir, withIntermediateDirectories: true)
+            let fakeGameLog = fakeGameLogsDir.appendingPathComponent("01007820196A6000.log")
+            try "launcher: DM_RDR_PC_KEYS=1\nload /Users/alice/prod.keys secret\n[dm] FATAL synthetic crash at /Users/alice/game\n".write(to: fakeGameLog, atomically: true, encoding: .utf8)
             let outZip = diagTmp.appendingPathComponent("report.zip")
-            let res = try DiagnosticReport.collect(to: outZip, includeCrashLogs: true, crashDirOverride: fakeCrashDir)
+            let res = try DiagnosticReport.collect(to: outZip, includeCrashLogs: true, crashDirOverride: fakeCrashDir, gameLogsDirOverride: fakeGameLogsDir)
             check("DiagnosticReport collects valid ZIP with scrubbed crash", res.sizeBytes > 100 && res.crashLogCount == 1 && FileManager.default.fileExists(atPath: outZip.path))
             let unpackDir = diagTmp.appendingPathComponent("unpack", isDirectory: true)
             let up = Process(); up.executableURL = URL(fileURLWithPath: "/usr/bin/ditto"); up.arguments = ["-x", "-k", outZip.path, unpackDir.path]
             try up.run(); up.waitUntilExit()
-            let crashCopy = try? String(contentsOf: unpackDir.appendingPathComponent("nt-report-\(outZip.deletingPathExtension().lastPathComponent)").path.isEmpty ? fakeCrash : unpackDir, encoding: .utf8)
-            _ = crashCopy
             let filesInUnpack = (try? FileManager.default.subpathsOfDirectory(atPath: unpackDir.path)) ?? []
             let summaryRel = filesInUnpack.first(where: { $0.hasSuffix("summary.json") })
             let crashRel = filesInUnpack.first(where: { $0.hasSuffix("dmhost-2026-11-26.ips") })
+            let gameLogRel = filesInUnpack.first(where: { $0.hasSuffix("01007820196A6000.log") })
+            let errorsRel = filesInUnpack.first(where: { $0.hasSuffix("errors.txt") })
             let summaryBody = summaryRel.flatMap { try? String(contentsOf: unpackDir.appendingPathComponent($0), encoding: .utf8) } ?? ""
             let crashBody = crashRel.flatMap { try? String(contentsOf: unpackDir.appendingPathComponent($0), encoding: .utf8) } ?? ""
-            check("DiagnosticReport summary.json present & PII-free", !summaryBody.isEmpty && !summaryBody.contains(NSHomeDirectory()) && summaryBody.contains("nativetactics-diagnostic-1"))
+            let gameLogBody = gameLogRel.flatMap { try? String(contentsOf: unpackDir.appendingPathComponent($0), encoding: .utf8) } ?? ""
+            let errorsBody = errorsRel.flatMap { try? String(contentsOf: unpackDir.appendingPathComponent($0), encoding: .utf8) } ?? ""
+            check("DiagnosticReport summary.json present & PII-free", !summaryBody.isEmpty && !summaryBody.contains(NSHomeDirectory()) && summaryBody.contains("nativetactics-diagnostic-2"))
             check("DiagnosticReport crash file scrubbed", !crashBody.contains("/Users/bob") && !crashBody.contains("bob@example.com") && crashBody.contains("/Users/<user>"))
+            check("DiagnosticReport game log collected, scrubbed & prod.keys dropped", gameLogBody.contains("DM_RDR_PC_KEYS=1") && !gameLogBody.contains("prod.keys") && !gameLogBody.contains("/Users/alice") && gameLogBody.contains("/Users/<user>"))
+            check("DiagnosticReport errors.txt captures FATAL", errorsBody.contains("FATAL synthetic crash"))
 
             // StringCatalogStore: extra language lookup without restart
             let catURL = diagTmp.appendingPathComponent("Localizable.xcstrings")
@@ -2911,9 +2919,13 @@ enum SelfTest {
                   impRes.importedFiles == 1 && afterData == newData && backupHasOld)
 
             // SaveTransfer edge cases: ZIP import, empty/missing, symlink, Mach-O, corrupt ZIP
+            let staleWork = saveDir.deletingLastPathComponent().appendingPathComponent("save.work", isDirectory: true)
+            try fm.createDirectory(at: staleWork, withIntermediateDirectories: true)
+            try Data("stale".utf8).write(to: staleWork.appendingPathComponent("old.sav"))
             let zipImpRes = try SaveTransfer.importSave(from: exportedZip, into: saveDir)
             let restoredFromZip = try Data(contentsOf: saveDir.appendingPathComponent("slot0.sav"))
             check("SaveTransfer.importSave round-trips from exported ZIP", zipImpRes.importedFiles == 1 && restoredFromZip == oldData)
+            check("SaveTransfer.importSave clears stale nxnative save.work sibling", !fm.fileExists(atPath: staleWork.path))
 
             let emptyDir = stDir.appendingPathComponent("empty-dir", isDirectory: true)
             try fm.createDirectory(at: emptyDir, withIntermediateDirectories: true)

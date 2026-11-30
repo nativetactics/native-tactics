@@ -88,8 +88,17 @@ send() {           # send <App.app> <line>: append one command line to the game'
   [[ -n $cf && -f $cf ]] || return 1
   print -r -- "$2" >> "$cf"
 }
-redact() {         # home folder -> ~ ; drop any line naming key files (none are logged today; belt and braces)
-  sed -e "s|$HOME|~|g" | grep -v -i -E 'prod\.keys|title\.keys|titlekey'
+redact() {         # strict PII scrubber: home -> ~, /Users/<name>, username, emails, tokens, key files
+  local u=${USER:-$(id -un 2>/dev/null || print "")}
+  sed -E \
+    -e "s|$HOME|~|g" \
+    -e 's|/Users/[A-Za-z0-9._-]+|/Users/<user>|g' \
+    -e 's|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}|<email>|g' \
+    -e 's|gh[pous]_[A-Za-z0-9_]{10,}|<redacted-token>|g' \
+    -e 's|github_pat_[A-Za-z0-9_]{10,}|<redacted-token>|g' \
+    -e 's|Bearer[[:space:]]+[A-Za-z0-9._-]{8,}|Bearer <redacted>|g' \
+    ${u:+-e "s|$u|<user>|g"} \
+  | grep -v -i -E 'prod\.keys|title\.keys|titlekey'
 }
 log_part() {       # log_part <log> <out>: whole log if small, else first 2 MB + last 40 MB
   local size; size=$(stat -f %z "$1" 2>/dev/null || echo 0)
@@ -101,12 +110,25 @@ log_part() {       # log_part <log> <out>: whole log if small, else first 2 MB +
 cmd=${1:-}
 case $cmd in
 find-app)
-  app=$(running_app) && { print -r -- $app; exit 0; }
   dir=${2:-$PWD}
+  # 1. If invoked from inside a game's Contents/Resources/report/, always prefer THAT exact game!
+  if [[ $dir == *.app/* ]]; then
+    enclosing="${dir%%.app/*}.app"
+    kind=$(app_kind "$enclosing" 2>/dev/null) || kind=""
+    if [[ $kind == stm || $kind == nxnative ]]; then print -r -- "$enclosing"; exit 0; fi
+  fi
+  # 2. Otherwise prefer a currently running game runtime.
+  app=$(running_app) && { print -r -- $app; exit 0; }
+  # 3. Otherwise scan folder, NativeTactics Games, Applications, Downloads.
   for app in "$dir"/*.app(N/) "$HOME/Library/Application Support/NativeTactics/Games"/*.app(N/) /Applications/*.app(N/) "$HOME"/Downloads/*.app(N/); do
     kind=$(app_kind "$app" 2>/dev/null) || continue
     [[ $kind == stm || $kind == nxnative ]] && { print -r -- $app; exit 0; }
   done
+  # 4. Fallback to Native Tactics wizard app itself.
+  if [[ $dir == *.app/* ]]; then
+    enclosing="${dir%%.app/*}.app"
+    [[ $(app_kind "$enclosing" 2>/dev/null) == wizard ]] && { print -r -- "$enclosing"; exit 0; }
+  fi
   [[ -d "/Applications/Native Tactics.app" ]] && { print -r -- "/Applications/Native Tactics.app"; exit 0; }
   exit 1 ;;
 snap)
@@ -149,6 +171,9 @@ collect)
     exe="$app/Contents/MacOS/NativeTactics"
     for f in $logs/*.log(Nom[1,5]); do log_part $f $work/logs/${f:t}; done
   fi
+  if [[ -f "$HOME/Library/Logs/NativeTactics/launcher.log" ]]; then
+    log_part "$HOME/Library/Logs/NativeTactics/launcher.log" "$work/logs/nt-launcher.log"
+  fi
   { print "== error lines (first 300) =="
     cat $work/logs/*.log(N) 2>/dev/null | grep -n -i -E '\[[a-z-]+\] signal=|FAIL:|host abort|runtime_fail|fatal|panic|assert|crash|exception' | grep -v 'crash observer initialized' | head -300
   } > $work/errors.txt
@@ -158,7 +183,7 @@ collect)
       grep -E '\[(mario-mouse|mario-point|mario-nav|mario-input|totk-input|input|nt-report)\]|rdr (mouse|ui mouse|prompts|wheel)' $f | tail -400
     done
   } > $work/input-summary.txt
-  for f in $HOME/Library/Logs/DiagnosticReports/*-native*.ips(N.mh-72) $HOME/Library/Logs/DiagnosticReports/dmhost*.ips(N.mh-72) $HOME/Library/Logs/DiagnosticReports/NativeTactics*.ips(N.mh-72); do
+  for f in $HOME/Library/Logs/DiagnosticReports/*-native*.ips(N.mh-168) $HOME/Library/Logs/DiagnosticReports/dmhost*.ips(N.mh-168) $HOME/Library/Logs/DiagnosticReports/NativeTactics*.ips(N.mh-168); do
     redact < $f > $work/crash/${f:t}
   done
   plist=$app/Contents/Info.plist
@@ -177,10 +202,21 @@ collect)
     print "runtime: ${exe:t}  sha256 $(shasum -a 256 $exe 2>/dev/null | cut -c1-64)"
     print "log folder: ${logs/#$HOME/~}"
     if [[ $kind == stm && -f $root/game_env.json ]]; then
-      print "game_env flags:"; sed -e "s|$HOME|~|g" -e 's/^/  /' $root/game_env.json
-    elif [[ $kind == nxnative && -f "$app/Contents/Resources/dm/launcher.json" ]]; then
+      print "game_env flags:"; sed -e 's/^/  /' $root/game_env.json
+    elif [[ $kind == nxnative ]]; then
+      if [[ -f "$app/Contents/Resources/dm/main.cuts.tsv" ]]; then
+        print "applied patch cuts (main.cuts.tsv): $(wc -l < "$app/Contents/Resources/dm/main.cuts.tsv" | tr -d ' ') lines"
+        grep -i 'Native Tactics:' "$app/Contents/Resources/dm/main.cuts.tsv" 2>/dev/null | sed 's/^/  /' || true
+      fi
+      if [[ -d "$app/Contents/Resources/romfs-overlay" ]]; then
+        print "romfs-overlay files:"; (cd "$app/Contents/Resources/romfs-overlay" && find . -type f | sed 's/^/  /')
+      fi
       print "launcher flags (from log):"
-      grep -m 30 '^launcher: ' $work/logs/*.log(N) 2>/dev/null | sed 's/^/  /' || true
+      grep -m 40 '^launcher: ' $work/logs/*.log(N) 2>/dev/null | sed 's/^/  /' || true
+      if [[ -n $tid ]]; then
+        print "saved launcher overrides (defaults):"
+        defaults read "org.nxnative.${tid:l}" 2>/dev/null | head -40 | sed 's/^/  /' || true
+      fi
     fi
     print ""
     print "macOS: $(sw_vers -productVersion) ($(sw_vers -buildVersion))   Mac: $(sysctl -n hw.model)   chip: $(sysctl -n machdep.cpu.brand_string)   RAM: $(( $(sysctl -n hw.memsize) / 1073741824 )) GB"
@@ -188,9 +224,9 @@ collect)
     print "keyboard layouts enabled: $(layouts AppleEnabledInputSources)"
     print "displays:"; system_profiler SPDisplaysDataType 2>/dev/null | grep -E 'Resolution|Main Display|Refresh|Retina|UI Looks like' | sed 's/^ */  /'
     print ""
-    print "files: logs/ (game log: this run, previous run), errors.txt, input-summary.txt, crash/ (macOS crash reports, last 3 days), game-frame.png"
-    print "not included: saves/profile, game slot, keys, shader cache, screen capture of other windows"
-  } > $work/report.txt
+    print "files: logs/ (game log + NativeTactics launcher log), errors.txt, input-summary.txt, crash/ (macOS crash reports, last 7 days), game-frame.png"
+    print "not included: saves/profile, game slot, keys, shader cache, personal paths, screen capture of other windows"
+  } | redact > $work/report.txt
   out=${STM_REPORT_OUT:-$HOME/Desktop}/$name.zip   # STM_REPORT_OUT: another folder (tests)
   ditto -c -k --keepParent $work $out && rm -rf ${work:h}
   [[ -n $snapdir && -d $snapdir && $snapdir == ${TMPDIR:-/tmp}*stm-report.* ]] && rm -rf $snapdir

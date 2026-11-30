@@ -37,7 +37,7 @@ final class AppUpdater: ObservableObject {
     private init() {}
 
     static var currentVersion: String {
-        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.4.6"
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.4.7"
     }
 
     static var currentBuild: String? {
@@ -53,28 +53,28 @@ final class AppUpdater: ObservableObject {
     static var changelog: [ChangeItem] {
         [
             ChangeItem(
-                icon: "tray.full.fill",
-                color: .blue,
-                titleEN: "One-click Save Import & Export",
-                titleRU: "Импорт и экспорт сохранений в два клика",
-                detailEN: "Import a save folder or .zip (JKSV / Checkpoint / Ryujinx) right from the game card — Native Tactics backs up your current save, places files in the right folder, and syncs to cloud.",
-                detailRU: "Импортируйте папку сохранения или .zip-архив (JKSV / Checkpoint / Ryujinx) прямо из меню карточки — Native Tactics сам сделает резервную копию, разложит файлы и синхронизирует их в облако."
+                icon: "star.fill",
+                color: .yellow,
+                titleEN: "Favorites, Play Time & 8-mode Shelf Sorting",
+                titleRU: "Избранное ★, учёт времени в игре и 8 режимов сортировки",
+                detailEN: "Pin favorite games, track total play time automatically, navigate your shelf with keyboard or GameController, and move large .app builds to an external drive.",
+                detailRU: "Закрепляйте избранные игры, отслеживайте наигранные часы, листайте полку с клавиатуры или геймпада и переносите тяжёлые .app на внешний диск."
             ),
             ChangeItem(
-                icon: "icloud.and.arrow.down.fill",
-                color: .green,
-                titleEN: "Automatic cloud save download on second Mac",
-                titleRU: "Автодокачка облачных сохранений на втором Mac",
-                detailEN: "Pressing Play automatically downloads cloud-only save files from iCloud Drive or Google Drive without needing Finder.",
-                detailRU: "Кнопка «Играть» сама докачивает облачные файлы сохранений из iCloud Drive и Google Диска без ручного открытия Finder."
-            ),
-            ChangeItem(
-                icon: "sparkles",
+                icon: "ladybug.fill",
                 color: .orange,
-                titleEN: "Refined macOS menus & Russian pre-launch settings",
-                titleRU: "Обновлённые меню macOS и русификация окна настроек игры",
-                detailEN: "Cleaner card action menus with native SF Symbols, plus automatic cloud-sync conflict guard in nxnative.",
-                detailRU: "Аккуратные меню карточек с нативными иконками SF Symbols, а также автозащита от конфликта облачных синхронизаций."
+                titleEN: "Universal Problem Report Collector",
+                titleRU: "Универсальный сбор отчётов о проблемах",
+                detailEN: "Collects sanitized diagnostics for Native Tactics and all built games (nxnative & stm-native), including game logs, FATAL error digests, and crash reports — with strict PII scrubbing and no keys or saves.",
+                detailRU: "Собирает очищенную диагностику для Native Tactics и любых собранных игр (nxnative и stm-native), включая логи игр, сводку ошибок и краши — без личных путей, ключей и сохранений."
+            ),
+            ChangeItem(
+                icon: "icloud.and.arrow.up.fill",
+                color: .blue,
+                titleEN: "64 MiB Chunked Cloud Uploads & Engine Updates",
+                titleRU: "Облачные бэкапы по 64 МиБ и проверка обновлений движка",
+                detailEN: "Resilient 64 MiB chunked uploads for Google Drive / iCloud, one-click Save Import & Export, and per-game engine update inspection.",
+                detailRU: "Устойчивая выгрузка игр частями по 64 МиБ в Google Диск / iCloud, импорт/экспорт сохранений и проверка обновлений движка для каждой игры."
             )
         ]
     }

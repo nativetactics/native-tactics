@@ -141,6 +141,13 @@ enum SaveTransfer {
         } else {
             try fm.moveItem(at: cleanDir, to: saveDir)
         }
+        // Clear any stale transactional nxnative `save.work` sibling so the next launch loads the imported save.
+        if saveDir.lastPathComponent == "save" {
+            let workDir = saveDir.deletingLastPathComponent().appendingPathComponent("save.work", isDirectory: true)
+            if fm.fileExists(atPath: workDir.path) {
+                try? fm.removeItem(at: workDir)
+            }
+        }
         return (collected.count, backupURL)
     }
 

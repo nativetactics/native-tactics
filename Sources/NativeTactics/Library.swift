@@ -1244,6 +1244,36 @@ final class LibraryStore: ObservableObject {
         NSWorkspace.shared.activateFileViewerSelecting([saveDir])
     }
 
+    func reportProblem(for entry: LibraryEntry) {
+        let fm = FileManager.default
+        let gameURL = entry.url
+        let candidates = [
+            gameURL.appendingPathComponent("Contents/Resources/report/Сообщить о проблеме.app"),
+            Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/report/Сообщить о проблеме.app")
+        ]
+        if let reportApp = candidates.first(where: { fm.fileExists(atPath: $0.path) }) {
+            let cfg = NSWorkspace.OpenConfiguration()
+            NSWorkspace.shared.open([gameURL], withApplicationAt: reportApp, configuration: cfg) { [weak self] _, err in
+                if let err {
+                    DispatchQueue.main.async {
+                        self?.message = L.t("Could not open report helper: \(err.localizedDescription)",
+                                            "Не удалось открыть «Сообщить о проблеме»: \(err.localizedDescription)")
+                    }
+                }
+            }
+            return
+        }
+        do {
+            let res = try DiagnosticReport.collect()
+            NSWorkspace.shared.activateFileViewerSelecting([res.zipURL])
+            message = L.t("Diagnostic report saved: \(res.zipURL.lastPathComponent)",
+                          "Отчёт о проблеме сохранён: \(res.zipURL.lastPathComponent)")
+        } catch {
+            message = L.t("Could not collect diagnostic report: \(error.localizedDescription)",
+                          "Не удалось собрать отчёт: \(error.localizedDescription)")
+        }
+    }
+
     func exportSaves(for entry: LibraryEntry) {
         guard let saveDir = GameDataPaths.saveDirectory(for: entry) else {
             message = SaveTransfer.TransferError.unsupportedGame.localizedDescription
