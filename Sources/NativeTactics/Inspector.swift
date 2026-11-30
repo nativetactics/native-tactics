@@ -49,6 +49,7 @@ enum Inspector {
     }
 
     static func game(_ path: String, keys: String, enginePathOverride: String? = nil) -> GameInfo {
+        if NxNativeInput.keysOptional(path) { return NxNativeInput.probe(path) }
         var g = GameInfo(path: path)
         var h: UInt64 = 0xcbf29ce484222325; for b in path.utf8 { h = (h ^ UInt64(b)) &* 0x100000001b3 }   // stable FNV-1a
         let iconName = String(h, radix: 16) + ".jpg"
@@ -74,23 +75,23 @@ enum Inspector {
     }
 }
 
-/// "Choose the game folder": *.nsp / *.xci / *.nsz at the top level and one folder down (e.g. DLC/), sorted by role.
+/// Discover packages at the top level and in nested folders, then select them by content role.
 /// Shared by the GUI (Model.setGameFolder) and `--cli --game-folder DIR`. Files are only read.
 enum GameFolder {
     static func files(_ path: String) -> [String] {
-        let fm = FileManager.default
-        var files: [String] = []
-        let exts: Set<String> = ["nsp", "xci", "nsz", "xcz"]
-        func consider(_ url: URL) { if exts.contains(url.pathExtension.lowercased()) { files.append(url.path) } }
-        if let top = try? fm.contentsOfDirectory(at: URL(fileURLWithPath: path), includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) {
-            for u in top {
-                var isDir: ObjCBool = false
-                if fm.fileExists(atPath: u.path, isDirectory: &isDir), isDir.boolValue {
-                    for s in (try? fm.contentsOfDirectory(at: u, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? [] { consider(s) }
-                } else { consider(u) }
-            }
+        let root = URL(fileURLWithPath: path, isDirectory: true).standardizedFileURL.resolvingSymlinksInPath()
+        guard let items = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey],
+                                                        options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { return [] }
+        var top: [String] = [], nested: [String] = []
+        for case let item as URL in items where NxNativeInput.packageExts.contains(item.pathExtension.lowercased()) {
+            guard let values = try? item.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]) else { continue }
+            let isLinkedFile = values.isSymbolicLink == true &&
+                (try? item.resolvingSymlinksInPath().resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
+            guard values.isRegularFile == true || isLinkedFile else { continue }
+            if items.level == 1 { top.append(item.path) }
+            else { nested.append(item.path) }
         }
-        return files.sorted()
+        return top.sorted() + nested.sorted()
     }
     static func scan(_ path: String, keys: String, enginePathOverride: String? = nil) -> (base: GameInfo?, update: GameInfo?, dlc: [GameInfo]) {
         var baseG: GameInfo?, updateG: GameInfo?, dlcG: [GameInfo] = []

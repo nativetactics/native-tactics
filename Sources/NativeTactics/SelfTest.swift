@@ -494,6 +494,46 @@ enum SelfTest {
             while !condition() && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
             return condition()
         }
+        do {
+            for (index, name) in ["Games", "games"].enumerated() {
+                let support = tmp.appendingPathComponent("migration-\(index)")
+                let current = support.appendingPathComponent("NativeTactics")
+                let legacy = support.appendingPathComponent("SwitchToMac")
+                try fm.createDirectory(at: current.appendingPathComponent("\(name)/Demo.app"), withIntermediateDirectories: true)
+                try fm.createDirectory(at: legacy.appendingPathComponent("keys"), withIntermediateDirectories: true)
+                try Data([1]).write(to: legacy.appendingPathComponent("keys/prod.keys"))
+                try Data("[]".utf8).write(to: legacy.appendingPathComponent("library.json"))
+                try Data("{}".utf8).write(to: legacy.appendingPathComponent("setup.json"))
+                check("non-empty NativeTactics/\(name) keeps legacy SwitchToMac support active",
+                      Paths.shouldUseLegacySupport(in: support))
+            }
+        } catch { check("legacy support with a populated game output directory: \(error)", false) }
+
+        do {
+            let stagingRoot = tmp.appendingPathComponent("upload-staging")
+            func stagingDirectory(_ name: String, ageInMinutes: Double) throws -> URL {
+                let dir = stagingRoot.appendingPathComponent(name)
+                try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+                try Data([1]).write(to: dir.appendingPathComponent("archive.zip"))
+                try fm.setAttributes([.modificationDate: Date().addingTimeInterval(-ageInMinutes * 60)], ofItemAtPath: dir.path)
+                return dir
+            }
+            let stale = try stagingDirectory("nt-upload-stale", ageInMinutes: 11)
+            let recent = try stagingDirectory("nt-upload-recent", ageInMinutes: 9)
+            let active = try stagingDirectory("nt-upload-active", ageInMinutes: 11)
+            let unrelated = try stagingDirectory("other-staging", ageInMinutes: 11)
+            let link = stagingRoot.appendingPathComponent("nt-upload-link")
+            try fm.createSymbolicLink(at: link, withDestinationURL: unrelated)
+            let fd = open(active.path, O_RDONLY | O_DIRECTORY)
+            guard fd >= 0 else { throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
+            defer { close(fd) }
+            guard flock(fd, LOCK_EX | LOCK_NB) == 0 else { throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
+            CloudAppStore.cleanupStaleStagingDirs(in: stagingRoot)
+            check("cloud upload staging cleanup removes old abandoned directories", !fm.fileExists(atPath: stale.path))
+            check("cloud upload staging cleanup keeps recent, active and unrelated directories and symlinks",
+                  [recent, active, unrelated, link].allSatisfy { fm.fileExists(atPath: $0.path) })
+        } catch { check("cloud upload staging cleanup: \(error)", false) }
+
         func hex(_ n: Int, _ b: UInt8) -> String { String(repeating: String(format: "%02x", b), count: n) }
         let keysText = "header_key = \(hex(32, 1))\nmaster_key_00 = \(hex(16, 2))\nmaster_key_13 = \(hex(16, 3))\ntitlekek_00 = \(hex(16, 4))\nkey_area_key_application_00 = \(hex(16, 5))\n"
         let src = tmp.appendingPathComponent("user/prod.keys")
@@ -925,8 +965,36 @@ enum SelfTest {
             let hidden = try LibraryIndex.scan().first { $0.path == game.path }
             check("library remove hides, rescan cannot resurrect", hidden?.hidden == true && hidden?.lastPlayed == played?.lastPlayed)
             check("library removal keeps bundle untouched", (try Data(contentsOf: game.appendingPathComponent("Contents/Info.plist"))) == before)
-            try LibraryIndex.add(game.path)
-            check("library explicit re-add restores entry", try LibraryIndex.load().first { $0.path == game.path }?.hidden == false)
+            var withActivity = try LibraryIndex.load()
+            guard let gameIndex = withActivity.firstIndex(where: { $0.path == game.path }) else { throw LibraryError.notListed }
+            withActivity[gameIndex].playTimeSeconds = 123.5
+            withActivity[gameIndex].favorite = true
+            try LibraryIndex.save(withActivity)
+            let readded = try LibraryIndex.add(game.path).first { $0.path == game.path }
+            check("library explicit re-add restores entry", readded?.hidden == false)
+            check("library re-add preserves play time and favorite", readded?.playTimeSeconds == 123.5 && readded?.favorite == true)
+            withActivity[gameIndex].hidden = false
+            try LibraryIndex.save(withActivity)
+            let rescanned = try LibraryIndex.scan().first { $0.path == game.path }
+            check("library rescan preserves play time and favorite", rescanned?.playTimeSeconds == 123.5 && rescanned?.favorite == true)
+
+            let offlineVolume = "/Volumes/nt-selftest-\(UUID().uuidString)"
+            let offline = LibraryEntry(path: "\(offlineVolume)/Offline.app", title: "Offline Game",
+                                       bundleID: "local.nativetactics.game.offline", playTimeSeconds: 300, favorite: true)
+            var offlineSynced = withActivity[gameIndex]
+            offlineSynced.path = "\(offlineVolume)/Demo.app"
+            offlineSynced.cloudSynced = true
+            try LibraryIndex.save(withActivity.filter { $0.path != game.path } + [offline, offlineSynced])
+            try LibraryIndex.scan()
+            let afterOfflineScan = try LibraryIndex.load()
+            check("library rescan retains unsynced game on an unplugged external volume",
+                  offline.isExternalVolumeOffline && afterOfflineScan.contains {
+                      $0.path == offline.path && !$0.hidden && $0.cloudSynced != true && $0.playTimeSeconds == 300 && $0.favorite == true
+                  })
+            check("library rescan retains unplugged cloud-synced game when it discovers a second copy",
+                  offlineSynced.isExternalVolumeOffline && afterOfflineScan.contains { $0.path == offlineSynced.path }
+                  && afterOfflineScan.contains { $0.path == game.path })
+            try LibraryIndex.save(withActivity)
             try fm.removeItem(at: nested)
             check("library missing path flagged before rescan", try LibraryIndex.load().first { $0.path == nested.path }?.missing == true)
             check("library rescan prunes missing entries", try LibraryIndex.scan().allSatisfy { $0.path != nested.path })
@@ -945,7 +1013,7 @@ enum SelfTest {
                 } else {
                     rows = root as? [[String: Any]] ?? []
                 }
-                let allowed: Set<String> = ["path", "title", "bundleID", "titleID", "engine", "addedAt", "lastPlayed", "hidden", "cloudSynced"]
+                let allowed: Set<String> = ["path", "title", "bundleID", "titleID", "engine", "addedAt", "lastPlayed", "playTimeSeconds", "favorite", "hidden", "cloudSynced"]
                 return !rows.isEmpty && rows.allSatisfy { row in
                     Set(row.keys).isSubset(of: allowed) && row.values.compactMap { $0 as? String }.allSatisfy { value in
                         !value.lowercased().contains("prod.keys") && !value.lowercased().contains("title.keys") &&
@@ -1067,6 +1135,15 @@ enum SelfTest {
             check("preferredEngine nxnative selects nxnative", forced.engine?.id == "nxnative")
             check("nxnative Mario is buildable", forced.buildable)
             check("unknown preferred engine is none", EngineRegistry.shared.compat(applicationID: mario, preferredEngine: "no-such-engine") == .none)
+            for titleID in ["01007820196A6000", "0100317013770000", "0100D0B00FB74000", "01007300020FA000",
+                            "01004A4010FEA000", "0100B8E016F76000", "01006A800016E000"] {
+                let explicit = EngineRegistry.shared.compat(applicationID: titleID.lowercased(), preferredEngine: "nxnative")
+                let automatic = EngineRegistry.shared.compat(applicationID: titleID)
+                check("nxnative profile available, launch unverified for \(titleID)", {
+                    guard case .profileAvailable(let e, let p) = explicit else { return false }
+                    return e.id == "nxnative" && p.title_id == titleID && explicit.buildable && automatic == explicit
+                }())
+            }
             // R53: CNMT meta_type selects role (not Title ID bits alone).
             check("inspect_game role_of uses meta_type", {
                 let tool = Paths.resources.appendingPathComponent("tools/inspect_game.py").path
@@ -1093,15 +1170,21 @@ enum SelfTest {
 
             let work = tmp.appendingPathComponent("nx-work")
             try fm.createDirectory(at: work, withIntermediateDirectories: true)
-            let base = tmp.appendingPathComponent("game [010067300059A000][v0].nsp")
-            let update = tmp.appendingPathComponent("game [010067300059A000][v589824].nsp")
-            let dlc = tmp.appendingPathComponent("DLC/pack.nsp")
+            let packages = tmp.appendingPathComponent("packages")
+            let base = packages.appendingPathComponent("game [010067300059A000][v0].nsp")
+            let update = packages.appendingPathComponent("game [010067300059A000][v589824].nsp")
+            let dlc = packages.appendingPathComponent("7 DLCs/99 DLCs/pack.NSZ")
             try fm.createDirectory(at: dlc.deletingLastPathComponent(), withIntermediateDirectories: true)
             try Data([1]).write(to: base); try Data([2]).write(to: update); try Data([3]).write(to: dlc)
+            try fm.createDirectory(at: packages.appendingPathComponent("7 DLCs/not-a-file.nsp"), withIntermediateDirectories: true)
+            try fm.createSymbolicLink(at: packages.appendingPathComponent("7 DLCs/cycle"), withDestinationURL: packages)
+            check("folder finds nested compressed DLC after top-level packages",
+                  GameFolder.files(packages.path).map { ($0 as NSString).lastPathComponent } == [base, update, dlc].map(\.lastPathComponent))
             let linkScratch = BuildScratch(); defer { linkScratch.cleanup() }
             let links = try NxNativePackages.prepareLinks(base: base.path, update: update.path, dlc: [dlc.path], work: work.path, scratch: linkScratch)
             let linked = try fm.contentsOfDirectory(atPath: links)
             check("nsp-links flat dir has base+update+DLC", linked.count == 3)
+            check("flat nsp-links can be scanned at the top level", GameFolder.files(links).count == 3)
             check("nsp-links are symlinks", linked.allSatisfy { (try? fm.destinationOfSymbolicLink(atPath: (links as NSString).appendingPathComponent($0))) != nil })
             let dest0 = try fm.destinationOfSymbolicLink(atPath: (links as NSString).appendingPathComponent(linked[0]))
             check("nsp-links use absolute targets", dest0.hasPrefix("/"))
@@ -1154,6 +1237,9 @@ enum SelfTest {
             try writeMinimalNUP(to: nup, titleID: 0x0100AABBCCDDEEFF)
             check("nup kind detected", NxNativeInput.kind(nup.path) == .nup)
             check("nup keysOptional", NxNativeInput.keysOptional(nup.path))
+            let inspectedNUP = Inspector.game(nup.path, keys: "")
+            check("Inspector reads NUP without keys", inspectedNUP.error == nil
+                  && inspectedNUP.role == "base" && inspectedNUP.applicationID == "0100AABBCCDDEEFF")
             check("nsp keys required", !NxNativeInput.keysOptional(base.path))
             let garbageNup = tmp.appendingPathComponent("garbage.nup")
             try Data([0, 1, 2]).write(to: garbageNup)
@@ -1405,6 +1491,21 @@ enum SelfTest {
             let reqNX = BuildRequest(keys: "", base: nup.path, outDir: tmp.path, appName: "NUPTest", compat: forced, titleID: mario)
             check("BuildRequest keysOptional for nup+nxnative", reqNX.keysOptional)
             check("nxnative default bundleID is org.nxnative", reqNX.effectiveBundleID?.hasPrefix("org.nxnative.") == true)
+            let nupModel = WizardModel()
+            nupModel.preferredEngine = "macnativegames"
+            nupModel.update = GameInfo(path: update.path)
+            nupModel.dlc = [GameInfo(path: dlc.path)]
+            nupModel.setBase(nup.path)
+            check("GUI selects nxnative and replaces Switch 1 attachments for NUP", waitUntil { !nupModel.inspectPending }
+                  && nupModel.request?.base == nup.path && nupModel.request?.compat.engine?.id == "nxnative"
+                  && nupModel.request?.appName == inspectedNUP.name && nupModel.update == nil && nupModel.dlc.isEmpty)
+            nupModel.keysPath = tmp.appendingPathComponent("unavailable-prod.keys.enc").path
+            nupModel.keys = KeysReport(path: nupModel.keysPath)
+            nupModel.titleKeysPath = tmp.appendingPathComponent("unavailable-title.keys.enc").path
+            nupModel.firmwarePath = tmp.appendingPathComponent("unavailable-firmware").path
+            nupModel.rebuildCachedRequest()
+            check("GUI NUP request ignores stored key and firmware paths",
+                  nupModel.request?.keys == "" && nupModel.request?.titleKeys == nil && nupModel.request?.firmware == nil)
             let reqNSP = BuildRequest(keys: "", base: base.path, outDir: tmp.path, appName: "NSPTest", compat: forced, titleID: mario)
             check("BuildRequest not keysOptional for nsp", !reqNSP.keysOptional)
             let w1 = Builder.workDir(BuildRequest(keys: "x", base: base.path, outDir: tmp.path, appName: "SameApp", compat: def, titleID: mario))
@@ -1785,8 +1886,33 @@ enum SelfTest {
 
             if let nxEngine = nx, nxEngine.available {
                 let scratch = BuildScratch(); defer { scratch.cleanup() }
+                let localPython = fakeCheckout.appendingPathComponent(".venv/bin/python3")
+                try fm.createDirectory(at: localPython.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try "#!/bin/sh\n[ \"$3\" != 'import nsz' ]\n".write(to: localPython, atomically: true, encoding: .utf8)
+                try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: localPython.path)
+                check("compressed build rejects a Python environment without nsz",
+                      PythonEnv.nxNative(configured: "python3", enginePath: fakeCheckout.path, work: work.path, env: [:], needsNSZ: true) == nil)
+                let siblingPython = tmp.appendingPathComponent("venv/bin/python")
+                try fm.createDirectory(at: siblingPython.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try "#!/bin/sh\n[ \"$3\" = 'import nsz' ]\n".write(to: siblingPython, atomically: true, encoding: .utf8)
+                try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: siblingPython.path)
+                let workRoot = tmp.appendingPathComponent("custom-work")
+                let dumpRequest = BuildRequest(keys: "", base: dumpBase.path, outDir: tmp.path, appName: "CmdTest",
+                                               workDirRoot: workRoot.path, compat: forced, titleID: mario)
+                let dumpCommand = try Builder.command(dumpRequest, scratch: scratch)
+                check("dump passes work-dir under the chosen root", {
+                    guard let i = dumpCommand.args.firstIndex(of: "--work-dir") else { return false }
+                    return dumpCommand.args[i + 1] == Builder.workDir(dumpRequest) && dumpCommand.args[i + 1].hasPrefix(workRoot.path + "/")
+                }())
+                let compressedCommand = try Builder.command(BuildRequest(keys: "k", base: base.path, dlc: [dlc.path],
+                                                                         outDir: tmp.path, appName: "CompressedDLC",
+                                                                         compat: forced, titleID: mario), scratch: scratch)
+                check("nested NSZ DLC uses a sibling venv with nsz and puts its bin first on PATH",
+                      compressedCommand.exe == siblingPython.path
+                      && compressedCommand.env["PATH"]?.hasPrefix(siblingPython.deletingLastPathComponent().path + ":") == true)
                 let cmd = try Builder.command(BuildRequest(keys: "", base: nup.path, outDir: tmp.path, appName: "CmdTest",
                                                            compat: .supported(nxEngine, TitleProfile(title_id: mario, name: "M")), titleID: mario), scratch: scratch)
+                check("uncompressed build prefers checkout venv", cmd.exe == localPython.path)
                 check("nxnative command has --platform mac-app", cmd.args.contains("mac-app"))
                 check("nxnative command has --progress json", cmd.args.contains("--progress") && cmd.args.contains("json"))
                 check("nxnative command omits -k when keys empty", !cmd.args.contains("-k"))
@@ -1812,6 +1938,36 @@ enum SelfTest {
                 let cmdBase = try Builder.command(BuildRequest(keys: "k", base: base.path, outDir: tmp.path, appName: "BaseOnlyCmd",
                                                                compat: .supported(nxEngine, TitleProfile(title_id: mario, name: "M")), titleID: mario), scratch: BuildScratch())
                 check("Mario base-only omits --package", !cmdBase.args.contains("--package"))
+
+                let upstream = tmp.appendingPathComponent("upstream-nxnative")
+                let derived = tmp.appendingPathComponent("derived-nxnative")
+                let scriptPath = "scripts/build_ipa_from_nsp.py"
+                for root in [upstream, derived] {
+                    try fm.createDirectory(at: root.appendingPathComponent("scripts"), withIntermediateDirectories: true)
+                    try fm.copyItem(at: fakeCheckout.appendingPathComponent(scriptPath), to: root.appendingPathComponent(scriptPath))
+                }
+                let git = ["/usr/bin/git", "-C", upstream.path]
+                let initStatus = Sh.run(git + ["init", "--quiet", "--template="])
+                let commitStatus = Sh.run(git + ["-c", "user.name=Native Tactics", "-c", "user.email=test@example.invalid",
+                                                "-c", "core.hooksPath=/dev/null", "commit", "--quiet", "--allow-empty", "--no-gpg-sign", "-m", "fixture"])
+                var head = ""
+                let headStatus = Sh.run(git + ["rev-parse", "HEAD"], onLine: { head = $0 })
+                check("nt-host fixture has an upstream revision", initStatus == 0 && commitStatus == 0 && headStatus == 0)
+                let stamp = derived.appendingPathComponent(".nt-host-stamp")
+                check("missing nt-host stamp keeps upstream", nxEngine.preferredBuildPath(from: upstream.path) == upstream.path)
+                try "upstream=\(head)\nlayer=nt-host-m6b\npatch overlay.json sha256=invalid\n".write(to: stamp, atomically: true, encoding: .utf8)
+                check("malformed nt-host stamp keeps upstream", nxEngine.preferredBuildPath(from: upstream.path) == upstream.path)
+                let layer = "layer=nt-host-m6b\npatch overlay.json sha256=\(String(repeating: "a", count: 64))\n"
+                try ("upstream=\(String(repeating: "0", count: 40))\n" + layer).write(to: stamp, atomically: true, encoding: .utf8)
+                check("stale nt-host stamp keeps upstream", nxEngine.preferredBuildPath(from: upstream.path) == upstream.path)
+                try ("upstream=\(head)\n" + layer).write(to: stamp, atomically: true, encoding: .utf8)
+                Prefs.setEnginePath("nxnative", upstream.path)
+                defer { Prefs.setEnginePath("nxnative", fakeCheckout.path) }
+                let preferredCommand = try Builder.command(reqNX, scratch: scratch)
+                check("nxnative build uses the stamped sibling for its script and working directory",
+                      preferredCommand.cwd == derived.path && preferredCommand.args.first == derived.appendingPathComponent(scriptPath).path)
+                try fm.removeItem(at: derived.appendingPathComponent(scriptPath))
+                check("incomplete nt-host tree keeps upstream", nxEngine.preferredBuildPath(from: upstream.path) == upstream.path)
             } else {
                 check("nxnative checkout available for command tests", false)
             }
@@ -1821,6 +1977,11 @@ enum SelfTest {
         } catch { print("nxnative tests: \(error.localizedDescription)"); check("nxnative tests complete", false) }
 
         RemoteProtocol.tests { label, ok in check(label, ok) }
+        let achievementTitle = Achievements.defaultTitle
+        let achievementRules = try? Achievements.rules(achievementTitle)
+        check("bundled game profile and achievement rules load independently",
+              ProfileStore.shared.profile(achievementTitle)?.title_id == achievementTitle
+              && achievementRules?["titleId"] as? String == achievementTitle)
         Achievements.goldenTests { label, ok in check(label, ok) }
         Stage4Tests.run(tmp: tmp) { label, ok in check(label, ok) }
 
@@ -2294,10 +2455,9 @@ enum SelfTest {
 
             // 3) Cloud library preservation on second Mac
             let missingPath = tmp.appendingPathComponent("Apps/MissingMario.app").path
-            try LibraryIndex.save([
-                LibraryEntry(path: missingPath, title: "Cloud Mario", bundleID: "local.nativetactics.game.010067300059a000",
-                             titleID: nxTid, engine: "macnativegames", cloudSynced: true)
-            ])
+            let cloudRow = LibraryEntry(path: missingPath, title: "Cloud Mario", bundleID: "local.nativetactics.game.010067300059a000",
+                                        titleID: nxTid, engine: "macnativegames", playTimeSeconds: 240, favorite: true, cloudSynced: true)
+            try LibraryIndex.save([cloudRow])
             let afterScan = try LibraryIndex.scan()
             check("C39 scan keeps cloudSynced missing entry",
                   afterScan.contains { $0.path == missingPath && $0.cloudSynced == true && $0.missing })
@@ -2312,6 +2472,12 @@ enum SelfTest {
                                     "CFBundleName": "Cloud Mario"]
             try PropertyListSerialization.data(fromPropertyList: pl, format: .xml, options: 0)
                 .write(to: foundApp.appendingPathComponent("Contents/Info.plist"))
+            let addedCloudApps = try LibraryIndex.add(foundApp.path)
+            let addedCloudApp = addedCloudApps.first { $0.path == LibraryIndex.normalized(foundApp.path) }
+            check("library add preserves play time and favorite when linking a cloud-only row",
+                  !addedCloudApps.contains { $0.path == missingPath }
+                  && addedCloudApp?.playTimeSeconds == 240 && addedCloudApp?.favorite == true)
+            try LibraryIndex.save([cloudRow])
             setenv("NATIVETACTICS_LIBRARY_ROOTS", foundApp.deletingLastPathComponent().path, 1)
             let linked = try LibraryIndex.scan()
             let matches = linked.filter {
@@ -2321,6 +2487,8 @@ enum SelfTest {
             check("C39 scan links discovered .app onto cloudSynced row",
                   matches.count == 1 && matches[0].path == LibraryIndex.normalized(foundApp.path) && matches[0].cloudSynced == true
                   && !matches[0].missing)
+            check("library scan preserves play time and favorite when linking a cloud-only row",
+                  matches.first?.playTimeSeconds == 240 && matches.first?.favorite == true)
 
             // Import remote library.json with missing .app
             let remoteLib: [[String: Any]] = [[
@@ -2379,12 +2547,22 @@ enum SelfTest {
             check("C39 CloudAppStore upload", uploadOK)
             let appsSubdir = CloudSync.root.appendingPathComponent("Apps")
             let info = CloudAppStore.inspectApp(titleID: "0100AABBCCDDEEFF")
-            let zipPath = appsSubdir.appendingPathComponent(info?.zipFileName ?? "0100AABBCCDDEEFF.zip")
+            let uploadedZip = appsSubdir.appendingPathComponent(info?.zipFileName ?? "0100AABBCCDDEEFF.zip")
             check("C39 CloudGate.scan ignores Native Tactics/Apps subfolder",
                   (try? CloudGate.scan(CloudSync.root)) != nil
-                  && info != nil && fm.fileExists(atPath: zipPath.path))
+                  && info != nil && fm.fileExists(atPath: uploadedZip.path))
             check("C39 inspectApp metadata",
                   info?.titleID == "0100AABBCCDDEEFF" && info?.appFileName == "DemoCloud.app" && (info?.sizeBytes ?? 0) > 0)
+
+            let manifestURL = appsSubdir.appendingPathComponent("0100AABBCCDDEEFF.json")
+            let zipPath = appsSubdir.appendingPathComponent("0100AABBCCDDEEFF.zip")
+            var legacyManifest = try JSONSerialization.jsonObject(with: Data(contentsOf: manifestURL)) as? [String: Any] ?? [:]
+            check("CloudAppStore single ZIP keeps the legacy manifest format", info?.parts == [] && legacyManifest["parts"] == nil)
+            legacyManifest.removeValue(forKey: "zipFileName")
+            try fm.moveItem(at: uploadedZip, to: zipPath)
+            try JSONSerialization.data(withJSONObject: legacyManifest).write(to: manifestURL)
+            check("CloudAppStore reads legacy manifest without parts or zipFileName",
+                  CloudAppStore.inspectApp(titleID: "0100AABBCCDDEEFF")?.archivePath == zipPath.path)
 
             let dest = tmp.appendingPathComponent("cloud-apps-dst")
             try fm.createDirectory(at: dest, withIntermediateDirectories: true)
@@ -2409,7 +2587,180 @@ enum SelfTest {
             check("C39 CloudAppStore deleteApp",
                   CloudAppStore.inspectApp(titleID: "0100AABBCCDDEEFF") == nil
                   && !fm.fileExists(atPath: zipPath.path)
-                  && !fm.fileExists(atPath: appsSubdir.appendingPathComponent("0100AABBCCDDEEFF.json").path))
+                  && !fm.fileExists(atPath: manifestURL.path))
+
+            let tid = "0100AABBCCDDEEFF"
+            let chunkSize: Int64 = 256
+            _ = try CloudAppStore.uploadAppSync(entry: entry, chunkSizeBytes: chunkSize)
+            guard let multipart = CloudAppStore.inspectAllApps(titleID: tid).first, multipart.parts.count > 1 else {
+                throw CloudAppStore.StoreError.invalid
+            }
+            let partURLs = multipart.parts.map { appsSubdir.appendingPathComponent($0) }
+            let manifest = try JSONSerialization.jsonObject(with: Data(contentsOf: manifestURL)) as? [String: Any]
+            check("CloudAppStore publishes numbered parts and a whole-archive digest",
+                  multipart.parts == (1...partURLs.count).map { multipart.zipFileName + String(format: ".%03d", $0) }
+                  && (manifest?["parts"] as? [String]) == multipart.parts
+                  && (manifest?["sha256"] as? String) == multipart.sha256
+                  && multipart.archivePath == partURLs[0].path
+                  && !fm.fileExists(atPath: appsSubdir.appendingPathComponent(multipart.zipFileName).path))
+            let partData = try partURLs.map { try Data(contentsOf: $0) }
+            let assembled = partData.reduce(into: Data()) { $0.append($1) }
+            let sha = SHA256.hash(data: assembled).map { String(format: "%02x", $0) }.joined()
+            check("CloudAppStore parts respect the size limit and match the manifest SHA-256",
+                  partData.dropLast().allSatisfy { $0.count == Int(chunkSize) }
+                  && (1...Int(chunkSize)).contains(partData.last?.count ?? 0)
+                  && Int64(assembled.count) == multipart.sizeBytes && sha == multipart.sha256)
+
+            let multiDest = tmp.appendingPathComponent("cloud-apps-multipart-dst")
+            let multiApp = try awaitCloudAppURL {
+                CloudAppStore.downloadApp(entry: entry, destinationDir: multiDest, completion: $0)
+            }.get()
+            check("CloudAppStore multipart round-trip extracts the original app",
+                  LibraryIndex.detect(multiApp.path)?.titleID == tid
+                  && (try? Data(contentsOf: multiApp.appendingPathComponent("Contents/MacOS/NativeTactics"))) == Data([0xCA, 0xFE]))
+
+            var tamperedPart = partData[1]
+            tamperedPart[0] ^= 0xFF
+            try tamperedPart.write(to: partURLs[1])
+            let badMultiDest = tmp.appendingPathComponent("cloud-apps-multipart-bad")
+            let badMulti = awaitCloudAppURL { CloudAppStore.downloadApp(entry: entry, destinationDir: badMultiDest, completion: $0) }
+            check("CloudAppStore rejects a same-size corrupt part before extraction", {
+                if case .failure(CloudAppStore.StoreError.hashMismatch) = badMulti { return true }
+                return false
+            }() && !fm.fileExists(atPath: badMultiDest.path))
+
+            try fm.removeItem(at: partURLs[1])
+            let diagnosis = CloudAppStore.diagnoseMissingArchive(titleID: tid)
+            check("CloudAppStore hides a multipart archive and identifies the missing part",
+                  CloudAppStore.inspectApp(titleID: tid) == nil && diagnosis.contains(multipart.parts[1])
+                  && (diagnosis.contains("part 2 of \(partURLs.count)") || diagnosis.contains("часть 2 из \(partURLs.count)")))
+            try fm.createSymbolicLink(at: partURLs[1], withDestinationURL: partURLs[0])
+            check("CloudAppStore rejects a symlink substituted for a part", CloudAppStore.inspectApp(titleID: tid) == nil)
+            try fm.removeItem(at: partURLs[1])
+
+            _ = try CloudAppStore.uploadAppSync(entry: entry, chunkSizeBytes: chunkSize)
+            guard let replacement = CloudAppStore.inspectApp(titleID: tid), replacement.parts.count > 1 else {
+                throw CloudAppStore.StoreError.invalid
+            }
+            check("CloudAppStore replaces an incomplete multipart version and removes its old parts",
+                  replacement.zipFileName != multipart.zipFileName && partURLs.allSatisfy { !fm.fileExists(atPath: $0.path) })
+            let replacementParts = replacement.parts.map { appsSubdir.appendingPathComponent($0) }
+            try fm.removeItem(at: replacementParts[0])
+            try CloudAppStore.deleteApp(titleID: tid)
+            check("CloudAppStore deletes the manifest and surviving parts of an incomplete archive",
+                  !fm.fileExists(atPath: manifestURL.path) && replacementParts.allSatisfy { !fm.fileExists(atPath: $0.path) })
+
+            let originalStatus = CloudSync.status()
+            let realUploadCheck = CloudAppStore.checkCloudUploadState
+            let originalPoll = CloudAppStore.uploadConfirmPollInterval
+            let originalTimeout = CloudAppStore.uploadConfirmTimeoutPerPart
+            defer {
+                CloudSync.saveStatus(originalStatus)
+                CloudAppStore.checkCloudUploadState = realUploadCheck
+                CloudAppStore.uploadConfirmPollInterval = originalPoll
+                CloudAppStore.uploadConfirmTimeoutPerPart = originalTimeout
+            }
+            var googleStatus = originalStatus
+            googleStatus.enabledProviders = [.googleDrive]
+            CloudSync.saveStatus(googleStatus)
+            CloudAppStore.uploadConfirmPollInterval = 0.001
+            CloudAppStore.uploadConfirmTimeoutPerPart = 0.1
+
+            var singleChecks: [Bool] = []
+            var singleProgress: [String] = []
+            CloudAppStore.checkCloudUploadState = { url in
+                singleChecks.append(url.pathExtension == "zip" && fm.fileExists(atPath: url.path)
+                                    && !fm.fileExists(atPath: manifestURL.path))
+                return singleChecks.count == 1 ? .uploading : .uploaded
+            }
+            _ = try CloudAppStore.uploadAppSync(entry: entry, preferredProviders: [.googleDrive]) { _, message in
+                singleProgress.append(message)
+            }
+            guard let single = CloudAppStore.inspectApp(titleID: tid), single.parts.isEmpty else {
+                throw CloudAppStore.StoreError.invalid
+            }
+            let providerName = CloudProvider.googleDrive.displayName
+            let singleURL = appsSubdir.appendingPathComponent(single.zipFileName)
+            let singleManifest = try Data(contentsOf: manifestURL)
+            let singleZipData = try Data(contentsOf: singleURL)
+            check("CloudAppStore waits for a single ZIP upload before publishing the manifest",
+                  singleChecks == [true, true] && single.provider == .googleDrive
+                  && singleProgress.contains(L.t("Uploading archive to \(providerName)…", "Отправка архива в \(providerName)…")))
+            check("CloudAppStore confirms an existing local ZIP without waiting", realUploadCheck(singleURL) == .uploaded)
+
+            var checkedNames: [String] = []
+            var oldVersionVisible = true
+            var missingPartData: Data?
+            var missingPartState: CloudAppStore.CloudUploadFileState?
+            var partRestored = false
+            var multipartProgress: [String] = []
+            CloudAppStore.checkCloudUploadState = { url in
+                checkedNames.append(url.lastPathComponent)
+                oldVersionVisible = oldVersionVisible && (try? Data(contentsOf: manifestURL)) == singleManifest
+                    && (try? Data(contentsOf: singleURL)) == singleZipData
+                guard url.lastPathComponent.hasSuffix(".zip.002") else { return .uploaded }
+                if missingPartState == nil {
+                    missingPartData = try? Data(contentsOf: url)
+                    try? fm.removeItem(at: url)
+                    let state = realUploadCheck(url)
+                    missingPartState = state
+                    return state
+                }
+                partRestored = missingPartData != nil && (try? Data(contentsOf: url)) == missingPartData
+                return .uploaded
+            }
+            _ = try CloudAppStore.uploadAppSync(entry: entry, preferredProviders: [.googleDrive], chunkSizeBytes: chunkSize) { _, message in
+                multipartProgress.append(message)
+            }
+            guard let recovered = CloudAppStore.inspectApp(titleID: tid), recovered.parts.count > 1 else {
+                throw CloudAppStore.StoreError.invalid
+            }
+            var expectedNames = recovered.parts
+            expectedNames.insert(recovered.parts[1], at: 1)
+            let partCount = recovered.parts.count
+            check("CloudAppStore rewrites only part .002 after the provider removes it",
+                  checkedNames == expectedNames && oldVersionVisible && partRestored
+                  && !fm.fileExists(atPath: singleURL.path)
+                  && multipartProgress.contains(L.t("Uploading part 2 of \(partCount) to \(providerName)…",
+                                                    "Отправка части 2 из \(partCount) в \(providerName)…")))
+            check("CloudAppStore reports a missing ZIP part as a failed upload", {
+                if case .failed = missingPartState { return true }
+                return false
+            }())
+            let retryDest = tmp.appendingPathComponent("cloud-apps-retry-dst")
+            let recoveredApp = try awaitCloudAppURL {
+                CloudAppStore.downloadApp(entry: entry, destinationDir: retryDest, provider: .googleDrive, completion: $0)
+            }.get()
+            check("CloudAppStore download verifies SHA-256 after a part retry",
+                  (try? Data(contentsOf: recoveredApp.appendingPathComponent("Contents/MacOS/NativeTactics"))) == Data([0xCA, 0xFE]))
+
+            let previousNames = try fm.contentsOfDirectory(atPath: appsSubdir.path).sorted()
+            let previousContents = try previousNames.map { try Data(contentsOf: appsSubdir.appendingPathComponent($0)) }
+            var failedNames: [String] = []
+            var partRewritten = true
+            let uploadError = "Simulated FileProvider upload error"
+            CloudAppStore.checkCloudUploadState = { url in
+                guard url.lastPathComponent.hasSuffix(".zip.002") else { return .uploaded }
+                failedNames.append(url.lastPathComponent)
+                partRewritten = partRewritten && (try? Data(contentsOf: url)).map { $0.count == Int(chunkSize) } == true
+                try? Data([0]).write(to: url)
+                return .failed(uploadError)
+            }
+            let newUpload = Result {
+                try CloudAppStore.uploadAppSync(entry: entry, preferredProviders: [.googleDrive], chunkSizeBytes: chunkSize)
+            }
+            check("CloudAppStore fails after three writes of the same unconfirmed part", {
+                if case .failure(CloudAppStore.StoreError.io(let message)) = newUpload {
+                    return failedNames.count == 3 && Set(failedNames).count == 1 && partRewritten
+                        && message.contains(uploadError)
+                }
+                return false
+            }())
+            let remainingNames = try fm.contentsOfDirectory(atPath: appsSubdir.path).sorted()
+            let remainingContents = try remainingNames.map { try Data(contentsOf: appsSubdir.appendingPathComponent($0)) }
+            check("CloudAppStore removes failed uploads and preserves the previous manifest and archive byte for byte",
+                  remainingNames == previousNames && remainingContents == previousContents
+                  && CloudAppStore.inspectApp(titleID: tid) == recovered)
         } catch {
             check("C39 suite threw: \(error.localizedDescription)", false)
         }
@@ -2620,6 +2971,104 @@ enum SelfTest {
                   FriendlyError.describe(offline) != offline.localizedDescription)
             check("FriendlyError preserves Native Tactics domain error descriptions",
                   FriendlyError.describe(SaveTransfer.TransferError.noSavesToExport) == SaveTransfer.TransferError.noSavesToExport.localizedDescription)
+
+            // LibrarySortOrder: all 6 sort modes + Prefs persistence
+            let t1 = Date(timeIntervalSince1970: 1_700_000_000)
+            let t2 = Date(timeIntervalSince1970: 1_700_100_000)
+            let t3 = Date(timeIntervalSince1970: 1_700_200_000)
+            let sAlpha = LibraryEntry(path: "/nonexistent/Alpha.app", title: "Alpha", bundleID: "b.a", titleID: "0100000000000001", addedAt: t1, lastPlayed: t2, cloudSynced: true)
+            let sBeta = LibraryEntry(path: "/nonexistent/Beta.app", title: "Beta", bundleID: "b.b", titleID: "0100000000000002", addedAt: t3, lastPlayed: nil, cloudSynced: false)
+            let sGamma = LibraryEntry(path: "/nonexistent/Gamma.app", title: "Gamma", bundleID: "b.g", titleID: "0100000000000003", addedAt: t2, lastPlayed: t3, cloudSynced: false)
+            let sample = [sGamma, sAlpha, sBeta]
+            let sCache: [String: LibraryCardCache] = [
+                sAlpha.path: LibraryCardCache(path: sAlpha.path, missing: true, unlocked: nil, total: nil, saveDirectory: nil, logFile: nil, hasAchievements: false, perfSummary: nil, gameMode: nil, isCloudOnly: true, cloudApp: nil, cloudApps: [], cloudStatusByProvider: [:]),
+                sBeta.path: LibraryCardCache(path: sBeta.path, missing: false, unlocked: nil, total: nil, saveDirectory: nil, logFile: nil, hasAchievements: false, perfSummary: nil, gameMode: nil, isCloudOnly: false, cloudApp: nil, cloudApps: [], cloudStatusByProvider: [:]),
+                sGamma.path: LibraryCardCache(path: sGamma.path, missing: false, unlocked: nil, total: nil, saveDirectory: nil, logFile: nil, hasAchievements: false, perfSummary: nil, gameMode: nil, isCloudOnly: false, cloudApp: nil, cloudApps: [], cloudStatusByProvider: [:])
+            ]
+            check("LibrarySortOrder.nameAsc sorts A-Z",
+                  LibrarySortOrder.nameAsc.sorted(sample, cardCache: sCache).map(\.title) == ["Alpha", "Beta", "Gamma"])
+            check("LibrarySortOrder.nameDesc sorts Z-A",
+                  LibrarySortOrder.nameDesc.sorted(sample, cardCache: sCache).map(\.title) == ["Gamma", "Beta", "Alpha"])
+            check("LibrarySortOrder.lastPlayed puts most recently played first, nil last",
+                  LibrarySortOrder.lastPlayed.sorted(sample, cardCache: sCache).map(\.title) == ["Gamma", "Alpha", "Beta"])
+            check("LibrarySortOrder.recentlyAdded puts newest addedAt first",
+                  LibrarySortOrder.recentlyAdded.sorted(sample, cardCache: sCache).map(\.title) == ["Beta", "Gamma", "Alpha"])
+            check("LibrarySortOrder.localFirst puts installed games before cloud-only",
+                  LibrarySortOrder.localFirst.sorted(sample, cardCache: sCache).map(\.title) == ["Beta", "Gamma", "Alpha"])
+            check("LibrarySortOrder.cloudFirst puts cloud-only games first",
+                  LibrarySortOrder.cloudFirst.sorted(sample, cardCache: sCache).map(\.title) == ["Alpha", "Beta", "Gamma"])
+            let prevSort = Prefs.librarySortOrder
+            Prefs.librarySortOrder = LibrarySortOrder.lastPlayed.rawValue
+            check("Prefs.librarySortOrder round-trips", Prefs.librarySortOrder == "lastPlayed")
+            Prefs.librarySortOrder = prevSort
+
+            // AboutInfo: credits include all project links and attribution
+            let credits = AboutInfo.creditsAttributedString()
+            var foundURLs = Set<URL>()
+            credits.enumerateAttribute(.link, in: NSRange(location: 0, length: credits.length)) { val, _, _ in
+                if let u = val as? URL { foundURLs.insert(u) }
+            }
+            check("AboutInfo.credits includes Website, GitHub, Releases, Issues, Discussions links",
+                  AboutInfo.links.allSatisfy { foundURLs.contains($0.url) } && foundURLs.count == 5)
+            check("AboutInfo.credits includes open-source attribution",
+                  credits.string.contains("nxnative") && credits.string.contains("MacNativeGames"))
+
+            // EngineUpdateChecker: parseGitLog + 3-tier classification (profile / host / shaders / unrelated)
+            let rawGit = "\u{1E}1111111\u{1F}2026-11-30\u{1F}game: Bayonetta 3 shadow fix\ngames/01004A4010FEA000/profile.py\n" +
+                         "\u{1E}2222222\u{1F}2026-11-30\u{1F}host/audio: guard AUHAL render\ndm/host/audio_apple.m\n" +
+                         "\u{1E}3333333\u{1F}2026-11-30\u{1F}chain/unreal: probe zlib shaders\nchain/unreal/pak.py\n" +
+                         "\u{1E}4444444\u{1F}2026-11-30\u{1F}game: port Romancing SaGa 3\ngames/0100999999999999/profile.py\n"
+            let parsedGit = EngineUpdateChecker.parseGitLog(rawGit)
+            check("EngineUpdateChecker.parseGitLog parses 4 commits and file lists",
+                  parsedGit.count == 4 && parsedGit[0].sha == "1111111" && parsedGit[0].files == ["games/01004A4010FEA000/profile.py"])
+            let clsBayo = EngineUpdateChecker.classify(commits: parsedGit, titleID: "01004A4010FEA000", gameTitle: "Bayonetta 3")
+            check("EngineUpdateChecker.classify separates profile, host, shaders and ignores other games",
+                  clsBayo.profile.map(\.sha) == ["1111111"] &&
+                  clsBayo.host.map(\.sha) == ["2222222"] &&
+                  clsBayo.shaders.map(\.sha) == ["3333333"])
+            let clsOther = EngineUpdateChecker.classify(commits: [parsedGit[1], parsedGit[3]], titleID: "010067300059A000", gameTitle: "Mario + Rabbids")
+            let repHost = EngineUpdateReport(gameTitle: "Mario + Rabbids", titleID: "010067300059A000", builtCommit: "8283d63", builtDate: nil, latestCommit: "f98b670", totalCommits: 2, profileCommits: clsOther.profile, hostCommits: clsOther.host, shaderCommits: clsOther.shaders, usedTimestampFallback: false)
+            check("EngineUpdateReport recommends hostOnly when only shared host changed",
+                  repHost.recommendation == .hostOnly && repHost.hasUpdates && repHost.compactBadge != nil)
+            let repUpToDate = EngineUpdateReport(gameTitle: "Mario + Rabbids", titleID: "010067300059A000", builtCommit: "f98b670", builtDate: nil, latestCommit: "f98b670", totalCommits: 0, profileCommits: [], hostCommits: [], shaderCommits: [], usedTimestampFallback: false)
+            check("EngineUpdateReport recommends upToDate when no relevant commits",
+                  repUpToDate.recommendation == .upToDate && !repUpToDate.hasUpdates && repUpToDate.compactBadge == nil)
+
+            // ShelfGridNav: keyboard & GameController 2D grid navigation
+            let navIds = ["a", "b", "c", "d", "e"]
+            check("ShelfGridNav.columnsCount matches adaptive 176+18 grid",
+                  ShelfGridNav.columnsCount(forWidth: 600) == 3 &&
+                  ShelfGridNav.columnsCount(forWidth: 200) == 1 &&
+                  ShelfGridNav.columnsCount(forWidth: 0) == 1)
+            check("ShelfGridNav selects first item when nothing is selected",
+                  ShelfGridNav.nextSelection(current: nil, ids: navIds, direction: .right, columns: 3) == "a" &&
+                  ShelfGridNav.nextSelection(current: nil, ids: [], direction: .right, columns: 3) == nil)
+            check("ShelfGridNav moves left/right/up/down and clamps on partial last row",
+                  ShelfGridNav.nextSelection(current: "a", ids: navIds, direction: .right, columns: 3) == "b" &&
+                  ShelfGridNav.nextSelection(current: "a", ids: navIds, direction: .left, columns: 3) == "a" &&
+                  ShelfGridNav.nextSelection(current: "b", ids: navIds, direction: .down, columns: 3) == "e" &&
+                  ShelfGridNav.nextSelection(current: "c", ids: navIds, direction: .down, columns: 3) == "e" &&
+                  ShelfGridNav.nextSelection(current: "e", ids: navIds, direction: .up, columns: 3) == "b" &&
+                  ShelfGridNav.nextSelection(current: "e", ids: navIds, direction: .down, columns: 3) == "e")
+
+            // Docked-inspired features: Play Time, Favorites, External Volume detection & 64 MiB cloud chunks
+            check("LibraryEntry.formatPlayTime formats nil, minutes, and hours cleanly",
+                  LibraryEntry.formatPlayTime(nil) == nil &&
+                  LibraryEntry.formatPlayTime(45) == nil &&
+                  LibraryEntry.formatPlayTime(1800) != nil &&
+                  LibraryEntry.formatPlayTime(5400) != nil)
+            let extEntry = LibraryEntry(path: "/Volumes/My Passport for Mac/Games/XCOM2.app", title: "XCOM 2", bundleID: "b.x", titleID: "0100000000000099", playTimeSeconds: 7200, favorite: true)
+            let localEntry = LibraryEntry(path: "/Users/test/Applications/Mario.app", title: "Mario", bundleID: "b.m", titleID: "0100000000000098", playTimeSeconds: 600, favorite: nil)
+            check("LibraryEntry.externalVolumeName extracts /Volumes/<name> and ignores local paths",
+                  extEntry.externalVolumeName == "My Passport for Mac" && localEntry.externalVolumeName == nil)
+            check("LibrarySortOrder.favoritesFirst and mostPlayed order entries properly",
+                  LibrarySortOrder.favoritesFirst.sorted([localEntry, extEntry], cardCache: [:]).map(\.title) == ["XCOM 2", "Mario"] &&
+                  LibrarySortOrder.mostPlayed.sorted([localEntry, extEntry], cardCache: [:]).map(\.title) == ["XCOM 2", "Mario"])
+            check("CloudAppStore.chunkSizeBytes is 64 MiB for Google Drive resilience",
+                  CloudAppStore.chunkSizeBytes == 64 * 1024 * 1024)
+            check("Paths.defaultGamesDir keeps built apps out of ~/Applications",
+                  Paths.defaultGamesDir.lastPathComponent == "Games" &&
+                  !Paths.defaultGamesDir.path.contains("/Applications"))
         } catch {
             check("DiagnosticReport/L10n suite threw: \(error.localizedDescription)", false)
         }

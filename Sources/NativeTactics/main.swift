@@ -12,6 +12,13 @@ struct NativeTacticsApp: App {
                 .id(locale.revision)
                 .onAppear { NSApp.activate(ignoringOtherApps: true) }
         }
+        .commands {
+            CommandGroup(replacing: .appInfo) {
+                Button(L.t("About Native Tactics", "О программе Native Tactics")) {
+                    AboutInfo.showPanel()
+                }
+            }
+        }
         Settings { SettingsView(wizard: model).environmentObject(locale).id(locale.revision) }
     }
 }
@@ -36,5 +43,6 @@ if isCLI {
 } else if let i = args.firstIndex(of: "--snapshots"), i + 1 < args.count {
     exit(Snapshots.run(dir: args[i + 1], args: args))
 } else {
+    DispatchQueue.global(qos: .utility).async { CloudAppStore.cleanupStaleStagingDirs() }
     NativeTacticsApp.main()
 }

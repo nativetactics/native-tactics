@@ -1792,7 +1792,7 @@ enum CloudSync {
         if appFile.lowercased().hasSuffix(".app") {
             appFile = String(appFile.dropLast(4)) + ".app"
         }
-        var portablePath = path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : "~/Applications/" + appFile
+        var portablePath = path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : "~/Library/Application Support/NativeTactics/Games/" + appFile
         if portablePath.lowercased().hasSuffix(".app"), !portablePath.hasSuffix(".app") {
             portablePath = String(portablePath.dropLast(4)) + ".app"
         }
@@ -1828,7 +1828,7 @@ enum CloudSync {
                   let title = row["title"] as? String else { throw CloudError.invalid }
             let tid = row["titleID"] as? String; if let tid, !CloudGate.title(tid) { throw CloudError.invalid }
             let eng = normalizedEngine(row["engine"] as? String)
-            let path = row["path"] as? String ?? "~/Applications/" + name
+            let path = row["path"] as? String ?? "~/Library/Application Support/NativeTactics/Games/" + name
             let pathParts = path.components(separatedBy: "/")
             guard !pathParts.contains(".."), !pathParts.contains("."),
                   (path as NSString).lastPathComponent.lowercased() == name.lowercased() else { throw CloudError.invalid }
@@ -2460,6 +2460,7 @@ enum CloudSync {
             // Multi-provider: sequential passes under the same flock; one failure does not block the other.
             var totalConflicts = 0
             var errors: [String] = []
+            var lastError: CloudError? = nil
             var okCount = 0
             for target in targets {
                 var pass = s
@@ -2470,8 +2471,15 @@ enum CloudSync {
                     okCount += 1
                 } catch {
                     let safe = error as? CloudError ?? CloudError.invalid
-                    errors.append("\(target.displayName): \(safe.localizedDescription)")
-                    print("[stm-cloud] multi sync provider=\(target.rawValue) failed: " + safe.localizedDescription)
+                    // Preserve the most specific real error instead of masking placeholder/unavailable as .invalid.
+                    if lastError == nil || safe == .placeholder || safe == .busy || safe == .running {
+                        lastError = safe
+                    }
+                    let desc = (safe == .unavailable)
+                        ? L.t("\(target.displayName) is not available", "\(target.displayName) недоступен")
+                        : safe.localizedDescription
+                    errors.append("\(target.displayName): \(desc)")
+                    print("[stm-cloud] multi sync provider=\(target.rawValue) failed: " + desc)
                 }
             }
             // Mac-as-bridge: after bidirectional multi-sync, push freshest local state into the first cloud.
@@ -2503,7 +2511,7 @@ enum CloudSync {
                 saveStatus(latest)
             }
             if okCount == 0 {
-                throw (errors.isEmpty ? CloudError.unavailable : CloudError.invalid)
+                throw (lastError ?? CloudError.unavailable)
             }
             return totalConflicts
         }

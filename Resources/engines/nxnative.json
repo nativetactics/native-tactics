@@ -2,7 +2,7 @@
   "id": "nxnative",
   "name": "nxnative (Switch 1 & 2)",
   "description": "seedds/nxnative: Switch 1 NSP/XCI/NSZ/XCZ (keys required) and Switch 2 .nup / unpacked dump (no keys). Mac app via --platform mac-app.",
-  "default_path": "",
+  "default_path": "~/nxnative",
   "check_file": "scripts/build_ipa_from_nsp.py",
   "python": "python3",
   "inspect_python": [],
@@ -77,6 +77,41 @@
       ],
       "extra_args": [],
       "notes": "Switch 1 Mario via nxnative mac-app (M2/M4 verified). Prefer explicit --engine nxnative; default profile still macnativegames until M5. --package v589824 is added only when the selected update matches."
+    },
+    {
+      "title_id": "01007820196A6000",
+      "name": "Red Dead Redemption",
+      "status": "profile_available"
+    },
+    {
+      "title_id": "0100317013770000",
+      "name": "Mario + Rabbids Sparks of Hope",
+      "status": "profile_available"
+    },
+    {
+      "title_id": "0100D0B00FB74000",
+      "name": "XCOM 2",
+      "status": "profile_available"
+    },
+    {
+      "title_id": "01007300020FA000",
+      "name": "Astral Chain",
+      "status": "profile_available"
+    },
+    {
+      "title_id": "01004A4010FEA000",
+      "name": "Bayonetta 3",
+      "status": "profile_available"
+    },
+    {
+      "title_id": "0100B8E016F76000",
+      "name": "NieR:Automata (Asia)",
+      "status": "profile_available"
+    },
+    {
+      "title_id": "01006A800016E000",
+      "name": "Super Smash Bros. Ultimate",
+      "status": "profile_available"
     }
   ],
   "any_game": {

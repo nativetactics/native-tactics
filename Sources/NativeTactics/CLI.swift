@@ -4,7 +4,7 @@ import Foundation
 ///   SwitchToMac --cli --keys prod.keys [--title-keys title.keys] [--firmware DIR] --base game.nsp [--update u.nsp]
 ///               [--dlc d.nsp ...] --out DIR [--name "App Name"] [--work DIR] [--engine-path DIR] [--inspect-only]
 ///               [--bundle-id ID] [--data-dir DIR]  (test builds: separate bundle id / saves folder)
-///   SwitchToMac --cli --game-folder DIR --out DIR [...]   (base + newest update + DLC found in DIR and one level down)
+///   SwitchToMac --cli --game-folder DIR --out DIR [...]   (base + newest update + DLC found in DIR and its subfolders)
 ///   SwitchToMac --cli --setup-keys prod.keys [--title-keys title.keys] [--setup-firmware DIR] | --setup-status | --reset-setup
 ///               (once; later builds need neither --keys nor --firmware)
 ///   SwitchToMac --cli --record-corpus DATA_DIR --title TITLEID   (merge a played run's shaders into the title's corpus)

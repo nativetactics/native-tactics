@@ -102,11 +102,29 @@ final class LocaleState: ObservableObject {
 /// Built-in `en` / `ru` work directly; extra languages imported into `Localizable.xcstrings`
 /// are resolved automatically from the catalog with English fallback.
 enum L {
+    private static let buildTables: [String: [String: String]] = {
+        let dir = Paths.resources.appendingPathComponent("l10n", isDirectory: true)
+        var tables: [String: [String: String]] = [:]
+        for code in ["en", "ru"] {
+            if let data = try? Data(contentsOf: dir.appendingPathComponent("\(code).json")),
+               let table = try? JSONDecoder().decode([String: String].self, from: data) {
+                tables[code] = table
+            }
+        }
+        return tables
+    }()
+
     static var russian: Bool { LocaleState.shared.russian }
     static func t(_ en: String, _ ru: String) -> String {
         let code = LocaleState.shared.languageCode
         if code == "ru" { return ru }
         if code == "en" { return en }
         return StringCatalogStore.shared.lookup(key: en, lang: code) ?? en
+    }
+
+    /// Build translations use the JSON tables when present. Older packaging still uses the inline defaults.
+    static func build(_ en: String, _ ru: String) -> String {
+        if russian { return buildTables["ru"]?[en] ?? ru }
+        return buildTables["en"]?[en] ?? en
     }
 }

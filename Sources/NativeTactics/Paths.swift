@@ -15,7 +15,8 @@ enum Paths {
         for name in markerFiles {
             if fm.fileExists(atPath: dir.appendingPathComponent(name).path) { return true }
         }
-        let dataDirs = ["keys", "firmware", "games", "achievements", "cloud-state", "cloud-backups", "corpus", "engines", "profiles"]
+        // Games can contain newly built apps even when all persisted state still lives in SwitchToMac.
+        let dataDirs = ["keys", "firmware", "achievements", "cloud-state", "cloud-backups", "corpus", "engines", "profiles"]
         for sub in dataDirs {
             let subURL = dir.appendingPathComponent(sub, isDirectory: true)
             if let items = try? fm.contentsOfDirectory(atPath: subURL.path),
@@ -59,9 +60,24 @@ enum Paths {
         try? fm.createDirectory(at: u, withIntermediateDirectories: true)
         return u
     }
-    /// Like `sub`, but does **not** create the directory (for computing work keys before symlink checks).
+    /// Like `sub`, without creating the directory.
     static func subURL(_ name: String) -> URL {
         support.appendingPathComponent(name, isDirectory: true)
+    }
+    /// Keep work on the Mac when inputs and output are on another volume. Tests may isolate it with NATIVETACTICS_SUPPORT.
+    static var defaultWorkDirRoot: URL {
+        let root = envSupport.map { URL(fileURLWithPath: $0, isDirectory: true) }
+            ?? fm.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/NativeTactics", isDirectory: true)
+        return root.appendingPathComponent("work", isDirectory: true)
+    }
+    /// Default library folder for built `.app` game bundles — kept inside Application Support/NativeTactics/Games
+    /// so macOS Launchpad and the Applications list stay clean unless the user explicitly creates a shortcut.
+    static var defaultGamesDir: URL {
+        let root = envSupport.map { URL(fileURLWithPath: $0, isDirectory: true) }
+            ?? fm.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/NativeTactics", isDirectory: true)
+        let u = root.appendingPathComponent("Games", isDirectory: true)
+        try? fm.createDirectory(at: u, withIntermediateDirectories: true)
+        return u
     }
     /// Bundled resources (engines/, tools/): the app's Contents/Resources, or the source checkout when run with `swift run`.
     static var resources: URL {
@@ -126,4 +142,6 @@ enum Prefs {
     static var titleKeysPath: String? { get { d.string(forKey: "titleKeys") } set { d.set(newValue, forKey: "titleKeys") } }
     static var firmwarePath: String? { get { d.string(forKey: "firmware") } set { d.set(newValue, forKey: "firmware") } }
     static var outputDir: String? { get { d.string(forKey: "outputDir") } set { d.set(newValue, forKey: "outputDir") } }
+    static var workDirRoot: String? { get { d.string(forKey: "workDirRoot") } set { d.set(newValue, forKey: "workDirRoot") } }
+    static var librarySortOrder: String? { get { d.string(forKey: "librarySortOrder") } set { d.set(newValue, forKey: "librarySortOrder") } }
 }

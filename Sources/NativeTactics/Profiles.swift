@@ -95,6 +95,8 @@ final class ProfileStore {
         for dir in roots {
             let files = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
             for f in files.sorted(by: { $0.path < $1.path }) where f.pathExtension == "json" {
+                // Achievement rules share this directory and have their own schema.
+                guard !f.lastPathComponent.hasSuffix(".achievements.json") else { continue }
                 do {
                     let data = try Data(contentsOf: f)
                     let p = try JSONDecoder().decode(GameProfile.self, from: data)

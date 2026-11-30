@@ -23,6 +23,10 @@ struct CloudAppInfo: Equatable {
     var hostBinarySHA256: String? = nil
     /// ISO-8601 modification timestamp of that engine binary when archived.
     var hostModifiedAt: String? = nil
+    /// Ordered ZIP segments. A legacy manifest points to one complete ZIP.
+    var parts: [String] = []
+
+    var archiveFileNames: [String] { parts.isEmpty ? [zipFileName] : parts }
 }
 
 /// Fast local fingerprint of a built `.app` (hashes only the engine binary, ~5 ms).
@@ -53,6 +57,12 @@ enum CloudAppSyncStatus: Equatable {
 }
 
 enum CloudAppStore {
+    enum CloudUploadFileState: Equatable {
+        case uploading
+        case uploaded
+        case failed(String)
+    }
+
     enum StoreError: LocalizedError {
         case unavailable
         case invalid
@@ -79,6 +89,50 @@ enum CloudAppStore {
     private static let schema = 1
     private static let maxMetaBytes = 64 * 1024
     private static let maxIconBytes = 512 * 1024
+    static let chunkSizeBytes: Int64 = 64 * 1024 * 1024
+    private static let maxParts = 999
+    private static let manifestLock = NSLock()
+    private static let uploadConfirmAttempts = 3
+
+    static var uploadConfirmPollInterval: TimeInterval = 1.0
+    static var uploadConfirmTimeoutPerPart: TimeInterval = 600.0
+    static var checkCloudUploadState: (URL) -> CloudUploadFileState = { url in
+        var url = url
+        url.removeAllCachedResourceValues()
+        do {
+            let values = try url.resourceValues(forKeys: [
+                .isUbiquitousItemKey, .ubiquitousItemIsUploadedKey,
+                .ubiquitousItemIsUploadingKey, .ubiquitousItemUploadingErrorKey
+            ])
+            var file = stat()
+            guard lstat(url.path, &file) == 0 else {
+                return .failed(NSError(domain: NSPOSIXErrorDomain, code: Int(errno)).localizedDescription)
+            }
+            if let error = values.ubiquitousItemUploadingError { return .failed(error.localizedDescription) }
+            guard values.isUbiquitousItem == true else { return .uploaded }
+            return values.ubiquitousItemIsUploaded == true && values.ubiquitousItemIsUploading != true
+                ? .uploaded : .uploading
+        } catch {
+            return .failed(error.localizedDescription)
+        }
+    }
+
+    static func cleanupStaleStagingDirs(in temporaryDirectory: URL = FileManager.default.temporaryDirectory) {
+        let cutoff = Date().addingTimeInterval(-10 * 60)
+        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey, .contentModificationDateKey]
+        guard let contents = try? fm.contentsOfDirectory(at: temporaryDirectory, includingPropertiesForKeys: Array(keys)) else { return }
+        for dir in contents where dir.lastPathComponent.hasPrefix("nt-upload-") {
+            guard let values = try? dir.resourceValues(forKeys: keys),
+                  values.isDirectory == true, values.isSymbolicLink != true,
+                  let modified = values.contentModificationDate, modified < cutoff else { continue }
+            let fd = open(dir.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+            guard fd >= 0 else { continue }
+            defer { close(fd) }
+            // An upload from another running instance may have an old staging directory.
+            guard flock(fd, LOCK_EX | LOCK_NB) == 0 else { continue }
+            try? fm.removeItem(at: dir)
+        }
+    }
 
     private static func iconName(titleID: String) -> String { "\(titleID.uppercased()).icon.png" }
 
@@ -188,10 +242,18 @@ enum CloudAppStore {
 
     private static func validateZipFileName(_ name: String, titleID: String) -> Bool {
         guard name == (name as NSString).lastPathComponent,
-              !name.contains(".."), !name.contains("/"),
+              !name.contains(".."), !name.contains("/"), !name.contains("\0"),
               name.lowercased().hasSuffix(".zip") else { return false }
         let upper = titleID.uppercased()
         return name == "\(upper).zip" || name.hasPrefix("\(upper)-")
+    }
+
+    private static func partFileName(zipName: String, number: Int) -> String {
+        zipName + String(format: ".%03d", number)
+    }
+
+    private static func validatePartFileName(_ name: String, zipName: String, number: Int) -> Bool {
+        (1...maxParts).contains(number) && name == partFileName(zipName: zipName, number: number)
     }
 
     private static func metaName(titleID: String) -> String { "\(titleID.uppercased()).json" }
@@ -245,63 +307,92 @@ enum CloudAppStore {
         return out
     }
 
-    /// Stream-copy a regular file from a pinned `dirFD` into a private destination file while computing SHA-256 on the exact bytes copied (TOCTOU-free).
-    /// Allows File Provider (iCloud / Google Drive) to materialize cloud-only `.zip` files on demand and reports byte progress.
-    private static func copyAndHashFromPinned(dirFD: Int32, dirURL: URL, name: String, expectedSize: Int64, providerName: String, progress: ((Double?, String) -> Void)?, to dstURL: URL) throws -> (sha256: String, sizeBytes: Int64) {
+    private static func archiveFileStat(dirFD: Int32, name: String) throws -> stat {
         var preSt = stat()
         guard fstatat(dirFD, name, &preSt, AT_SYMLINK_NOFOLLOW) == 0 else {
             if errno == ENOENT { throw StoreError.unavailable }
             throw StoreError.invalid
         }
         guard (preSt.st_mode & S_IFMT) == S_IFREG else { throw StoreError.invalid }
-        if preSt.st_size > 0 && preSt.st_blocks == 0 && (preSt.st_flags & UInt32(SF_DATALESS)) != 0 {
-            progress?(0.02, L.t("Downloading archive from \(providerName)…", "Скачивание архива из \(providerName)…"))
+        return preSt
+    }
+
+    private static func writeAll(_ bytes: UnsafeRawBufferPointer, to fd: Int32) throws {
+        guard let base = bytes.baseAddress else { return }
+        var written = 0
+        while written < bytes.count {
+            let n = write(fd, base.advanced(by: written), bytes.count - written)
+            if n < 0 && errno == EINTR { continue }
+            guard n > 0 else { throw StoreError.io("write failed") }
+            written += n
+        }
+    }
+
+    private static func openArchiveFile(dirFD: Int32, dirURL: URL, name: String, onMaterialize: () -> Void) throws -> Int32 {
+        let st = try archiveFileStat(dirFD: dirFD, name: name)
+        if (st.st_flags & UInt32(SF_DATALESS)) != 0 {
+            onMaterialize()
             try? fm.startDownloadingUbiquitousItem(at: dirURL.appendingPathComponent(name))
         }
+        // Opening and reading the data fork also triggers third-party File Providers such as Google Drive.
         let srcFD = openat(dirFD, name, O_RDONLY | O_NOFOLLOW)
         guard srcFD >= 0 else {
             if errno == ENOENT { throw StoreError.unavailable }
             if errno == EAGAIN || errno == ETIMEDOUT { throw StoreError.placeholder }
             throw StoreError.invalid
         }
-        defer { close(srcFD) }
-        var st = stat()
-        guard fstat(srcFD, &st) == 0 else { throw StoreError.unavailable }
-        guard (st.st_mode & S_IFMT) == S_IFREG else { throw StoreError.invalid }
-        let totalExpected = expectedSize > 0 ? expectedSize : Int64(st.st_size)
+        return srcFD
+    }
+
+    /// Reassemble the archive from pinned, regular files and hash the same bytes that will be extracted.
+    private static func copyAndHashFromPinned(dirFD: Int32, dirURL: URL, info: CloudAppInfo, progress: ((Double?, String) -> Void)?, to dstURL: URL) throws -> String {
         let dstFD = open(dstURL.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)
         guard dstFD >= 0 else { throw StoreError.io("cannot create temp copy") }
         defer { close(dstFD) }
 
+        let providerName = info.providerName
+        let multipart = !info.parts.isEmpty
+        var totalExpected = info.sizeBytes
         var hasher = SHA256()
         var total: Int64 = 0
         var lastReported: Int64 = 0
         var buffer = [UInt8](repeating: 0, count: 1024 * 1024)
-        while true {
-            let n = buffer.withUnsafeMutableBytes { read(srcFD, $0.baseAddress, $0.count) }
-            if n < 0 { throw StoreError.io("read failed") }
-            if n == 0 { break }
-            hasher.update(data: Data(buffer.prefix(n)))
-            var written = 0
-            while written < n {
-                let w = buffer.withUnsafeBytes { ptr in
-                    write(dstFD, ptr.baseAddress!.advanced(by: written), n - written)
-                }
-                if w <= 0 { throw StoreError.io("write failed") }
-                written += w
+        for name in info.archiveFileNames {
+            let srcFD = try openArchiveFile(dirFD: dirFD, dirURL: dirURL, name: name) {
+                progress?(nil, L.t("Downloading archive from \(providerName)…", "Скачивание архива из \(providerName)…"))
             }
-            total += Int64(n)
-            if total - lastReported >= 8 * 1024 * 1024 || (totalExpected > 0 && total >= totalExpected) {
-                lastReported = total
-                let denom = max(total, totalExpected)
-                let frac = denom > 0 ? min(0.80, 0.80 * Double(total) / Double(denom)) : nil
-                let doneText = ByteCountFormatter.string(fromByteCount: total, countStyle: .file)
-                let allText = ByteCountFormatter.string(fromByteCount: denom, countStyle: .file)
-                progress?(frac, L.t("Downloading from \(providerName): \(doneText) / \(allText)…", "Загрузка из \(providerName): \(doneText) / \(allText)…"))
+            defer { close(srcFD) }
+            var st = stat()
+            guard fstat(srcFD, &st) == 0 else { throw StoreError.unavailable }
+            guard (st.st_mode & S_IFMT) == S_IFREG else { throw StoreError.invalid }
+            if totalExpected <= 0 { totalExpected = st.st_size }
+            while true {
+                let n = buffer.withUnsafeMutableBytes { read(srcFD, $0.baseAddress, $0.count) }
+                if n < 0 {
+                    if errno == EINTR { continue }
+                    if errno == EAGAIN || errno == ETIMEDOUT { throw StoreError.placeholder }
+                    throw StoreError.io("read failed")
+                }
+                if n == 0 { break }
+                total += Int64(n)
+                if multipart && total > totalExpected { throw StoreError.hashMismatch }
+                try buffer.withUnsafeBytes { ptr in
+                    let bytes = UnsafeRawBufferPointer(rebasing: ptr[..<n])
+                    try writeAll(bytes, to: dstFD)
+                    hasher.update(bufferPointer: bytes)
+                }
+                if total - lastReported >= 8 * 1024 * 1024 || (totalExpected > 0 && total >= totalExpected) {
+                    lastReported = total
+                    let denom = max(total, totalExpected)
+                    let frac = 0.80 * Double(total) / Double(denom)
+                    let doneText = ByteCountFormatter.string(fromByteCount: total, countStyle: .file)
+                    let allText = ByteCountFormatter.string(fromByteCount: denom, countStyle: .file)
+                    progress?(frac, L.t("Downloading from \(providerName): \(doneText) / \(allText)…", "Загрузка из \(providerName): \(doneText) / \(allText)…"))
+                }
             }
         }
-        let sha = hasher.finalize().map { String(format: "%02x", $0) }.joined()
-        return (sha, total)
+        if multipart && total != totalExpected { throw StoreError.hashMismatch }
+        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
     private static func streamingSHA256(of file: URL, onProgress: ((Double) -> Void)? = nil) throws -> (sha256: String, sizeBytes: Int64) {
@@ -317,9 +408,12 @@ enum CloudAppStore {
         var buffer = [UInt8](repeating: 0, count: 1024 * 1024)
         while true {
             let n = buffer.withUnsafeMutableBytes { read(fd, $0.baseAddress, $0.count) }
-            if n < 0 { throw StoreError.io("read failed") }
+            if n < 0 {
+                if errno == EINTR { continue }
+                throw StoreError.io("read failed")
+            }
             if n == 0 { break }
-            hasher.update(data: Data(buffer.prefix(n)))
+            buffer.withUnsafeBytes { hasher.update(bufferPointer: UnsafeRawBufferPointer(rebasing: $0[..<n])) }
             total += Int64(n)
             if let onProgress, total - lastReported >= 16 * 1024 * 1024 || total >= fileSize {
                 lastReported = total
@@ -329,7 +423,7 @@ enum CloudAppStore {
         return (hasher.finalize().map { String(format: "%02x", $0) }.joined(), total)
     }
 
-    private static func readInfo(dirFD: Int32, dirURL: URL, titleID: String, provider: CloudProvider) -> CloudAppInfo? {
+    private static func readManifest(dirFD: Int32, dirURL: URL, titleID: String, provider: CloudProvider) -> CloudAppInfo? {
         let tid = titleID.uppercased()
         guard CloudGate.title(tid) else { return nil }
         guard let data = try? readSmallRegular(dirFD: dirFD, dirURL: dirURL, name: metaName(titleID: tid)),
@@ -348,10 +442,13 @@ enum CloudAppStore {
         if let n = obj["sizeBytes"] as? Int64 { size = n }
         else if let n = obj["sizeBytes"] as? Int { size = Int64(n) }
         else { return nil }
-        // Confirm zip entry exists and is a regular file (not symlink) inside the pinned dirFD.
-        var st = stat()
-        guard fstatat(dirFD, zipName, &st, AT_SYMLINK_NOFOLLOW) == 0,
-              (st.st_mode & S_IFMT) == S_IFREG else { return nil }
+        var parts: [String] = []
+        if let rawParts = obj["parts"] {
+            guard let names = rawParts as? [String], names.count <= maxParts,
+                  names.enumerated().allSatisfy({ validatePartFileName($0.element, zipName: zipName, number: $0.offset + 1) }),
+                  names.isEmpty || size > 0 else { return nil }
+            parts = names
+        }
         let hostSHA = (obj["hostBinarySHA256"] as? String).flatMap { ($0.count == 64 && $0.allSatisfy(\.isHexDigit)) ? $0.lowercased() : nil }
         let hostMod = obj["hostModifiedAt"] as? String
         return CloudAppInfo(
@@ -359,10 +456,17 @@ enum CloudAppStore {
             bundleID: bundleID, engine: engine, sizeBytes: size, sha256: sha,
             uploadedAt: uploadedAt, device: device, provider: provider,
             providerName: provider.displayName,
-            archivePath: dirURL.appendingPathComponent(zipName).path,
+            archivePath: dirURL.appendingPathComponent(parts.first ?? zipName).path,
             hostBinarySHA256: hostSHA,
-            hostModifiedAt: hostMod
+            hostModifiedAt: hostMod,
+            parts: parts
         )
+    }
+
+    private static func readInfo(dirFD: Int32, dirURL: URL, titleID: String, provider: CloudProvider) -> CloudAppInfo? {
+        guard let info = readManifest(dirFD: dirFD, dirURL: dirURL, titleID: titleID, provider: provider),
+              info.archiveFileNames.allSatisfy({ (try? archiveFileStat(dirFD: dirFD, name: $0)) != nil }) else { return nil }
+        return info
     }
 
     static func parseISO8601(_ raw: String?) -> Date? {
@@ -448,24 +552,68 @@ enum CloudAppStore {
         inspectAllApps(titleID: titleID).first
     }
 
+    /// Identifies the first archive file that is still absent from the provider.
+    static func diagnoseMissingArchive(titleID: String) -> String {
+        let tid = titleID.uppercased()
+        guard CloudGate.title(tid) else {
+            return L.t("Archive not found in cloud.", "Архив игры не найден в облаке.")
+        }
+        let targets = CloudSync.appsDirectories()
+        guard !targets.isEmpty else {
+            return L.t("No cloud folder is currently available.", "Ни одна папка облака сейчас недоступна.")
+        }
+        for target in targets {
+            guard let dirFD = try? openDirPinned(target.dir) else { continue }
+            defer { close(dirFD) }
+            guard let info = readManifest(dirFD: dirFD, dirURL: target.dir, titleID: tid, provider: target.provider) else { continue }
+            for (index, name) in info.archiveFileNames.enumerated() {
+                do {
+                    _ = try archiveFileStat(dirFD: dirFD, name: name)
+                } catch StoreError.unavailable {
+                    if !info.parts.isEmpty {
+                        return L.t(
+                            "Metadata found in \(info.providerName), but part \(index + 1) of \(info.parts.count) is missing: \(name). Check the cloud client or upload the game again.",
+                            "Метаданные найдены в \(info.providerName), но отсутствует часть \(index + 1) из \(info.parts.count): \(name). Проверьте клиент облака или выгрузите игру заново."
+                        )
+                    }
+                    return L.t(
+                        "Metadata found in \(info.providerName), but archive \(name) is missing. Check the cloud client or upload the game again.",
+                        "Метаданные найдены в \(info.providerName), но файл архива \(name) отсутствует. Проверьте клиент облака или выгрузите игру заново."
+                    )
+                } catch {
+                    return error.localizedDescription
+                }
+            }
+        }
+        return L.t(
+            "No archive found in connected clouds yet. Upload the game from the Mac where it is installed, or wait for cloud sync.",
+            "Архив игры пока не найден в подключённых облаках. Выгрузите игру с Mac, где она установлена, или дождитесь синхронизации."
+        )
+    }
+
     static func deleteApp(titleID: String, provider: CloudProvider? = nil) throws {
         let tid = titleID.uppercased()
         guard CloudGate.title(tid) else { throw StoreError.invalid }
         let targets = CloudSync.appsDirectories().filter { provider == nil || $0.provider == provider }
-        var removed = false
-        for target in targets {
-            guard let dirFD = try? openDirPinned(target.dir) else { continue }
-            defer { close(dirFD) }
-            let info = readInfo(dirFD: dirFD, dirURL: target.dir, titleID: tid, provider: target.provider)
-            let mName = metaName(titleID: tid)
-            if unlinkat(dirFD, mName, 0) == 0 { removed = true }
-            if let zName = info?.zipFileName, validateZipFileName(zName, titleID: tid) {
-                if unlinkat(dirFD, zName, 0) == 0 { removed = true }
+        try manifestLock.withLock {
+            var removed = false
+            var archiveRemovalFailed = false
+            for target in targets {
+                guard let dirFD = try? openDirPinned(target.dir) else { continue }
+                defer { close(dirFD) }
+                // Read filenames without requiring every part to be present.
+                let info = readManifest(dirFD: dirFD, dirURL: target.dir, titleID: tid, provider: target.provider)
+                guard unlinkat(dirFD, metaName(titleID: tid), 0) == 0 else {
+                    if errno == ENOENT { continue }
+                    throw StoreError.unavailable
+                }
+                removed = true
+                for name in info?.archiveFileNames ?? [] {
+                    if unlinkat(dirFD, name, 0) != 0 && errno != ENOENT { archiveRemovalFailed = true }
+                }
             }
-            let legacyZip = "\(tid).zip"
-            if legacyZip != info?.zipFileName, unlinkat(dirFD, legacyZip, 0) == 0 { removed = true }
+            guard removed, !archiveRemovalFailed else { throw StoreError.unavailable }
         }
-        guard removed else { throw StoreError.unavailable }
     }
 
     static func uploadApp(entry: LibraryEntry, provider: CloudProvider? = nil, progress: ((Double?, String) -> Void)? = nil, completion: @escaping (Result<String, Error>) -> Void) {
@@ -514,45 +662,146 @@ enum CloudAppStore {
         return out
     }
 
-    private static func uploadAppSync(entry: LibraryEntry, preferredProviders: [CloudProvider]? = nil, progress: ((Double?, String) -> Void)? = nil) throws -> String {
+    /// Finish a cloud copy before exposing its final name. All writes stay inside the pinned folder.
+    private static func publishCloudFile(dirFD: Int32, name: String, replacingExisting: Bool = false, contents: (Int32) throws -> Void) throws {
+        let stage = ".upload-\(UUID().uuidString).tmp"
+        let fd = openat(dirFD, stage, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)
+        guard fd >= 0 else { throw StoreError.io("cannot stage \(name)") }
+        defer { _ = unlinkat(dirFD, stage, 0) }
+        do {
+            try contents(fd)
+        } catch {
+            close(fd)
+            throw error
+        }
+        guard close(fd) == 0 else { throw StoreError.io("cannot finish \(name)") }
+        let result = replacingExisting
+            ? renameat(dirFD, stage, dirFD, name)
+            : renameatx_np(dirFD, stage, dirFD, name, UInt32(RENAME_EXCL))
+        guard result == 0 else { throw StoreError.io("cannot publish \(name)") }
+    }
+
+    private static func waitForCloudUpload(url: URL) -> CloudUploadFileState {
+        let deadline = ProcessInfo.processInfo.systemUptime + uploadConfirmTimeoutPerPart
+        while true {
+            let state = checkCloudUploadState(url)
+            guard state == .uploading else { return state }
+            let remaining = deadline - ProcessInfo.processInfo.systemUptime
+            guard remaining > 0 else {
+                return .failed(L.t("Timed out waiting for upload confirmation.", "Истекло время ожидания подтверждения выгрузки."))
+            }
+            Thread.sleep(forTimeInterval: min(uploadConfirmPollInterval, remaining))
+        }
+    }
+
+    private static func publishArchiveToTarget(
+        _ target: (provider: CloudProvider, dir: URL, dirFD: Int32),
+        stageZip: URL, titleID: String, archiveNames: [String], size: Int64, chunkSizeBytes: Int64,
+        metaData: Data, progress: (Int64, String) -> Void
+    ) throws {
+        let providerName = target.provider.displayName
+        let copyingStatus = L.t("Copying archive to \(providerName)…", "Копирование архива в \(providerName)…")
+        progress(0, copyingStatus)
+        let sourceFD = open(stageZip.path, O_RDONLY | O_NOFOLLOW)
+        guard sourceFD >= 0 else { throw StoreError.unavailable }
+        defer { close(sourceFD) }
+        var pendingFiles: [String] = []
+        defer { for name in pendingFiles { _ = unlinkat(target.dirFD, name, 0) } }
+        var lastReported: Int64 = 0
+        var buffer = [UInt8](repeating: 0, count: 1024 * 1024)
+        let partCount = archiveNames.count
+        for (index, name) in archiveNames.enumerated() {
+            let start = Int64(index) * chunkSizeBytes
+            let end = start + min(chunkSizeBytes, size - start)
+            let partNumber = index + 1
+            let url = target.dir.appendingPathComponent(name)
+            let uploadStatus = partCount == 1
+                ? L.t("Uploading archive to \(providerName)…", "Отправка архива в \(providerName)…")
+                : L.t("Uploading part \(partNumber) of \(partCount) to \(providerName)…",
+                      "Отправка части \(partNumber) из \(partCount) в \(providerName)…")
+            for attempt in 1...uploadConfirmAttempts {
+                try publishCloudFile(dirFD: target.dirFD, name: name, replacingExisting: attempt > 1) { fd in
+                    var offset = start
+                    while offset < end {
+                        let n = buffer.withUnsafeMutableBytes {
+                            pread(sourceFD, $0.baseAddress, Int(min(end - offset, Int64($0.count))), off_t(offset))
+                        }
+                        if n < 0 && errno == EINTR { continue }
+                        guard n > 0 else { throw StoreError.io("read failed") }
+                        try buffer.withUnsafeBytes { try writeAll(UnsafeRawBufferPointer(rebasing: $0[..<n]), to: fd) }
+                        offset += Int64(n)
+                        if offset - lastReported >= 8 * 1024 * 1024 {
+                            lastReported = offset
+                            progress(offset, copyingStatus)
+                        }
+                    }
+                }
+                if attempt == 1 { pendingFiles.append(name) }
+                lastReported = end
+                progress(end, uploadStatus)
+                guard case .failed(let reason) = waitForCloudUpload(url: url) else { break }
+                guard attempt < uploadConfirmAttempts else {
+                    throw StoreError.io(L.t(
+                        "Could not upload \(name) to \(providerName): \(reason)",
+                        "Не удалось выгрузить \(name) в \(providerName): \(reason)"
+                    ))
+                }
+                Thread.sleep(forTimeInterval: uploadConfirmPollInterval)
+            }
+        }
+        try manifestLock.withLock {
+            for name in archiveNames { _ = try archiveFileStat(dirFD: target.dirFD, name: name) }
+            let previous = readManifest(dirFD: target.dirFD, dirURL: target.dir, titleID: titleID, provider: target.provider)
+            try publishCloudFile(dirFD: target.dirFD, name: metaName(titleID: titleID), replacingExisting: true) { fd in
+                try metaData.withUnsafeBytes { try writeAll($0, to: fd) }
+            }
+            pendingFiles.removeAll()
+            for name in previous?.archiveFileNames ?? [] where !archiveNames.contains(name) {
+                _ = unlinkat(target.dirFD, name, 0)
+            }
+        }
+    }
+
+    static func uploadAppSync(entry: LibraryEntry, preferredProviders: [CloudProvider]? = nil, chunkSizeBytes: Int64 = CloudAppStore.chunkSizeBytes, progress: ((Double?, String) -> Void)? = nil) throws -> String {
         guard let tid = entry.titleID?.uppercased(), CloudGate.title(tid) else { throw StoreError.invalid }
         guard let detected = LibraryIndex.detect(entry.path),
-              detected.titleID?.uppercased() == tid else {
+              detected.titleID?.uppercased() == tid, chunkSizeBytes > 0 else {
             throw StoreError.invalid
         }
         let targets = try uploadTargets(preferredProviders: preferredProviders, directories: CloudSync.appsDirectories())
-        let primary = targets[0]
         let namesLabel = targets.map(\.provider.displayName).joined(separator: " + ")
 
         // Prepare and pin all destination directories up front.
-        var openTargets: [(provider: CloudProvider, dir: URL, dirFD: Int32, oldZipName: String?)] = []
+        var openTargets: [(provider: CloudProvider, dir: URL, dirFD: Int32)] = []
         defer { for t in openTargets { close(t.dirFD) } }
         for t in targets {
             try CloudGate.noLinks(t.dir.deletingLastPathComponent())
             try SecureStore.privateDir(t.dir)
             let fd = try openDirPinned(t.dir)
-            let oldZip = readInfo(dirFD: fd, dirURL: t.dir, titleID: tid, provider: t.provider)?.zipFileName
-            openTargets.append((t.provider, t.dir, fd, oldZip))
+            openTargets.append((t.provider, t.dir, fd))
         }
 
-        let primaryFD = openTargets[0].dirFD
         let appURL = URL(fileURLWithPath: entry.path)
         guard validateAppFileName(appURL.lastPathComponent) else { throw StoreError.invalid }
 
-        // Publish under a versioned zip filename; archive & hash ONCE, then publish to every selected cloud.
+        // Keep ditto's output on the local disk until the archive is complete.
+        let stageDir = fm.temporaryDirectory.appendingPathComponent("nt-upload-\(UUID().uuidString)", isDirectory: true)
+        var stageFD: Int32 = -1
+        defer {
+            try? fm.removeItem(at: stageDir)
+            if stageFD >= 0 { close(stageFD) }
+        }
+        try SecureStore.privateDir(stageDir)
+        stageFD = open(stageDir.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard stageFD >= 0, flock(stageFD, LOCK_EX | LOCK_NB) == 0 else {
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+        }
+        let stageZip = stageDir.appendingPathComponent("archive.zip")
         let versionTag = UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(12)
         let newZipName = "\(tid)-\(versionTag).zip"
-        let stageName = ".upload-\(UUID().uuidString).zip"
-        let stageZip = primary.dir.appendingPathComponent(stageName)
-        var publishedPrimary = false
-        defer {
-            _ = unlinkat(primaryFD, stageName, 0)
-            if !publishedPrimary { _ = unlinkat(primaryFD, newZipName, 0) }
-        }
 
         let estimatedSrcBytes = max(1, directorySize(at: appURL))
-        let multi = openTargets.count > 1
-        let archiveCap = multi ? 0.70 : 0.78
+        let archiveCap = 0.70
         progress?(0.02, L.t("Archiving app for \(namesLabel)…", "Упаковка игры для \(namesLabel)…"))
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
@@ -571,11 +820,16 @@ enum CloudAppStore {
         guard proc.terminationStatus == 0 else { throw StoreError.io("ditto failed") }
 
         let hashStart = archiveCap + 0.02
-        let hashSpan = multi ? 0.14 : 0.15
+        let hashSpan = 0.10
         progress?(hashStart, L.t("Verifying integrity (SHA-256)…", "Проверка целостности (SHA-256)…"))
         let (sha, size) = try streamingSHA256(of: stageZip) { frac in
             progress?(hashStart + hashSpan * frac, L.t("Verifying integrity (SHA-256)…", "Проверка целостности (SHA-256)…"))
         }
+        guard size > 0 else { throw StoreError.invalid }
+        let partCount = (size - 1) / chunkSizeBytes + 1
+        guard partCount <= maxParts else { throw StoreError.invalid }
+        let parts = partCount > 1 ? (1...Int(partCount)).map { partFileName(zipName: newZipName, number: $0) } : []
+        let archiveNames = parts.isEmpty ? [newZipName] : parts
 
         var meta: [String: Any] = [
             "schema": schema,
@@ -590,60 +844,24 @@ enum CloudAppStore {
             "uploadedAt": CloudSync.now(),
             "device": CloudSync.device
         ]
+        if !parts.isEmpty { meta["parts"] = parts }
         if let stamp = localBuildStamp(forAppPath: entry.path) {
             meta["hostBinarySHA256"] = stamp.hostBinarySHA256
             meta["hostModifiedAt"] = formatISO8601(stamp.modifiedAt)
         }
         let metaData = try JSONSerialization.data(withJSONObject: meta, options: [.prettyPrinted, .sortedKeys])
+        guard metaData.count <= maxMetaBytes else { throw StoreError.invalid }
 
-        // Copy the already-verified ZIP to any secondary cloud providers BEFORE moving primary stageZip.
-        if openTargets.count > 1 {
-            let copyStart = hashStart + hashSpan + 0.01
-            let copySpan = 0.96 - copyStart
-            for idx in 1..<openTargets.count {
-                let sec = openTargets[idx]
-                let stepFrac = copyStart + copySpan * Double(idx - 1) / Double(openTargets.count - 1)
-                progress?(stepFrac, L.t("Copying archive to \(sec.provider.displayName)…", "Копирование архива в \(sec.provider.displayName)…"))
-                let secStageName = ".upload-\(UUID().uuidString).zip"
-                let secStageURL = sec.dir.appendingPathComponent(secStageName)
-                var secPublished = false
-                defer {
-                    _ = unlinkat(sec.dirFD, secStageName, 0)
-                    if !secPublished { _ = unlinkat(sec.dirFD, newZipName, 0) }
-                }
-                try fm.copyItem(at: stageZip, to: secStageURL)
-                guard renameat(sec.dirFD, secStageName, sec.dirFD, newZipName) == 0 else {
-                    throw StoreError.io("publish zip failed (\(sec.provider.displayName))")
-                }
-                let secMetaStage = ".meta-\(UUID().uuidString).json"
-                let secMetaURL = sec.dir.appendingPathComponent(secMetaStage)
-                defer { _ = unlinkat(sec.dirFD, secMetaStage, 0) }
-                try metaData.write(to: secMetaURL, options: .atomic)
-                guard renameat(sec.dirFD, secMetaStage, sec.dirFD, metaName(titleID: tid)) == 0 else {
-                    throw StoreError.io("publish metadata failed (\(sec.provider.displayName))")
-                }
-                secPublished = true
-                if let old = sec.oldZipName, old != newZipName, validateZipFileName(old, titleID: tid) {
-                    _ = unlinkat(sec.dirFD, old, 0)
-                }
+        let copyStart = hashStart + hashSpan
+        let copySpan = 0.96 - copyStart
+        for (index, target) in openTargets.enumerated() {
+            try publishArchiveToTarget(
+                target, stageZip: stageZip, titleID: tid, archiveNames: archiveNames,
+                size: size, chunkSizeBytes: chunkSizeBytes, metaData: metaData
+            ) { copied, status in
+                let fraction = (Double(index) + Double(copied) / Double(size)) / Double(openTargets.count)
+                progress?(copyStart + copySpan * fraction, status)
             }
-        }
-
-        progress?(0.96, L.t("Saving to \(primary.provider.displayName)…", "Сохранение в \(primary.provider.displayName)…"))
-        guard renameat(primaryFD, stageName, primaryFD, newZipName) == 0 else {
-            throw StoreError.io("publish zip failed")
-        }
-        let metaStage = ".meta-\(UUID().uuidString).json"
-        let metaStageURL = primary.dir.appendingPathComponent(metaStage)
-        defer { _ = unlinkat(primaryFD, metaStage, 0) }
-        try metaData.write(to: metaStageURL, options: .atomic)
-        guard renameat(primaryFD, metaStage, primaryFD, metaName(titleID: tid)) == 0 else {
-            throw StoreError.io("publish metadata failed")
-        }
-        publishedPrimary = true
-
-        if let old = openTargets[0].oldZipName, old != newZipName, validateZipFileName(old, titleID: tid) {
-            _ = unlinkat(primaryFD, old, 0)
         }
         saveCloudIcon(forAppPath: entry.path, titleID: tid, overwrite: true)
         return namesLabel
@@ -691,53 +909,44 @@ enum CloudAppStore {
 
     private static func downloadAppSync(entry: LibraryEntry, destinationDir: URL, provider: CloudProvider? = nil, replaceExisting: Bool = false, progress: ((Double?, String) -> Void)? = nil) throws -> URL {
         guard let tid = entry.titleID?.uppercased(), CloudGate.title(tid) else { throw StoreError.invalid }
-        var found: (dir: URL, info: CloudAppInfo)?
+        var found: (dir: URL, dirFD: Int32, info: CloudAppInfo)?
         for target in CloudSync.appsDirectories() {
             if let provider, target.provider != provider { continue }
             guard let dirFD = try? openDirPinned(target.dir) else { continue }
-            let info = readInfo(dirFD: dirFD, dirURL: target.dir, titleID: tid, provider: target.provider)
-            close(dirFD)
-            if let info {
-                found = (target.dir, info)
+            if let info = readInfo(dirFD: dirFD, dirURL: target.dir, titleID: tid, provider: target.provider) {
+                found = (target.dir, dirFD, info)
                 break
             }
+            close(dirFD)
         }
         guard let found else { throw StoreError.unavailable }
+        defer { close(found.dirFD) }
         guard CloudSync.normalizedEngine(found.info.engine) == CloudSync.normalizedEngine(entry.engine) else {
             throw StoreError.invalid
         }
 
-        // Prepare staging on the destination volume (never changing destinationDir's own permissions).
+        // Keep the assembled ZIP local even if the destination is on a different volume.
         try CloudGate.noLinks(destinationDir)
-        if !fm.fileExists(atPath: destinationDir.path) {
-            try fm.createDirectory(at: destinationDir, withIntermediateDirectories: true)
-        }
-        let stageDir = destinationDir.appendingPathComponent(".nt-install-\(UUID().uuidString)", isDirectory: true)
-        defer { try? fm.removeItem(at: stageDir) }
-        try SecureStore.privateDir(stageDir)
+        let archiveDir = fm.temporaryDirectory.appendingPathComponent("nt-download-\(UUID().uuidString)", isDirectory: true)
+        defer { try? fm.removeItem(at: archiveDir) }
+        try SecureStore.privateDir(archiveDir)
 
-        // TOCTOU-free: copy from pinned cloud dirFD into private local copy while computing SHA-256.
         progress?(0.02, L.t("Copying and verifying from \(found.info.providerName)…", "Чтение и проверка SHA-256 из \(found.info.providerName)…"))
-        let privateZip = stageDir.appendingPathComponent("archive.zip")
-        let dirFD = try openDirPinned(found.dir)
-        let (sha, _) = try {
-            defer { close(dirFD) }
-            return try copyAndHashFromPinned(
-                dirFD: dirFD,
-                dirURL: found.dir,
-                name: found.info.zipFileName,
-                expectedSize: found.info.sizeBytes,
-                providerName: found.info.providerName,
-                progress: progress,
-                to: privateZip
-            )
-        }()
+        let privateZip = archiveDir.appendingPathComponent("archive.zip")
+        let sha = try copyAndHashFromPinned(dirFD: found.dirFD, dirURL: found.dir, info: found.info, progress: progress, to: privateZip)
         guard sha == found.info.sha256 else { throw StoreError.hashMismatch }
 
         // Validate archive entries BEFORE extraction.
         progress?(0.84, L.t("Checking archive…", "Проверка архива…"))
         try validateZipEntries(zipURL: privateZip, expectedAppName: found.info.appFileName)
 
+        // Stage extraction on the destination volume for the final move into place.
+        if !fm.fileExists(atPath: destinationDir.path) {
+            try fm.createDirectory(at: destinationDir, withIntermediateDirectories: true)
+        }
+        let stageDir = destinationDir.appendingPathComponent(".nt-install-\(UUID().uuidString)", isDirectory: true)
+        defer { try? fm.removeItem(at: stageDir) }
+        try SecureStore.privateDir(stageDir)
         progress?(0.88, L.t("Extracting app…", "Распаковка приложения…"))
         let extractDir = stageDir.appendingPathComponent("extracted", isDirectory: true)
         try SecureStore.privateDir(extractDir)

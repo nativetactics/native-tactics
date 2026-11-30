@@ -5,6 +5,7 @@ struct BuildRequest {
     var base: String; var update: String?; var dlc: [String] = []
     var outDir: String; var appName: String
     var work: String?
+    var workDirRoot: String = Prefs.workDirRoot ?? Paths.defaultWorkDirRoot.path
     var compat: Compat
     var titleID: String = ""
     /// Overrides for a test build: separate bundle id and data folder (saves) so a player's own app is never touched.
@@ -105,20 +106,44 @@ final class Builder {
 
     static func command(_ r: BuildRequest, scratch: BuildScratch = BuildScratch()) throws -> (exe: String, args: [String], env: [String: String], cwd: String) {
         guard let e = r.compat.engine, r.compat.buildable else { throw BuildError.message(L.t("this title cannot be built here", "эту игру здесь собрать нельзя")) }
-        guard e.available else { throw BuildError.message(L.t("engine checkout not found: \(e.path)", "не найдена папка движка: \(e.path)")) }
+        let configuredPath = r.enginePath ?? e.path
+        let enginePath = r.enginePath ?? e.preferredBuildPath(from: configuredPath)
+        guard e.available(at: enginePath) else { throw BuildError.message(L.t("engine checkout not found: \(enginePath)", "не найдена папка движка: \(enginePath)")) }
+        let kind = NxNativeInput.kind(r.base)
         // Switch 1 always requires keys — even when the nxnative manifest marks keys as optional.
-        let switch1 = !NxNativeInput.keysOptional(r.base)
-        if r.keys.isEmpty && switch1 {
-            throw BuildError.message(L.t("prod.keys are required for Switch 1 packages", "для пакетов Switch 1 нужны prod.keys"))
+        if r.keys.isEmpty {
+            if kind == .switch1 {
+                throw BuildError.message(L.t("prod.keys are required for Switch 1 packages", "для пакетов Switch 1 нужны prod.keys"))
+            }
+            if e.id != "nxnative" {
+                throw BuildError.message(L.t("prod.keys are required for this input", "для этого входа нужны prod.keys"))
+            }
         }
         let work = workDir(r)
-        // Symlink check before creating work / repairing venv parents.
-        try NxNativePackages.ensureNoSymlinkParents(URL(fileURLWithPath: work))
+        try validateWorkDir(work, internalVolume: e.id == "nxnative")
+        var env = ProcessInfo.processInfo.environment
+        for (k, v) in e.env ?? [:] { env[k] = v }
+        if let tk = r.titleKeys, let name = e.title_keys_env { env[name] = tk }
+        env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:" + (env["PATH"] ?? "")
+        var python = e.python ?? "python3"
+        if e.id == "nxnative" {
+            let inputs = [r.base] + (r.update.map { [$0] } ?? []) + r.dlc
+            let compressed = kind == .switch1 && inputs.contains { ["nsz", "xcz"].contains(URL(fileURLWithPath: $0).pathExtension.lowercased()) }
+            // The prepared tree is a source archive. Keep using the configured checkout's Python environment.
+            guard let resolved = PythonEnv.nxNative(configured: python, enginePath: configuredPath, work: work, env: env, needsNSZ: compressed) else {
+                throw BuildError.message(compressed
+                    ? L.build("NSZ/XCZ packages require Python with the nsz package. Install nsz in the nxnative virtual environment.",
+                              "Для пакетов NSZ/XCZ нужен Python с пакетом nsz. Установите nsz в виртуальное окружение nxnative.")
+                    : L.build("No working Python interpreter found for nxnative.", "Рабочий интерпретатор Python для nxnative не найден."))
+            }
+            python = resolved
+            let bin = (resolved as NSString).deletingLastPathComponent
+            env["PATH"] = bin + ":" + (env["PATH"] ?? "")
+        }
         try FileManager.default.createDirectory(atPath: work, withIntermediateDirectories: true)
         var packageBase = URL(fileURLWithPath: r.base).standardizedFileURL.path
         var aocDir: String? = nil
         if e.id == "nxnative" {
-            let kind = NxNativeInput.kind(r.base)
             if kind == .nup {
                 let probed = NxNativeInput.probe(r.base, titleID: r.titleID)
                 if let err = probed.error { throw BuildError.message(err) }
@@ -157,8 +182,7 @@ final class Builder {
                 packageBase = try NxNativePackages.prepareLinks(base: r.base, update: r.update, dlc: r.dlc, work: work, scratch: scratch)
             }
         }
-        let enginePath = r.enginePath ?? e.path
-        let vars: [String: String] = ["python": e.python ?? "python3", "engine": enginePath, "base": packageBase]
+        let vars: [String: String] = ["python": python, "engine": enginePath, "base": packageBase]
         func fill(_ s: String, _ extra: [String: String] = [:]) -> String {
             var s = s; for (k, v) in vars.merging(extra, uniquingKeysWith: { $1 }) { s = s.replacingOccurrences(of: "{\(k)}", with: v) }; return s
         }
@@ -170,11 +194,6 @@ final class Builder {
             for d in r.dlc { opt("dlc", d) }
         }
         if !r.keys.isEmpty { opt("keys", r.keys) }
-        else if e.id != "nxnative" || !r.keysOptional {
-            if e.keysInput != "optional" && switch1 {
-                throw BuildError.message(L.t("prod.keys are required for this input", "для этого входа нужны prod.keys"))
-            }
-        }
         opt("firmware", r.firmware); opt("work", work); opt("out", r.engineOut ?? r.outApp)
         if let aocDir { opt("aoc_dir", aocDir) }
         if let env = r.gameEnv {
@@ -205,10 +224,6 @@ final class Builder {
                 argv += ["--package", "v589824"]
             }
         }
-        var env = ProcessInfo.processInfo.environment
-        for (k, v) in e.env ?? [:] { env[k] = v }
-        if let tk = r.titleKeys, let name = e.title_keys_env { env[name] = tk }
-        env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:" + (env["PATH"] ?? "")
         let mt = MetalToolchain.detect()
         if e.id == "nxnative" {
             // nxnative preflight check_metal reads DEVELOPER_DIR (not MACNATIVE_METAL_DEVELOPER_DIR).
@@ -233,7 +248,7 @@ final class Builder {
     /// Work cache keyed by engine + title/version + profile identity (not only the .app name).
     /// Does not create the `work` directory — callers create after symlink checks.
     static func workDir(_ r: BuildRequest) -> String {
-        if let w = r.work { return w }
+        if let w = r.work { return URL(fileURLWithPath: (w as NSString).expandingTildeInPath).standardizedFileURL.path }
         let engineID = r.compat.engine?.id ?? "none"
         var title = r.titleID.isEmpty ? "game" : r.titleID.uppercased()
         let paths = [r.base] + (r.update.map { [$0] } ?? []) + r.dlc
@@ -258,7 +273,23 @@ final class Builder {
         }()
         let leaf = "\(engineID)/\(title)_\(version)/\(profileTag)"
             .replacingOccurrences(of: " ", with: "-")
-        return Paths.subURL("work").appendingPathComponent(leaf).path
+        return URL(fileURLWithPath: (r.workDirRoot as NSString).expandingTildeInPath, isDirectory: true)
+            .appendingPathComponent(leaf).path
+    }
+
+    /// A work cache may not exist yet, so identify the volume through its nearest existing parent.
+    static func validateWorkDir(_ path: String, internalVolume: Bool = true) throws {
+        var folder = URL(fileURLWithPath: path, isDirectory: true).standardizedFileURL
+        try NxNativePackages.ensureNoSymlinkParents(folder)
+        guard internalVolume else { return }
+        let fm = FileManager.default
+        var isDirectory: ObjCBool = false
+        while folder.path != "/", !fm.fileExists(atPath: folder.path, isDirectory: &isDirectory) {
+            folder.deleteLastPathComponent()
+        }
+        if fm.fileExists(atPath: folder.path, isDirectory: &isDirectory), isDirectory.boolValue,
+           (try? folder.resourceValues(forKeys: [.volumeIsInternalKey]).volumeIsInternal) == true { return }
+        throw BuildError.message(L.build("Choose a working folder on an internal drive.", "Выберите рабочую папку на внутреннем диске."))
     }
 
     /// Blocking; call off the main thread. Returns the exit status.
@@ -295,9 +326,10 @@ final class Builder {
             catch { onLine("ERROR: \(error)", nil); return 2 }
         }
         let workPath = Builder.workDir(staged)
-        do { try NxNativePackages.ensureNoSymlinkParents(URL(fileURLWithPath: workPath)) }
+        do { try Builder.validateWorkDir(workPath, internalVolume: engineID == "nxnative") }
         catch { onLine("ERROR: \(error)", nil); return 2 }
         PythonEnv.repairWorkVenv(workPath, onLine: { onLine($0, nil) })
+        staged.work = workPath
         let cmd: (exe: String, args: [String], env: [String: String], cwd: String)
         do { cmd = try Builder.command(staged, scratch: scratch) } catch { onLine("ERROR: \(error)", nil); return 2 }
         try? FileManager.default.createDirectory(atPath: r.outDir, withIntermediateDirectories: true)

@@ -22,15 +22,46 @@ struct EngineManifest: Codable, Hashable, Identifiable {
     var progress_mode: String?
     var titles: [TitleProfile]; var any_game: AnyGame?
 
-    var path: String { Prefs.enginePath(id) ?? default_path }
+    var path: String {
+        let raw = Prefs.enginePath(id) ?? default_path
+        return raw.isEmpty ? "" : (raw as NSString).expandingTildeInPath
+    }
     /// Availability of `check_file` under the active path, or an explicit override (CLI `--engine-path` before Prefs).
     func available(at pathOverride: String? = nil) -> Bool {
-        let root = pathOverride ?? path
+        let raw = pathOverride ?? path
+        let root = raw.isEmpty ? "" : (raw as NSString).expandingTildeInPath
+        guard !root.isEmpty else { return false }
         return FileManager.default.fileExists(atPath: (root as NSString).appendingPathComponent(check_file ?? ""))
     }
     var available: Bool { available(at: nil) }
     var usesJSONProgress: Bool { (progress_mode ?? "").lowercased() == "json" }
-    var keysInput: String { (inputs?["keys"] ?? "required").lowercased() }
+
+    /// Prefer the prepared nt-host sibling only while its stamp matches the configured upstream checkout.
+    func preferredBuildPath(from configuredPath: String) -> String {
+        let upstream = URL(fileURLWithPath: configuredPath, isDirectory: true).standardizedFileURL
+        guard id == "nxnative", upstream.lastPathComponent == "upstream-nxnative",
+              let check_file,
+              FileManager.default.fileExists(atPath: upstream.appendingPathComponent(".git").path) else { return configuredPath }
+        let derived = upstream.deletingLastPathComponent().appendingPathComponent("derived-nxnative", isDirectory: true)
+        let script = derived.appendingPathComponent(check_file)
+        let stamp = derived.appendingPathComponent(".nt-host-stamp")
+        guard (try? script.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true,
+              (try? stamp.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true,
+              let contents = try? String(contentsOf: stamp, encoding: .utf8) else { return configuredPath }
+        let lines = contents.split(whereSeparator: \.isNewline)
+        guard lines.count >= 3,
+              lines[0].range(of: #"^upstream=[0-9a-f]{40}([0-9a-f]{24})?$"#, options: .regularExpression) != nil,
+              lines[1].range(of: #"^layer=nt-host(-[a-z0-9]+)*$"#, options: .regularExpression) != nil,
+              lines.dropFirst(2).contains(where: { $0.hasPrefix("patch ") }),
+              lines.dropFirst(2).allSatisfy({
+                  $0.range(of: #"^(patch|header) \S+ sha256=[0-9a-f]{64}$"#, options: .regularExpression) != nil
+              }) else { return configuredPath }
+        var head = ""
+        guard Sh.run(["/usr/bin/git", "-C", upstream.path, "rev-parse", "--verify", "HEAD"], onLine: { head = $0 }) == 0,
+              lines[0] == "upstream=\(head)" else { return configuredPath }
+        return derived.path
+    }
+
     /// Python with the engine's dependencies (cryptography) for read-only inspection.
     /// `pathOverride` is a temporary CLI `--engine-path` checkout (Prefs not written yet).
     func inspectPython(at pathOverride: String? = nil) -> String? {
@@ -47,6 +78,7 @@ struct EngineManifest: Codable, Hashable, Identifiable {
 
 enum Compat: Equatable {
     case supported(EngineManifest, TitleProfile)
+    case profileAvailable(EngineManifest, TitleProfile)
     case manual(EngineManifest, TitleProfile)
     case verifiedExperimental(EngineManifest, TitleProfile)
     case experimental(EngineManifest)
@@ -55,6 +87,7 @@ enum Compat: Equatable {
     var label: String {
         switch self {
         case .supported: return L.t("Supported profile", "Поддерживаемый профиль")
+        case .profileAvailable: return L.build("Profile available · launch unverified", "Профиль доступен · запуск не проверен")
         case .manual: return L.t("Supported upstream (manual build, not in this builder yet)", "Поддерживается в апстриме (ручная сборка, в сборщике пока нет)")
         case .verifiedExperimental: return L.t("Experimental any-game — verified", "Экспериментально (any-game) — проверено")
         case .experimental: return L.t("Experimental any-game — not verified, may not boot", "Экспериментально (any-game) — не проверено, может не запуститься")
@@ -63,21 +96,21 @@ enum Compat: Equatable {
     }
     var engine: EngineManifest? {
         switch self {
-        case .supported(let e, _), .manual(let e, _), .verifiedExperimental(let e, _), .experimental(let e): return e
+        case .supported(let e, _), .profileAvailable(let e, _), .manual(let e, _), .verifiedExperimental(let e, _), .experimental(let e): return e
         case .none: return nil
         }
     }
     var buildable: Bool { if case .manual = self { return false }; if case .none = self { return false }; return true }
     var extraArgs: [String] {
         switch self {
-        case .supported(_, let p): return p.extra_args ?? []
+        case .supported(_, let p), .profileAvailable(_, let p): return p.extra_args ?? []
         case .verifiedExperimental(let e, _), .experimental(let e): return e.any_game?.extra_args ?? []
         default: return []
         }
     }
     var notes: String? {
         switch self {
-        case .supported(_, let p), .manual(_, let p), .verifiedExperimental(_, let p): return p.notes
+        case .supported(_, let p), .profileAvailable(_, let p), .manual(_, let p), .verifiedExperimental(_, let p): return p.notes
         default: return nil
         }
     }
@@ -122,28 +155,30 @@ final class EngineRegistry {
             if b.id == "macnativegames" { return false }
             return a.id < b.id
         }
-        for e in ordered where e.available(at: enginePathOverride) {
-            // Do not silently select nxnative for Mario when macnativegames is missing.
-            if e.id == "nxnative", id == "010067300059A000" { continue }
-            if let p = e.titles.first(where: { $0.title_id.uppercased() == id }) {
-                return p.status == "supported_manual" ? .manual(e, p) : .supported(e, p)
-            }
+        // Keep Mario's legacy default. An available build profile takes priority over a manual-only profile.
+        let available = ordered.filter { ($0.id != "nxnative" || id != "010067300059A000") && $0.available(at: enginePathOverride) }
+        var manual: Compat?
+        for e in available {
+            guard let profile = match(e, applicationID: id, includeAnyGame: false) else { continue }
+            if profile.buildable { return profile }
+            if manual == nil { manual = profile }
         }
-        for e in ordered where e.available(at: enginePathOverride) {
-            if e.id == "nxnative", id == "010067300059A000" { continue }
-            if let a = e.any_game {
-                if let v = a.verified?.first(where: { $0.title_id.uppercased() == id }) { return .verifiedExperimental(e, v) }
-                _ = a; return .experimental(e)
-            }
+        if let manual { return manual }
+        for e in available {
+            if let fallback = match(e, applicationID: id) { return fallback }
         }
         return .none
     }
 
-    private func match(_ e: EngineManifest, applicationID id: String) -> Compat? {
+    private func match(_ e: EngineManifest, applicationID id: String, includeAnyGame: Bool = true) -> Compat? {
         if let p = e.titles.first(where: { $0.title_id.uppercased() == id }) {
-            return p.status == "supported_manual" ? .manual(e, p) : .supported(e, p)
+            switch p.status {
+            case "profile_available": return .profileAvailable(e, p)
+            case "supported_manual": return .manual(e, p)
+            default: return .supported(e, p)
+            }
         }
-        if let a = e.any_game {
+        if includeAnyGame, let a = e.any_game {
             if let v = a.verified?.first(where: { $0.title_id.uppercased() == id }) { return .verifiedExperimental(e, v) }
             return .experimental(e)
         }

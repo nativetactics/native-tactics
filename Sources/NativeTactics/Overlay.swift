@@ -35,6 +35,36 @@ enum PythonEnv {
     static var venv: URL { Paths.sub("python").appendingPathComponent("venv") }
     static func healthy(_ py: String, imports: String = "cryptography, compression.zstd") -> Bool { Sh.ok([py, "-c", "import \(imports)"]) }
 
+    /// Use the checkout or workspace venv before falling back to PATH. Keep the venv invocation path intact.
+    static func nxNative(configured: String, enginePath: String, work: String, env: [String: String], needsNSZ: Bool) -> String? {
+        let engine = URL(fileURLWithPath: enginePath, isDirectory: true).standardizedFileURL
+        let parent = engine.deletingLastPathComponent()
+        let roots = [engine.appendingPathComponent(".venv"), engine.appendingPathComponent("venv"),
+                     parent.appendingPathComponent(".venv"), parent.appendingPathComponent("venv")]
+            .map(\.path) + [env["VIRTUAL_ENV"], URL(fileURLWithPath: work).appendingPathComponent("venv").path].compactMap { $0 }
+        let venvPaths = roots.filter { $0.hasPrefix("/") }.flatMap { root in
+            ["bin/python3", "bin/python"].map { (root as NSString).appendingPathComponent($0) }
+        }
+        let configuredPaths: [String]
+        if configured.hasPrefix("/") {
+            configuredPaths = [configured]
+        } else if configured.contains("/") {
+            configuredPaths = [engine.appendingPathComponent(configured).standardizedFileURL.path]
+        } else {
+            configuredPaths = (env["PATH"] ?? "").split(separator: ":").map { dir in
+                let folder = URL(fileURLWithPath: String(dir), isDirectory: true, relativeTo: engine)
+                return folder.appendingPathComponent(configured).standardizedFileURL.path
+            }
+        }
+        let candidates = configured == "python3" ? venvPaths + configuredPaths : configuredPaths + venvPaths
+        let probe = needsNSZ ? "import nsz" : "import sys"
+        var tried: Set<String> = []
+        return candidates.first { python in
+            tried.insert(python).inserted && FileManager.default.isExecutableFile(atPath: python)
+                && Sh.run([python, "-B", "-c", probe], env: env, cwd: engine.path) == 0
+        }
+    }
+
     /// Managed venv with cryptography (pinned in tools/requirements-inspect.txt); created or rebuilt on demand.
     static func inspector(onLine: ((String) -> Void)? = nil) -> String? {
         if let c = cachedInspector { return c }

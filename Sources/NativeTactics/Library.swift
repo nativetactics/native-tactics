@@ -12,13 +12,52 @@ struct LibraryEntry: Codable, Identifiable, Equatable {
     var engine: String? = nil
     var addedAt: Date = Date()
     var lastPlayed: Date?
+    var playTimeSeconds: Double? = nil
+    var favorite: Bool? = nil
     var hidden = false
     /// Present when this row came from (or was refreshed by) cloud `library.json`.
     var cloudSynced: Bool? = nil
     var id: String { path }
+    var isFavorite: Bool { favorite == true }
     var missing: Bool { !FileManager.default.fileExists(atPath: path) }
     var url: URL { URL(fileURLWithPath: path) }
     var icon: NSImage { NSWorkspace.shared.icon(forFile: path) }
+
+    fileprivate mutating func preserveShelfMetadata(from previous: LibraryEntry) {
+        addedAt = previous.addedAt
+        lastPlayed = previous.lastPlayed
+        playTimeSeconds = previous.playTimeSeconds
+        favorite = previous.favorite
+    }
+
+    /// If the `.app` lives on an external volume (`/Volumes/<Name>/...`), returns `<Name>`.
+    var externalVolumeName: String? {
+        guard path.hasPrefix("/Volumes/") else { return nil }
+        let rest = path.dropFirst("/Volumes/".count)
+        guard let slash = rest.firstIndex(of: "/") else { return nil }
+        let vol = String(rest[..<slash])
+        return vol.isEmpty ? nil : vol
+    }
+
+    /// True when the `.app` is on a disconnected external volume (not deleted, just unplugged).
+    var isExternalVolumeOffline: Bool {
+        guard missing, let vol = externalVolumeName else { return false }
+        return !FileManager.default.fileExists(atPath: "/Volumes/\(vol)")
+    }
+
+    static func formatPlayTime(_ seconds: Double?) -> String? {
+        guard let seconds, seconds >= 60 else { return nil }
+        let totalMin = Int((seconds / 60.0).rounded(.down))
+        let h = totalMin / 60
+        let m = totalMin % 60
+        if h == 0 {
+            return L.t("\(m) min", "\(m) мин")
+        }
+        if m == 0 {
+            return L.t("\(h)h", "\(h) ч")
+        }
+        return L.t("\(h)h \(m)m", "\(h) ч \(m) м")
+    }
 }
 
 enum LibraryError: LocalizedError {
@@ -101,7 +140,7 @@ enum LibraryIndex {
             return override.split(separator: ":").map { URL(fileURLWithPath: (String($0) as NSString).expandingTildeInPath) }
         }
         let home = FileManager.default.homeDirectoryForCurrentUser
-        var roots = [URL(fileURLWithPath: "/Applications"), home.appendingPathComponent("Applications")]
+        var roots = [Paths.defaultGamesDir, URL(fileURLWithPath: "/Applications"), home.appendingPathComponent("Applications")]
         if let out = Prefs.outputDir { roots.append(URL(fileURLWithPath: out)) }
         return roots
     }
@@ -194,7 +233,7 @@ enum LibraryIndex {
         }
         return try change { entries in
             if let i = entries.firstIndex(where: { $0.path == entry.path }) {
-                entry.addedAt = entries[i].addedAt; entry.lastPlayed = entries[i].lastPlayed
+                entry.preserveShelfMetadata(from: entries[i])
                 if entry.engine != "nxnative", entry.titleID == nil || entry.titleID == "0000000000000000" {
                     entry.titleID = entries[i].titleID
                 }
@@ -210,8 +249,7 @@ enum LibraryIndex {
                 return existing.titleID != nil && existing.titleID == entry.titleID
             }) {
                 // Link newly added/downloaded local .app directly onto the existing cloud-only row (no duplicate).
-                entry.addedAt = entries[i].addedAt
-                entry.lastPlayed = entries[i].lastPlayed
+                entry.preserveShelfMetadata(from: entries[i])
                 entry.hidden = false
                 entry.cloudSynced = true
                 entries[i] = entry
@@ -226,21 +264,29 @@ enum LibraryIndex {
             entries[i].hidden = true
         }
     }
+    static func relocate(_ path: String, to newPath: String) throws {
+        lock.lock(); defer { lock.unlock() }
+        var entries = try loadUnlocked()
+        guard let i = entries.firstIndex(where: { $0.path == path }) else { throw LibraryError.notListed }
+        entries[i].path = newPath
+        try saveUnlocked(entries)
+    }
     @discardableResult
     static func scan() throws -> [LibraryEntry] {
         let found = discover()
         return try change { entries in
-            // Keep hidden tombstones and cloud-synced shelf rows even when the .app is absent on this Mac.
-            entries.removeAll { !$0.hidden && $0.missing && $0.cloudSynced != true }
+            // Missing apps on disconnected volumes still belong on the shelf, like cloud rows and tombstones.
+            entries.removeAll { !$0.hidden && $0.cloudSynced != true && $0.missing && !$0.isExternalVolumeOffline }
             for var entry in found {
                 if let i = entries.firstIndex(where: { $0.path == entry.path }) {
-                    entry.addedAt = entries[i].addedAt; entry.lastPlayed = entries[i].lastPlayed
+                    entry.preserveShelfMetadata(from: entries[i])
                     entry.hidden = entries[i].hidden; entry.titleID = entry.titleID ?? entries[i].titleID
                     entry.engine = entry.engine ?? entries[i].engine
                     entry.cloudSynced = entries[i].cloudSynced
                     entries[i] = entry
                 } else if let i = entries.firstIndex(where: { existing in
-                    guard existing.missing, existing.cloudSynced == true, existing.hidden == false else { return false }
+                    guard existing.cloudSynced == true, !existing.hidden,
+                          existing.missing, !existing.isExternalVolumeOffline else { return false }
                     let eng = CloudSync.normalizedEngine(existing.engine)
                     let foundEng = CloudSync.normalizedEngine(entry.engine)
                     guard eng == foundEng else { return false }
@@ -248,8 +294,7 @@ enum LibraryIndex {
                     return existing.titleID != nil && existing.titleID == entry.titleID
                 }) {
                     // Link a discovered local .app onto a cloud-only shelf row (no duplicate).
-                    entry.addedAt = entries[i].addedAt
-                    entry.lastPlayed = entries[i].lastPlayed
+                    entry.preserveShelfMetadata(from: entries[i])
                     entry.hidden = entries[i].hidden
                     entry.cloudSynced = true
                     entries[i] = entry
@@ -307,6 +352,9 @@ struct LibraryCardCache: Equatable {
     var cloudApp: CloudAppInfo? = nil
     var cloudApps: [CloudAppInfo] = []
     var cloudStatusByProvider: [CloudProvider: CloudAppSyncStatus] = [:]
+    var engineUpdate: EngineUpdateReport? = nil
+    var isExternalOffline: Bool = false
+    var externalVolumeName: String? = nil
 
     var hasOutdatedCloud: Bool {
         cloudStatusByProvider.values.contains { $0.isOutdatedCloud }
@@ -322,6 +370,91 @@ struct LibraryCardCache: Equatable {
     }
 }
 
+enum LibrarySortOrder: String, CaseIterable, Identifiable {
+    case nameAsc
+    case nameDesc
+    case favoritesFirst
+    case lastPlayed
+    case mostPlayed
+    case recentlyAdded
+    case localFirst
+    case cloudFirst
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .nameAsc: return L.t("Name (A–Z)", "По имени (А–Я)")
+        case .nameDesc: return L.t("Name (Z–A)", "По имени (Я–А)")
+        case .favoritesFirst: return L.t("Favorites first", "Сначала избранные")
+        case .lastPlayed: return L.t("Recently played", "Недавние запуски")
+        case .mostPlayed: return L.t("Most played", "По времени в игре")
+        case .recentlyAdded: return L.t("Recently added", "Сначала новые")
+        case .localFirst: return L.t("On this Mac first", "Сначала на этом Mac")
+        case .cloudFirst: return L.t("In cloud first", "Сначала в облаке")
+        }
+    }
+
+    func sorted(_ entries: [LibraryEntry], cardCache: [String: LibraryCardCache]) -> [LibraryEntry] {
+        func byNameAsc(_ a: LibraryEntry, _ b: LibraryEntry) -> Bool {
+            let cmp = a.title.localizedStandardCompare(b.title)
+            if cmp != .orderedSame { return cmp == .orderedAscending }
+            return a.path < b.path
+        }
+        func isCloudOnly(_ e: LibraryEntry) -> Bool {
+            if let c = cardCache[e.path] { return c.isCloudOnly }
+            return e.missing && e.cloudSynced == true
+        }
+        return entries.sorted { a, b in
+            switch self {
+            case .nameAsc:
+                return byNameAsc(a, b)
+            case .nameDesc:
+                let cmp = a.title.localizedStandardCompare(b.title)
+                if cmp != .orderedSame { return cmp == .orderedDescending }
+                return a.path > b.path
+            case .favoritesFirst:
+                if a.isFavorite != b.isFavorite { return a.isFavorite }
+                return byNameAsc(a, b)
+            case .lastPlayed:
+                switch (a.lastPlayed, b.lastPlayed) {
+                case let (da?, db?):
+                    if da != db { return da > db }
+                    return byNameAsc(a, b)
+                case (_?, nil):
+                    return true
+                case (nil, _?):
+                    return false
+                case (nil, nil):
+                    return byNameAsc(a, b)
+                }
+            case .mostPlayed:
+                let pa = a.playTimeSeconds ?? 0
+                let pb = b.playTimeSeconds ?? 0
+                if pa != pb { return pa > pb }
+                return byNameAsc(a, b)
+            case .recentlyAdded:
+                if a.addedAt != b.addedAt { return a.addedAt > b.addedAt }
+                return byNameAsc(a, b)
+            case .localFirst:
+                let ca = isCloudOnly(a), cb = isCloudOnly(b)
+                if ca != cb { return !ca }
+                return byNameAsc(a, b)
+            case .cloudFirst:
+                let ca = isCloudOnly(a), cb = isCloudOnly(b)
+                if ca != cb { return ca }
+                return byNameAsc(a, b)
+            }
+        }
+    }
+}
+
+struct QueuedCloudUpload {
+    let entry: LibraryEntry
+    let provider: CloudProvider?
+    let allProviders: Bool
+}
+
 final class LibraryStore: ObservableObject {
     // UI state belongs to the main queue; filesystem work is serialized off-main.
     private let queue = DispatchQueue(label: "local.nativetactics.library", qos: .utility)
@@ -333,48 +466,95 @@ final class LibraryStore: ObservableObject {
     @Published var cloudMessage: String?
     @Published var selection: String?
     @Published var hoveredPath: String? = nil
+    @Published var gridWidth: CGFloat = 0
+    let shelfInput = ShelfInputController()
     @Published var showHidden = false
+    @Published var sortOrder: LibrarySortOrder = LibrarySortOrder(rawValue: Prefs.librarySortOrder ?? "") ?? .nameAsc {
+        didSet { Prefs.librarySortOrder = sortOrder.rawValue }
+    }
     @Published var dockEntry: LibraryEntry?
     @Published var confirmDock = false
     @Published var achievementsTitle: String?
+    @Published var engineUpdateEntry: LibraryEntry? = nil
     @Published var cloudAppBusyTitleID: String? = nil
     @Published var cloudAppBusyIsUpload: Bool = false
     @Published var cloudAppStatusText: String? = nil
     @Published var cloudAppProgress: Double? = nil
+    @Published var cloudUploadQueue: [QueuedCloudUpload] = []
+    @Published var cloudBatchTotal: Int = 0
+    @Published var cloudBatchDone: Int = 0
+    @Published var cloudBatchFailed: Int = 0
     @Published var availableCloudProviders: [CloudProvider] = []
     @Published var confirmUploadEntry: LibraryEntry? = nil
     @Published var confirmUploadProvider: CloudProvider? = nil
     @Published var confirmUploadAllProviders: Bool = false
     @Published var confirmUploadProviderName: String = ""
     @Published var confirmUploadSizeText: String = ""
+    @Published var confirmBatchEntries: [LibraryEntry] = []
+    @Published var confirmBatchProvider: CloudProvider? = nil
+    @Published var confirmBatchAllProviders: Bool = false
+    @Published var confirmBatchProviderName: String = ""
     @Published var confirmDeleteCloudAppEntry: LibraryEntry? = nil
     @Published var confirmDeleteCloudAppProvider: CloudProvider? = nil
     @Published var confirmDeleteCloudAppProviderName: String = ""
     @Published var confirmTrashLocalEntry: LibraryEntry? = nil
     @Published var confirmTrashLocalSizeText: String = ""
+    @Published var confirmTrashLocalHasCloudBackup: Bool = true
     @Published var scanning = false
+    @Published var movingAppPath: String? = nil
     private var observers: [NSObjectProtocol] = []
-    private var launched: [pid_t: String] = [:]
+    private struct LaunchSession {
+        let startedAt: Date
+        var endedAt: Date?
+        var game: (title: String, path: String)?
+    }
+    private var launched: [pid_t: LaunchSession] = [:]
     private var pending: [String: String] = [:]
     var pendingCountForTest: Int { pending.count }
     init() {
         let nc = NSWorkspace.shared.notificationCenter
         observers.append(nc.addObserver(forName: NSWorkspace.didLaunchApplicationNotification, object: nil, queue: .main) { [weak self] n in
-            guard let self, let app = n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication, let path = app.bundleURL?.path else { return }
-            // Resolve symlink / normalize off the main thread.
-            self.queue.async {
+            let startedAt = Date()
+            guard let self, !self.pending.isEmpty,
+                  let app = n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+                  let path = app.bundleURL?.path else { return }
+            let pid = app.processIdentifier
+            self.launched[pid] = LaunchSession(startedAt: startedAt)
+            DispatchQueue.global(qos: .userInteractive).async { [weak self] in
                 let key = LibraryIndex.normalized(path)
                 DispatchQueue.main.async {
-                    guard let title = self.pending.removeValue(forKey: key) else { return }
-                    self.launched[app.processIdentifier] = title
+                    guard let self, var session = self.launched[pid], session.startedAt == startedAt else { return }
+                    guard let title = self.pending.removeValue(forKey: key) else {
+                        self.launched.removeValue(forKey: pid)
+                        return
+                    }
+                    session.game = (title: title, path: key)
+                    if session.endedAt != nil {
+                        self.launched.removeValue(forKey: pid)
+                        self.finishSession(session)
+                    } else {
+                        self.launched[pid] = session
+                    }
                 }
             }
         })
         observers.append(nc.addObserver(forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main) { [weak self] n in
-            guard let self, let app = n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication, let title = self.launched.removeValue(forKey: app.processIdentifier) else { return }
-            CloudSync.automatic(direction: "push", title: title.isEmpty ? nil : title) { [weak self] _ in
-                self?.refreshMetadata()
+            guard let self, let app = n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+                  var session = self.launched[app.processIdentifier] else { return }
+            session.endedAt = Date()
+            if session.game == nil {
+                // Path resolution can finish after the termination notification.
+                self.launched[app.processIdentifier] = session
+            } else {
+                self.launched.removeValue(forKey: app.processIdentifier)
+                self.finishSession(session)
             }
+        })
+        observers.append(nc.addObserver(forName: NSWorkspace.didMountNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.refreshMetadata(reloadIndex: false)
+        })
+        observers.append(nc.addObserver(forName: NSWorkspace.didUnmountNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.refreshMetadata(reloadIndex: false)
         })
         observers.append(NotificationCenter.default.addObserver(forName: .stmLibraryMetadataRefresh, object: nil, queue: .main) { [weak self] _ in
             self?.refreshMetadata(reloadIndex: true)
@@ -402,6 +582,147 @@ final class LibraryStore: ObservableObject {
         for observer in observers {
             NSWorkspace.shared.notificationCenter.removeObserver(observer)
             NotificationCenter.default.removeObserver(observer)
+        }
+    }
+
+    private func finishSession(_ session: LaunchSession) {
+        guard let game = session.game, let endedAt = session.endedAt else { return }
+        let elapsed = endedAt.timeIntervalSince(session.startedAt)
+        if elapsed >= 5 {
+            recordPlayTime(path: game.path, seconds: elapsed)
+        }
+        CloudSync.automatic(direction: "push", title: game.title.isEmpty ? nil : game.title) { [weak self] _ in
+            self?.refreshMetadata()
+        }
+    }
+
+    func recordPlayTime(path: String, seconds: Double) {
+        guard seconds >= 5 else { return }
+        queue.async { [weak self] in
+            guard var list = try? LibraryIndex.load(),
+                  let idx = list.firstIndex(where: { LibraryIndex.normalized($0.path) == path }) else { return }
+            list[idx].playTimeSeconds = (list[idx].playTimeSeconds ?? 0) + seconds
+            list[idx].lastPlayed = Date()
+            try? LibraryIndex.save(list)
+            let built = LibraryStore.buildCardCache(for: list)
+            DispatchQueue.main.async {
+                self?.entries = list
+                self?.cardCache = built.cache
+                self?.icons = built.icons
+            }
+        }
+    }
+
+    func toggleFavorite(_ entry: LibraryEntry) {
+        let targetPath = entry.path
+        queue.async { [weak self] in
+            guard var list = try? LibraryIndex.load(),
+                  let idx = list.firstIndex(where: { $0.path == targetPath }) else { return }
+            let next = !(list[idx].favorite == true)
+            list[idx].favorite = next ? true : nil
+            try? LibraryIndex.save(list)
+            let built = LibraryStore.buildCardCache(for: list)
+            DispatchQueue.main.async {
+                self?.entries = list
+                self?.cardCache = built.cache
+                self?.icons = built.icons
+            }
+        }
+    }
+
+    func moveAppToExternalVolume(_ entry: LibraryEntry) {
+        guard !entry.missing, movingAppPath == nil else { return }
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.directoryURL = URL(fileURLWithPath: "/Volumes", isDirectory: true)
+        panel.prompt = L.t("Move Here", "Перенести сюда")
+        panel.message = L.t("Choose a folder (e.g. on an external drive) for \(entry.title).",
+                            "Выберите папку (например, на внешнем диске) для «\(entry.title)».")
+        guard panel.runModal() == .OK, let destDir = panel.url else { return }
+        let appName = entry.url.lastPathComponent
+        let destURL = destDir.appendingPathComponent(appName, isDirectory: true)
+        let oldPath = entry.path
+        guard LibraryIndex.normalized(destURL.path) != LibraryIndex.normalized(oldPath) else { return }
+        movingAppPath = oldPath
+        message = L.t("Moving \(entry.title) to \(destDir.lastPathComponent)…",
+                      "Перенос «\(entry.title)» в «\(destDir.lastPathComponent)»…")
+        queue.async { [weak self] in
+            let fm = FileManager.default
+            var errMsg: String? = nil
+            if fm.fileExists(atPath: destURL.path) {
+                errMsg = L.t("A file named \(appName) already exists in that folder.",
+                             "В выбранной папке уже есть «\(appName)».")
+            } else {
+                let rc = Sh.run(["/usr/bin/ditto", oldPath, destURL.path], onLine: { _ in })
+                if rc != 0 || !fm.fileExists(atPath: destURL.appendingPathComponent("Contents/Info.plist").path) {
+                    try? fm.removeItem(at: destURL)
+                    errMsg = L.t("Failed to copy \(entry.title) to the selected folder.",
+                                 "Не удалось скопировать «\(entry.title)» в выбранную папку.")
+                } else {
+                    let saved = Result { try LibraryIndex.relocate(oldPath, to: LibraryIndex.normalized(destURL.path)) }
+                    switch saved {
+                    case .success:
+                        do { try fm.removeItem(atPath: oldPath) }
+                        catch { errMsg = FriendlyError.describe(error) }
+                    case .failure(let error):
+                        try? fm.removeItem(at: destURL)
+                        errMsg = FriendlyError.describe(error)
+                    }
+                }
+            }
+            let updated = try? LibraryIndex.load()
+            let built = updated.map { LibraryStore.buildCardCache(for: $0) }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.movingAppPath = nil
+                if let updated, let built {
+                    self.entries = updated
+                    self.cardCache = built.cache
+                    self.icons = built.icons
+                }
+                if let errMsg {
+                    self.message = errMsg
+                } else {
+                    self.message = L.t("Moved \(entry.title) to \(destDir.path).",
+                                       "«\(entry.title)» перенесена в \(destDir.path).")
+                }
+            }
+        }
+    }
+
+    func visibleEntries() -> [LibraryEntry] {
+        let filtered = entries.filter { showHidden || !$0.hidden }
+        return sortOrder.sorted(filtered, cardCache: cardCache)
+    }
+
+    func moveSelection(_ direction: ShelfNavDirection) {
+        let ids = visibleEntries().map(\.path)
+        let cols = ShelfGridNav.columnsCount(forWidth: gridWidth)
+        if let next = ShelfGridNav.nextSelection(current: selection, ids: ids, direction: direction, columns: cols) {
+            selection = next
+        }
+    }
+
+    func activateSelection() {
+        let list = visibleEntries()
+        guard let sel = selection, let entry = list.first(where: { $0.path == sel }) else {
+            if let first = list.first { selection = first.path }
+            return
+        }
+        let cache = cardCache[entry.path]
+        let missing = cache?.missing ?? entry.missing
+        let isBusy = cloudAppBusyTitleID == entry.titleID
+        let isDownloading = isBusy && !cloudAppBusyIsUpload
+        let isCloudOnly = cache?.isCloudOnly == true
+        let hasCloudArchive = isCloudOnly && cache?.cloudApp != nil
+        if !missing && !isDownloading {
+            play(entry)
+        } else if hasCloudArchive && cloudAppBusyTitleID == nil {
+            downloadFromCloud(entry)
+        } else if isCloudOnly && !hasCloudArchive {
+            checkCloudArchive(for: entry)
         }
     }
 
@@ -443,7 +764,8 @@ final class LibraryStore: ObservableObject {
             let logURL = missing ? nil : GameDataPaths.logFile(for: entry)
             let perf = logURL.flatMap { GamePerfStats.parse(logURL: $0) }
             let gm = missing ? nil : GamePerfStats.gameMode(forAppPath: entry.path)
-            let cloudOnly = missing && entry.cloudSynced == true
+            let externalOffline = entry.isExternalVolumeOffline
+            let cloudOnly = missing && !externalOffline && entry.cloudSynced == true
             let cloudApps = entry.titleID.map { CloudAppStore.inspectAllApps(titleID: $0) } ?? []
             let cloudApp = cloudApps.max { a, b in
                 let da = CloudAppStore.parseISO8601(a.hostModifiedAt) ?? CloudAppStore.parseISO8601(a.uploadedAt) ?? .distantPast
@@ -467,15 +789,60 @@ final class LibraryStore: ObservableObject {
                 isCloudOnly: cloudOnly,
                 cloudApp: cloudApp,
                 cloudApps: cloudApps,
-                cloudStatusByProvider: statusByProvider
+                cloudStatusByProvider: statusByProvider,
+                engineUpdate: missing ? nil : EngineUpdateChecker.inspect(entry: entry),
+                isExternalOffline: externalOffline,
+                externalVolumeName: entry.externalVolumeName
             )
             if !missing {
-                icons[entry.path] = NSWorkspace.shared.icon(forFile: entry.path)
+                icons[entry.path] = normalizedIcon(NSWorkspace.shared.icon(forFile: entry.path))
             } else if let tid = entry.titleID, let cloudIcon = CloudAppStore.loadCloudIcon(titleID: tid) {
-                icons[entry.path] = cloudIcon
+                icons[entry.path] = normalizedIcon(cloudIcon)
             }
         }
         return (cache, icons)
+    }
+
+    /// Trims uniform transparent macOS .icns padding so full-bleed and HIG-padded app icons match size on the shelf.
+    private static func normalizedIcon(_ image: NSImage) -> NSImage {
+        let dim = 256
+        var rect = CGRect(x: 0, y: 0, width: dim, height: dim)
+        guard let cg = image.cgImage(forProposedRect: &rect, context: nil, hints: nil) else { return image }
+        let w = cg.width, h = cg.height
+        guard w >= 32, h >= 32 else { return image }
+        var buf = [UInt8](repeating: 0, count: w * h * 4)
+        var minX = w, minY = h, maxX = -1, maxY = -1
+        buf.withUnsafeMutableBytes { pixels in
+            guard let ctx = CGContext(
+                data: pixels.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ) else { return }
+            ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+            for y in 0..<h {
+                let row = y * w * 4
+                for x in 0..<w {
+                    if pixels[row + x * 4 + 3] > 24 {
+                        if x < minX { minX = x }
+                        if x > maxX { maxX = x }
+                        if y < minY { minY = y }
+                        if y > maxY { maxY = y }
+                    }
+                }
+            }
+        }
+        guard maxX > minX, maxY > minY else { return image }
+        let bw = maxX - minX + 1, bh = maxY - minY + 1
+        let padX = w - bw, padY = h - bh
+        // Only trim when there is noticeable uniform padding (>= 4% and <= 35%) around a roughly square icon.
+        guard padX * 100 >= w * 4, padY * 100 >= h * 4,
+              padX * 100 <= w * 35, padY * 100 <= h * 35,
+              abs(bw - bh) * 10 <= max(bw, bh) else { return image }
+        let side = max(bw, bh)
+        let cx = max(0, min(w - side, minX - (side - bw) / 2))
+        let cy = max(0, min(h - side, minY - (side - bh) / 2))
+        guard let cropped = cg.cropping(to: CGRect(x: cx, y: cy, width: side, height: side)) else { return image }
+        return NSImage(cgImage: cropped, size: NSSize(width: side, height: side))
     }
 
     private func refreshCardCache(_ entries: [LibraryEntry]) {
@@ -549,46 +916,167 @@ final class LibraryStore: ObservableObject {
             }
         }
     }
+    func isQueuedForUpload(_ titleID: String?) -> Bool {
+        guard let tid = titleID else { return false }
+        return cloudUploadQueue.contains { $0.entry.titleID == tid }
+    }
+
+    /// Local, visible games that are missing from or outdated in at least one target cloud provider.
+    func pendingUploadCandidates(for providers: [CloudProvider]) -> [LibraryEntry] {
+        let targets = providers.isEmpty ? (availableCloudProviders.isEmpty ? [.icloud] : availableCloudProviders) : providers
+        return entries.filter { entry in
+            guard !entry.hidden, let tid = entry.titleID else { return false }
+            if cloudAppBusyTitleID == tid || isQueuedForUpload(tid) { return false }
+            let cache = cardCache[entry.path]
+            if cache?.missing == true || cache?.isCloudOnly == true { return false }
+            let statuses = cache?.cloudStatusByProvider ?? [:]
+            return targets.contains { p in
+                guard let st = statuses[p] else { return true } // Not uploaded yet
+                return st.isOutdatedCloud
+            }
+        }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+    }
+
+    func prepareBatchUpload(provider: CloudProvider? = nil, allProviders: Bool = false) {
+        let targets = allProviders
+            ? (availableCloudProviders.isEmpty ? [.icloud] : availableCloudProviders)
+            : [provider ?? availableCloudProviders.first ?? .icloud]
+        let candidates = pendingUploadCandidates(for: targets)
+        guard !candidates.isEmpty else {
+            message = L.t("All local games are already up to date in the cloud.", "Все локальные игры уже актуальны в облаке.")
+            return
+        }
+        confirmBatchEntries = candidates
+        confirmBatchProvider = allProviders ? nil : targets.first
+        confirmBatchAllProviders = allProviders && targets.count >= 2
+        confirmBatchProviderName = targets.map(\.displayName).joined(separator: " + ")
+    }
+
+    func startConfirmedBatchUpload() {
+        let items = confirmBatchEntries
+        let prov = confirmBatchProvider
+        let all = confirmBatchAllProviders
+        confirmBatchEntries = []
+        confirmBatchProvider = nil
+        confirmBatchAllProviders = false
+        confirmBatchProviderName = ""
+        for entry in items {
+            enqueueUpload(entry, provider: prov, allProviders: all)
+        }
+    }
+
+    func cancelUploadQueue() {
+        guard !cloudUploadQueue.isEmpty else { return }
+        let dropped = cloudUploadQueue.count
+        cloudUploadQueue.removeAll()
+        cloudBatchTotal = max(cloudBatchDone + (cloudAppBusyIsUpload ? 1 : 0), 0)
+        message = L.t(
+            "Cleared \(dropped) queued upload(s). The active upload will finish.",
+            "Отменено игр в очереди: \(dropped). Текущая выгрузка завершится."
+        )
+    }
+
     func uploadToCloud(_ entry: LibraryEntry, provider: CloudProvider? = nil) {
-        guard let tid = entry.titleID else { return }
         let chosen = provider ?? confirmUploadProvider
         let uploadAll = (provider == nil) && confirmUploadAllProviders
+        confirmUploadEntry = nil
+        confirmUploadProvider = nil
+        confirmUploadAllProviders = false
+        enqueueUpload(entry, provider: chosen, allProviders: uploadAll)
+    }
+
+    func enqueueUpload(_ entry: LibraryEntry, provider: CloudProvider? = nil, allProviders: Bool = false) {
+        guard let tid = entry.titleID else { return }
+        if cloudAppBusyTitleID == tid || isQueuedForUpload(tid) { return }
+        if cloudAppBusyTitleID != nil {
+            guard cloudAppBusyIsUpload else { return }
+            cloudUploadQueue.append(QueuedCloudUpload(entry: entry, provider: provider, allProviders: allProviders))
+            cloudBatchTotal += 1
+            return
+        }
+        if cloudBatchTotal == 0 {
+            cloudBatchTotal = 1
+            cloudBatchDone = 0
+            cloudBatchFailed = 0
+        }
+        startSingleUpload(QueuedCloudUpload(entry: entry, provider: provider, allProviders: allProviders))
+    }
+
+    private func startSingleUpload(_ job: QueuedCloudUpload) {
+        guard let tid = job.entry.titleID else {
+            advanceUploadQueue(lastProvider: nil, lastError: nil)
+            return
+        }
         let allList = availableCloudProviders
         cloudAppBusyTitleID = tid
         cloudAppBusyIsUpload = true
         cloudAppProgress = 0.01
-        cloudAppStatusText = L.t("Preparing upload…", "Подготовка выгрузки…")
-        confirmUploadEntry = nil
-        confirmUploadProvider = nil
-        confirmUploadAllProviders = false
+        let prefix = cloudBatchTotal > 1 ? "(\(cloudBatchDone + 1)/\(cloudBatchTotal)) \(job.entry.title) · " : ""
+        cloudAppStatusText = prefix + L.t("Preparing upload…", "Подготовка выгрузки…")
         let onProgress: (Double?, String) -> Void = { [weak self] frac, status in
             DispatchQueue.main.async {
-                if let frac { self?.cloudAppProgress = frac }
-                self?.cloudAppStatusText = status
+                guard let self else { return }
+                if let frac { self.cloudAppProgress = frac }
+                let pfx = self.cloudBatchTotal > 1 ? "(\(self.cloudBatchDone + 1)/\(self.cloudBatchTotal)) \(job.entry.title) · " : ""
+                self.cloudAppStatusText = pfx + status
             }
         }
         let onDone: (Result<String, Error>) -> Void = { [weak self] result in
             DispatchQueue.main.async {
-                self?.cloudAppBusyTitleID = nil
-                self?.cloudAppBusyIsUpload = false
-                self?.cloudAppStatusText = nil
-                self?.cloudAppProgress = nil
+                guard let self else { return }
                 switch result {
                 case .success(let providerName):
-                    self?.message = L.t(
-                        "Uploaded to \(providerName) (Native Tactics/Apps). Background upload to cloud is handled by the cloud client.",
-                        "Сохранено в \(providerName) (Native Tactics/Apps). Фоновая отправка в облако выполняется клиентом облака."
-                    )
-                    self?.refreshMetadata()
+                    self.cloudBatchDone += 1
+                    self.refreshMetadata()
+                    self.advanceUploadQueue(lastProvider: providerName, lastError: nil)
                 case .failure(let error):
-                    self?.message = FriendlyError.describe(error)
+                    self.cloudBatchFailed += 1
+                    self.advanceUploadQueue(lastProvider: nil, lastError: error)
                 }
             }
         }
-        if uploadAll && allList.count >= 2 {
-            CloudAppStore.uploadAppToAll(entry: entry, providers: allList, progress: onProgress, completion: onDone)
+        if job.allProviders && allList.count >= 2 {
+            CloudAppStore.uploadAppToAll(entry: job.entry, providers: allList, progress: onProgress, completion: onDone)
         } else {
-            CloudAppStore.uploadApp(entry: entry, provider: chosen, progress: onProgress, completion: onDone)
+            CloudAppStore.uploadApp(entry: job.entry, provider: job.provider, progress: onProgress, completion: onDone)
+        }
+    }
+
+    private func advanceUploadQueue(lastProvider: String?, lastError: Error?) {
+        if !cloudUploadQueue.isEmpty {
+            let next = cloudUploadQueue.removeFirst()
+            startSingleUpload(next)
+            return
+        }
+        let total = cloudBatchTotal
+        let done = cloudBatchDone
+        let failed = cloudBatchFailed
+        cloudAppBusyTitleID = nil
+        cloudAppBusyIsUpload = false
+        cloudAppStatusText = nil
+        cloudAppProgress = nil
+        cloudBatchTotal = 0
+        cloudBatchDone = 0
+        cloudBatchFailed = 0
+        if total > 1 {
+            if failed == 0 {
+                message = L.t(
+                    "Uploaded \(done) of \(total) games to cloud (Native Tactics/Apps).",
+                    "Выгружено в облако: \(done) из \(total) игр (Native Tactics/Apps)."
+                )
+            } else {
+                message = L.t(
+                    "Batch upload finished: \(done) uploaded, \(failed) failed.",
+                    "Пакетная выгрузка завершена: успешно \(done), ошибок \(failed)."
+                )
+            }
+        } else if let providerName = lastProvider {
+            message = L.t(
+                "Uploaded to \(providerName) (Native Tactics/Apps). Background upload to cloud is handled by the cloud client.",
+                "Сохранено в \(providerName) (Native Tactics/Apps). Фоновая отправка в облако выполняется клиентом облака."
+            )
+        } else if let error = lastError {
+            message = FriendlyError.describe(error)
         }
     }
     func downloadFromCloud(_ entry: LibraryEntry, provider: CloudProvider? = nil, replaceExisting: Bool = false) {
@@ -600,7 +1088,7 @@ final class LibraryStore: ObservableObject {
         cloudAppStatusText = L.t("Starting download…", "Начало загрузки…")
         let dest = replaceExisting
             ? entry.url.deletingLastPathComponent()
-            : URL(fileURLWithPath: Prefs.outputDir ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications").path)
+            : URL(fileURLWithPath: Prefs.outputDir ?? Paths.defaultGamesDir.path)
         CloudAppStore.downloadApp(entry: entry, destinationDir: dest, provider: effectiveProvider, replaceExisting: replaceExisting, progress: { [weak self] frac, status in
             DispatchQueue.main.async {
                 if let frac { self?.cloudAppProgress = frac }
@@ -621,13 +1109,44 @@ final class LibraryStore: ObservableObject {
             }
         }
     }
+    func checkCloudArchive(for entry: LibraryEntry) {
+        guard let tid = entry.titleID else {
+            reload()
+            return
+        }
+        message = L.t("Checking cloud for \(entry.title)…", "Проверяем облако для «\(entry.title)»…")
+        queue.async { [weak self] in
+            let apps = CloudAppStore.inspectAllApps(titleID: tid)
+            let report: String
+            if let first = apps.first {
+                let size = ByteCountFormatter.string(fromByteCount: first.sizeBytes, countStyle: .file)
+                report = L.t(
+                    "Archive found in \(first.providerName) (\(size)). Click the cover to download.",
+                    "Архив найден в \(first.providerName) (\(size)). Нажмите на обложку для загрузки."
+                )
+            } else {
+                report = CloudAppStore.diagnoseMissingArchive(titleID: tid)
+            }
+            let current = (try? LibraryIndex.load()) ?? []
+            let built = LibraryStore.buildCardCache(for: current)
+            DispatchQueue.main.async {
+                self?.entries = current
+                self?.cardCache = built.cache
+                self?.icons = built.icons
+                self?.message = report
+            }
+        }
+    }
+
     func prepareTrashLocal(_ entry: LibraryEntry) {
         queue.async { [weak self] in
             let url = URL(fileURLWithPath: entry.path)
             let size = (try? FileManager.default.allocatedSizeOfDirectory(at: url)) ?? 0
             let text = ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file)
+            let hasBackup = entry.titleID.map { !CloudAppStore.inspectAllApps(titleID: $0).isEmpty } ?? false
             DispatchQueue.main.async {
                 self?.confirmTrashLocalSizeText = text
+                self?.confirmTrashLocalHasCloudBackup = hasBackup
                 self?.confirmTrashLocalEntry = entry
             }
         }

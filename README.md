@@ -14,7 +14,7 @@ This repository does **not** include games, encryption keys, firmware, or save d
 
 Support / Поддержать: [Boosty](https://boosty.to/nativetactics)
 
-### Current build: v0.4.4
+### Current build: v0.4.5
 - **60 fps at 1080p** in Mario + Rabbids Kingdom Battle.
 - **Mouse & keyboard** controls plus **DualSense** support.
 - **One-click save import** (`Saves ▸`): JKSV, Checkpoint, a Ryujinx save folder or a `.zip`, with an automatic backup of your current save.

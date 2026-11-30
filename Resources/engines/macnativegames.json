@@ -1,8 +1,8 @@
 {
   "id": "macnativegames",
-  "name": "MacNativeGames",
+  "name": "MacNativeGames (anygame)",
   "description": "Static recompilation engine (NVN on Metal, Horizon host). Profiles: TotK, BotW; experimental any-game mode on the TotK pipeline.",
-  "default_path": "",
+  "default_path": "~/MacNativeGames",
   "check_file": "build_app.py",
   "python": "python3",
   "inspect_python": [

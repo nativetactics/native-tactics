@@ -318,7 +318,8 @@ final class WizardModel: ObservableObject {
     /// Manual Title ID for NUP/dump when the container does not embed one.
     @Published var titleIDOverride: String = ""
 
-    @Published var outDir: String = Prefs.outputDir ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications").path
+    @Published var outDir: String = Prefs.outputDir ?? Paths.defaultGamesDir.path
+    @Published private(set) var workDirRoot = Prefs.workDirRoot ?? Paths.defaultWorkDirRoot.path
     @Published var appName = ""
     @Published var log: [String] = []
     @Published var logURL: URL?
@@ -367,6 +368,13 @@ final class WizardModel: ObservableObject {
         cachedRequest = computeRequest()
     }
 
+    func setWorkDirRoot(_ path: String?) throws {
+        if let path { try Builder.validateWorkDir(path) }
+        Prefs.workDirRoot = path
+        workDirRoot = path ?? Paths.defaultWorkDirRoot.path
+        rebuildCachedRequest()
+    }
+
     /// Strict 16-char ASCII hex non-zero Title ID validator (rejects fullwidth Unicode digits).
     private static func validASCIIHexTitleID(_ raw: String) -> String? {
         let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -379,15 +387,17 @@ final class WizardModel: ObservableObject {
     private func computeRequest() -> BuildRequest? {
         guard let b = base, gameProblems.isEmpty else { return nil }
         let kind = cachedInputKind ?? NxNativeInput.kind(b.path)
-        let optional = cachedKeysOptional || NxNativeInput.keysOptional(b.path)
-        if !optional, storedKeys == nil { return nil }
-        let k = storedKeys ?? ""
+        let keyless = compat.engine?.id == "nxnative" && kind != .switch1
+        guard keyless || storedKeys != nil else { return nil }
         let tid: String = {
             if kind == .nup || kind == .dump, let o = WizardModel.validASCIIHexTitleID(titleIDOverride) { return o }
             return b.applicationID
         }()
-        return BuildRequest(keys: k, titleKeys: titleKeysPath.isEmpty ? nil : titleKeysPath, firmware: firmwarePath.isEmpty ? nil : firmwarePath,
-                            base: b.path, update: update?.path, dlc: dlc.map(\.path), outDir: outDir, appName: appName.isEmpty ? b.applicationID : appName, work: nil, compat: compat, titleID: tid,
+        return BuildRequest(keys: keyless ? "" : (storedKeys ?? ""),
+                            titleKeys: keyless || titleKeysPath.isEmpty ? nil : titleKeysPath,
+                            firmware: keyless || firmwarePath.isEmpty ? nil : firmwarePath,
+                            base: b.path, update: update?.path, dlc: dlc.map(\.path), outDir: outDir, appName: appName.isEmpty ? b.applicationID : appName,
+                            workDirRoot: workDirRoot, compat: compat, titleID: tid,
                             updateVersion: update?.versionNumber.map(String.init))
     }
 
@@ -764,18 +774,19 @@ final class WizardModel: ObservableObject {
         let gen = baseGen
         let tok = beginInspect()
         if optional {
+            updateGen += 1
+            dlcGen += 1
             inspectQueue.async { [weak self] in
-                let raw = NxNativeInput.probe(path, titleID: nil)
-                let enginePref = pref ?? "nxnative"
+                let raw = Inspector.game(path, keys: "")
                 let kind = NxNativeInput.kind(path)
                 let hasDLC = kind == .nup && NxNativeInput.nupHasEmbeddedDLC(path)
                 DispatchQueue.main.async {
                     guard let self else { return }
                     defer { self.endInspect(tok) }
                     guard gen == self.baseGen else { return }
-                    self.preferredEngine = enginePref
+                    self.preferredEngine = "nxnative"
                     self.originalBase = raw
-                    self.base = raw
+                    self.base = raw; self.update = nil; self.dlc = []
                     self.cachedKeysOptional = true
                     self.cachedInputKind = kind
                     self.cachedNupHasEmbeddedDLC = hasDLC
@@ -783,6 +794,7 @@ final class WizardModel: ObservableObject {
                     if let cur = self.base, self.appName.isEmpty || cur.error == nil {
                         self.appName = cur.name.replacingOccurrences(of: ":", with: " ").replacingOccurrences(of: "/", with: "-")
                     }
+                    self.rebuildCachedRequest()
                 }
             }
             return
@@ -863,7 +875,7 @@ final class WizardModel: ObservableObject {
         }
     }
 
-    /// Prefer a whole dump folder: scan packages (one level of subfolders) or accept Switch 2 dump/NUP without keys.
+    /// Scan packages in nested folders or accept a Switch 2 dump/NUP without keys.
     func setGameFolder(_ path: String) {
         let keysPath = storedKeys
         let pref = preferredEngine
@@ -872,15 +884,14 @@ final class WizardModel: ObservableObject {
         let tok = beginInspect()
         if NxNativeInput.keysOptional(path) {
             inspectQueue.async { [weak self] in
-                let raw = NxNativeInput.probe(path, titleID: nil)
-                let enginePref = pref ?? "nxnative"
+                let raw = Inspector.game(path, keys: "")
                 let kind = NxNativeInput.kind(path)
                 let hasDLC = kind == .nup && NxNativeInput.nupHasEmbeddedDLC(path)
                 DispatchQueue.main.async {
                     guard let self else { return }
                     defer { self.endInspect(tok) }
                     guard gen == self.baseGen else { return }
-                    self.preferredEngine = enginePref
+                    self.preferredEngine = "nxnative"
                     self.originalBase = raw
                     self.base = raw; self.update = nil; self.dlc = []
                     self.cachedKeysOptional = true
@@ -890,6 +901,7 @@ final class WizardModel: ObservableObject {
                     if let cur = self.base, self.appName.isEmpty || cur.error == nil {
                         self.appName = cur.name.replacingOccurrences(of: ":", with: " ").replacingOccurrences(of: "/", with: "-")
                     }
+                    self.rebuildCachedRequest()
                 }
             }
             return

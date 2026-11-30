@@ -37,7 +37,7 @@ final class AppUpdater: ObservableObject {
     private init() {}
 
     static var currentVersion: String {
-        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.4.4"
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.4.5"
     }
 
     static var currentBuild: String? {
@@ -313,5 +313,89 @@ struct RemoteUpdateSheet: View {
         }
         .padding(22)
         .frame(width: 500)
+    }
+}
+
+enum AboutInfo {
+    struct LinkItem {
+        let titleEN: String
+        let titleRU: String
+        let url: URL
+    }
+
+    static let websiteURL = URL(string: "https://nativetactics.github.io/native-tactics/")!
+    static let githubURL = URL(string: "https://github.com/nativetactics/native-tactics")!
+    static let releasesURL = URL(string: "https://github.com/nativetactics/native-tactics/releases")!
+    static let issuesURL = URL(string: "https://github.com/nativetactics/native-tactics/issues")!
+    static let discussionsURL = URL(string: "https://github.com/nativetactics/native-tactics/discussions")!
+
+    static let links: [LinkItem] = [
+        LinkItem(titleEN: "Website", titleRU: "Сайт", url: websiteURL),
+        LinkItem(titleEN: "GitHub", titleRU: "GitHub", url: githubURL),
+        LinkItem(titleEN: "Releases", titleRU: "Релизы", url: releasesURL),
+        LinkItem(titleEN: "Report an Issue", titleRU: "Сообщить о проблеме", url: issuesURL),
+        LinkItem(titleEN: "Discussions", titleRU: "Обсуждения", url: discussionsURL)
+    ]
+
+    static func creditsAttributedString() -> NSAttributedString {
+        let style = NSMutableParagraphStyle()
+        style.alignment = .center
+        style.lineSpacing = 3
+
+        let bodyFont = NSFont.systemFont(ofSize: 11.5)
+        let smallFont = NSFont.systemFont(ofSize: 10.5)
+        let bodyAttrs: [NSAttributedString.Key: Any] = [
+            .font: bodyFont,
+            .foregroundColor: NSColor.labelColor,
+            .paragraphStyle: style
+        ]
+        let secondaryAttrs: [NSAttributedString.Key: Any] = [
+            .font: smallFont,
+            .foregroundColor: NSColor.secondaryLabelColor,
+            .paragraphStyle: style
+        ]
+
+        let result = NSMutableAttributedString()
+        let desc = L.t(
+            "Native macOS launcher and builder for Apple Silicon (Metal 4).\nTurns your own game dumps into standalone Mac apps.\n\n",
+            "Нативный лаунчер и сборщик игр для Apple Silicon (Metal 4).\nПревращает ваши копии игр в отдельные приложения macOS.\n\n"
+        )
+        result.append(NSAttributedString(string: desc, attributes: bodyAttrs))
+
+        let rows: [[LinkItem]] = [
+            Array(links.prefix(3)),
+            Array(links.dropFirst(3))
+        ]
+        for (rowIdx, row) in rows.enumerated() {
+            for (i, item) in row.enumerated() {
+                if i > 0 {
+                    result.append(NSAttributedString(string: "  ·  ", attributes: secondaryAttrs))
+                }
+                let title = L.t(item.titleEN, item.titleRU)
+                let linkAttrs: [NSAttributedString.Key: Any] = [
+                    .font: bodyFont,
+                    .link: item.url,
+                    .paragraphStyle: style
+                ]
+                result.append(NSAttributedString(string: title, attributes: linkAttrs))
+            }
+            result.append(NSAttributedString(string: rowIdx == 0 ? "\n" : "\n\n", attributes: bodyAttrs))
+        }
+
+        let notice = L.t(
+            "Built with open-source projects: nxnative, MacNativeGames, Kenney.",
+            "Использует открытые проекты: nxnative, MacNativeGames, Kenney."
+        )
+        result.append(NSAttributedString(string: notice, attributes: secondaryAttrs))
+        return result
+    }
+
+    static func showPanel() {
+        NSApp.activate(ignoringOtherApps: true)
+        let options: [NSApplication.AboutPanelOptionKey: Any] = [
+            .credits: creditsAttributedString(),
+            .init(rawValue: "Copyright"): "© 2026 Native Tactics · MIT License"
+        ]
+        NSApp.orderFrontStandardAboutPanel(options: options)
     }
 }

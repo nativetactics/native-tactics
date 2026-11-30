@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 func pick(files: Bool = true, dirs: Bool = false, multiple: Bool = false, types: [String] = []) -> [String] {
     let p = NSOpenPanel()
     p.canChooseFiles = files; p.canChooseDirectories = dirs; p.allowsMultipleSelection = multiple
-    if !types.isEmpty { p.allowedContentTypes = types.compactMap { UTType(filenameExtension: $0) } }
+    if !types.isEmpty { p.allowedContentTypes = types.compactMap { UTType(filenameExtension: $0, conformingTo: .data) } }
     return p.runModal() == .OK ? p.urls.map(\.path) : []
 }
 
@@ -97,6 +97,42 @@ struct LibraryView: View {
                         }
                         Button { m.library.scan() } label: {
                             Label(L.t("Rescan", "Найти игры"), systemImage: "arrow.clockwise")
+                        }
+                        if !m.library.availableCloudProviders.isEmpty {
+                            let allProvs = m.library.availableCloudProviders
+                            let allPending = m.library.pendingUploadCandidates(for: allProvs).count
+                            Divider()
+                            Menu {
+                                if allProvs.count >= 2 {
+                                    Button {
+                                        m.library.prepareBatchUpload(allProviders: true)
+                                    } label: {
+                                        Label(L.t("To all clouds (\(allPending))…", "Во все облака (\(allPending))…"), systemImage: "icloud.and.arrow.up.fill")
+                                    }
+                                    .disabled(allPending == 0)
+                                    Divider()
+                                }
+                                ForEach(allProvs, id: \.self) { p in
+                                    let cnt = m.library.pendingUploadCandidates(for: [p]).count
+                                    Button {
+                                        m.library.prepareBatchUpload(provider: p, allProviders: false)
+                                    } label: {
+                                        Label(L.t("To \(p.displayName) (\(cnt))…", "В \(p.displayName) (\(cnt))…"), systemImage: "icloud.and.arrow.up")
+                                    }
+                                    .disabled(cnt == 0)
+                                }
+                                if !m.library.cloudUploadQueue.isEmpty {
+                                    Divider()
+                                    Button(role: .destructive) {
+                                        m.library.cancelUploadQueue()
+                                    } label: {
+                                        Label(L.t("Cancel upload queue", "Отменить очередь выгрузки"), systemImage: "xmark.circle")
+                                    }
+                                }
+                            } label: {
+                                Label(L.t("Upload all to cloud", "Выгрузить все в облако"), systemImage: "icloud.and.arrow.up")
+                            }
+                            .disabled(m.library.cloudAppBusyTitleID != nil && !m.library.cloudAppBusyIsUpload)
                         }
                         if m.library.entries.contains(where: \.hidden) {
                             Divider()
@@ -518,6 +554,32 @@ struct PathRow: View {
     }
 }
 
+struct WorkFolderRow: View {
+    @ObservedObject var m: WizardModel
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 4) {
+            PathRow(title: L.build("Working folder", "Рабочая папка"), path: m.workDirRoot) {
+                if let path = pick(files: false, dirs: true).first { select(path) }
+            }
+            if m.workDirRoot != Paths.defaultWorkDirRoot.path {
+                Button(L.build("Use Default", "По умолчанию")) { select(nil) }.controlSize(.small)
+            }
+        }
+        .disabled(m.building)
+    }
+
+    private func select(_ path: String?) {
+        do { try m.setWorkDirRoot(path) }
+        catch {
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = String(describing: error)
+            alert.runModal()
+        }
+    }
+}
+
 struct VaultPassphraseSheet: View {
     enum Mode { case export, restore }
     @ObservedObject var m: WizardModel
@@ -730,8 +792,9 @@ struct GameView: View {
                     }
                 }
                 PathRow(title: L.t("Base game (NSP/XCI/NUP/dump)", "Базовая игра (NSP/XCI/NUP/dump)"), path: m.base?.path ?? "") {
-                    if let p = pick(types: ["nsp", "xci", "nsz", "xcz", "nup"]).first { m.setBase(p) }
+                    if let p = pick(types: NxNativeInput.packageExts.union(["nup"]).sorted()).first { m.setBase(p) }
                 }
+                .help(L.build("Switch 2 NUP files build without keys.", "Файлы NUP для Switch 2 собираются без ключей."))
                 if m.keysOptionalForBase {
                     HStack {
                         Text(L.t("Title ID (16 hex)", "Title ID (16 hex)")).frame(width: 150, alignment: .leading)
@@ -741,9 +804,12 @@ struct GameView: View {
                 }
                 PathRow(title: L.t("Update NSP (optional)", "Обновление NSP (необяз.)"), path: m.update?.path ?? "") { if let p = pick(types: ["nsp", "nsz", "xcz"]).first { m.setUpdate(p) } }
                 HStack {
-                    Text(L.t("DLC NSPs (optional)", "DLC NSP (необяз.)")).frame(width: 150, alignment: .leading)
+                    Text(m.preferredEngine == "nxnative"
+                         ? L.build("DLC NSP/NSZ (optional)", "DLC NSP/NSZ (необяз.)")
+                         : L.t("DLC NSPs (optional)", "DLC NSP (необяз.)"))
+                        .frame(width: 150, alignment: .leading)
                     Text(m.dlc.isEmpty ? L.t("none", "нет") : L.t("\(m.dlc.count) selected", "выбрано: \(m.dlc.count)")).frame(maxWidth: .infinity, alignment: .leading)
-                    Button(L.t("Add…", "Добавить…")) { m.addDLC(pick(multiple: true, types: ["nsp"])) }
+                    Button(L.t("Add…", "Добавить…")) { m.addDLC(pick(multiple: true, types: ["nsp", "nsz"])) }
                     if m.keysOptionalForBase, m.cachedInputKind == .nup, !m.cachedNupHasEmbeddedDLC {
                         Button(L.t("DLC folder…", "Папка DLC…")) {
                             if let p = pick(files: false, dirs: true).first { m.setAocDir(p) }
@@ -774,8 +840,8 @@ struct GameView: View {
             }
         }
     }
-    var icon: String { switch m.compat { case .supported: return "checkmark.seal.fill"; case .verifiedExperimental: return "flask.fill"; case .experimental: return "exclamationmark.triangle.fill"; default: return "xmark.octagon.fill" } }
-    var color: Color { switch m.compat { case .supported: return .green; case .verifiedExperimental: return .blue; case .experimental: return .orange; default: return .red } }
+    var icon: String { switch m.compat { case .supported: return "checkmark.seal.fill"; case .profileAvailable: return "info.circle"; case .verifiedExperimental: return "flask.fill"; case .experimental: return "exclamationmark.triangle.fill"; default: return "xmark.octagon.fill" } }
+    var color: Color { switch m.compat { case .supported: return .green; case .verifiedExperimental: return .blue; case .profileAvailable, .experimental: return .orange; default: return .red } }
 }
 
 struct BuildView: View {
@@ -787,6 +853,7 @@ struct BuildView: View {
             PathRow(title: L.t("Output folder", "Папка для приложения"), path: m.outDir) {
                 if let p = pick(files: false, dirs: true).first { m.outDir = p; m.rebuildCachedRequest() }
             }
+            WorkFolderRow(m: m)
             HStack {
                 Text(L.t("App name", "Имя приложения")).frame(width: 150, alignment: .leading)
                 TextField("", text: $m.appName).onChange(of: m.appName) { _, _ in m.rebuildCachedRequest() }
@@ -934,6 +1001,9 @@ struct SettingsView: View {
             Section(L.t("Language", "Язык")) {
                 Picker("", selection: $s.lang) { Text(L.t("System", "Системный")).tag("system"); Text("Русский").tag("ru"); Text("English").tag("en") }
                     .onChange(of: s.lang) { _, v in locale.setLanguage(v) }
+            }
+            if let wizard {
+                Section(L.t("Build", "Сборка")) { WorkFolderRow(m: wizard) }
             }
             Section(L.t("Updates", "Обновления")) {
                 HStack(spacing: 10) {

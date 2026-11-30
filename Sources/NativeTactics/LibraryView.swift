@@ -6,9 +6,7 @@ struct LibraryShelf: View {
     @ObservedObject private var updater = AppUpdater.shared
     var build: () -> Void
     private var visible: [LibraryEntry] {
-        store.entries.filter { store.showHidden || !$0.hidden }.sorted {
-            $0.title.localizedStandardCompare($1.title) == .orderedAscending
-        }
+        store.visibleEntries()
     }
     var body: some View {
         let localCount = visible.filter { store.cardCache[$0.path]?.isCloudOnly != true }.count
@@ -39,8 +37,13 @@ struct LibraryShelf: View {
             if let status = store.cloudAppStatusText {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
-                    Text(status).font(.callout)
+                    Text(status).font(.callout).lineLimit(1)
                     Spacer()
+                    if !store.cloudUploadQueue.isEmpty {
+                        Button(L.t("Cancel queue", "Отменить очередь")) { store.cancelUploadQueue() }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                    }
                 }
                 .padding(.horizontal, 12).padding(.vertical, 8)
                 .background(RoundedRectangle(cornerRadius: 10).fill(Color.accentColor.opacity(0.10)))
@@ -90,20 +93,74 @@ struct LibraryShelf: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                Text(countSubtitle(local: localCount, cloudOnly: cloudOnlyCount))
-                    .font(.callout).foregroundStyle(.secondary)
-                ScrollView {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 176, maximum: 204), spacing: 18)], alignment: .leading, spacing: 18) {
-                        ForEach(visible) { entry in
-                            card(entry)
+                HStack(spacing: 10) {
+                    Text(countSubtitle(local: localCount, cloudOnly: cloudOnlyCount))
+                        .font(.callout).foregroundStyle(.secondary)
+                    Spacer()
+                    Menu {
+                        ForEach(LibrarySortOrder.allCases) { order in
+                            Button {
+                                store.sortOrder = order
+                            } label: {
+                                if store.sortOrder == order {
+                                    Label(order.label, systemImage: "checkmark")
+                                } else {
+                                    Text(order.label)
+                                }
+                            }
                         }
-                    }.padding(4)
+                    } label: {
+                        Label(store.sortOrder.label, systemImage: "arrow.up.arrow.down")
+                            .font(.callout)
+                    }
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
+                    .help(L.t("Sort games on the shelf", "Сортировка игр на полке"))
+                }
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 176, maximum: 204), spacing: 18)], alignment: .leading, spacing: 18) {
+                            ForEach(visible) { entry in
+                                card(entry).id(entry.path)
+                            }
+                        }
+                        .padding(4)
+                        .background(
+                            GeometryReader { geo in
+                                Color.clear
+                                    .onAppear { store.gridWidth = geo.size.width }
+                                    .onChange(of: geo.size.width) { _, w in store.gridWidth = w }
+                            }
+                        )
+                    }
+                    .onChange(of: store.selection) { _, sel in
+                        if let sel {
+                            withAnimation(.easeInOut(duration: 0.16)) {
+                                proxy.scrollTo(sel, anchor: .center)
+                            }
+                        }
+                    }
                 }
             }
         }
         .padding(20)
+        .onAppear {
+            let s = store
+            s.shelfInput.onMove = { [weak s] dir in s?.moveSelection(dir) }
+            s.shelfInput.onActivate = { [weak s] in s?.activateSelection() }
+            s.shelfInput.start()
+        }
+        .onDisappear {
+            store.shelfInput.stop()
+        }
         .sheet(isPresented: Binding(get: { store.achievementsTitle != nil }, set: { if !$0 { store.achievementsTitle = nil } })) {
             if let title = store.achievementsTitle { AchievementList(title: title).id(title) }
+        }
+        .sheet(isPresented: Binding(get: { store.engineUpdateEntry != nil }, set: { if !$0 { store.engineUpdateEntry = nil } })) {
+            if let entry = store.engineUpdateEntry {
+                EngineUpdateSheet(store: store, entry: entry, report: store.cardCache[entry.path]?.engineUpdate)
+                    .id(entry.path)
+            }
         }
         .confirmationDialog(L.t("Add this game to the Dock?", "Добавить игру в Dock?"), isPresented: $store.confirmDock, titleVisibility: .visible) {
             Button(L.t("Add to Dock", "Добавить в Dock")) {
@@ -153,6 +210,25 @@ struct LibraryShelf: View {
                      "Удалит только .zip-архив в \(store.confirmDeleteCloudAppProviderName) (Native Tactics/Apps). Локальные установки и другие облака сохраняются."))
         }
         .confirmationDialog(
+            L.t("Upload \(store.confirmBatchEntries.count) games to \(store.confirmBatchProviderName)?",
+                "Выгрузить \(store.confirmBatchEntries.count) игр в \(store.confirmBatchProviderName)?"),
+            isPresented: Binding(
+                get: { !store.confirmBatchEntries.isEmpty },
+                set: { if !$0 { store.confirmBatchEntries = [] } }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button(L.t("Upload all", "Выгрузить все")) {
+                store.startConfirmedBatchUpload()
+            }
+            Button(L.t("Cancel", "Отмена"), role: .cancel) {}
+        } message: {
+            let names = store.confirmBatchEntries.prefix(5).map(\.title).joined(separator: ", ")
+            let extra = store.confirmBatchEntries.count > 5 ? " +\(store.confirmBatchEntries.count - 5)" : ""
+            Text(L.t("Games will be archived and uploaded one by one: \(names)\(extra). You can keep playing while they upload.",
+                     "Игры будут архивироваться и выгружаться по очереди: \(names)\(extra). Во время выгрузки можно играть."))
+        }
+        .confirmationDialog(
             L.t("Uninstall from this Mac?", "Удалить игру с этого Mac?"),
             isPresented: Binding(
                 get: { store.confirmTrashLocalEntry != nil },
@@ -165,8 +241,13 @@ struct LibraryShelf: View {
             }
             Button(L.t("Cancel", "Отмена"), role: .cancel) { store.confirmTrashLocalEntry = nil }
         } message: {
-            Text(L.t("«\(store.confirmTrashLocalEntry?.title ?? "")» (\(store.confirmTrashLocalSizeText)) will be moved to Trash. Your saves and cloud copies are kept.",
-                     "«\(store.confirmTrashLocalEntry?.title ?? "")» (\(store.confirmTrashLocalSizeText)) будет перемещена в Корзину. Ваши сохранения и облачные копии останутся на месте."))
+            if store.confirmTrashLocalHasCloudBackup {
+                Text(L.t("«\(store.confirmTrashLocalEntry?.title ?? "")» (\(store.confirmTrashLocalSizeText)) will be moved to Trash. Your saves and cloud copies are kept.",
+                         "«\(store.confirmTrashLocalEntry?.title ?? "")» (\(store.confirmTrashLocalSizeText)) будет перемещена в Корзину. Ваши сохранения и облачные копии останутся на месте."))
+            } else {
+                Text(L.t("«\(store.confirmTrashLocalEntry?.title ?? "")» (\(store.confirmTrashLocalSizeText)) will be moved to Trash. Warning: no verified cloud archive was found for this game yet. Your saves are kept.",
+                         "«\(store.confirmTrashLocalEntry?.title ?? "")» (\(store.confirmTrashLocalSizeText)) будет перемещена в Корзину. Внимание: проверенный архив этой игры в облаке пока не найден. Сохранения останутся на месте."))
+            }
         }
     }
     private func card(_ entry: LibraryEntry) -> some View {
@@ -182,19 +263,30 @@ struct LibraryShelf: View {
         let isHovered = store.hoveredPath == entry.path
         let isSelected = store.selection == entry.path
         let isCloudOnly = cache?.isCloudOnly == true
-        let canPlay = !missing && !isDownloading
-        let canDownload = isCloudOnly && cache?.cloudApp != nil && store.cloudAppBusyTitleID == nil
-        let showOverlay = (isHovered || isSelected) && (canPlay || canDownload || isCloudOnly)
+        let isExternalOffline = cache?.isExternalOffline == true
+        let canPlay = !missing && !isDownloading && store.movingAppPath != entry.path
+        let hasCloudArchive = isCloudOnly && cache?.cloudApp != nil
+        let canDownload = hasCloudArchive && store.cloudAppBusyTitleID == nil
+        let showOverlay = (isHovered || isSelected) && (canPlay || hasCloudArchive || isCloudOnly)
         let detailsTooltip: String = {
             var parts: [String] = []
+            if let pt = LibraryEntry.formatPlayTime(entry.playTimeSeconds) {
+                parts.append(L.t("Play time: \(pt)", "Время в игре: \(pt)"))
+            }
             if let d = entry.lastPlayed {
                 parts.append(L.t("Last played: ", "Последний запуск: ") + d.formatted(date: .abbreviated, time: .shortened))
+            }
+            if let vol = cache?.externalVolumeName {
+                parts.append(L.t("Drive: \(vol)", "Диск: \(vol)"))
             }
             if let perf = cache?.perfSummary { parts.append(perf.compactLine) }
             if !cloudApps.isEmpty {
                 let names = cloudApps.map(\.providerName).joined(separator: ", ")
                 let size = ByteCountFormatter.string(fromByteCount: cloudApps[0].sizeBytes, countStyle: .file)
                 parts.append(L.t("Cloud: \(names) (\(size))", "Облако: \(names) (\(size))"))
+            }
+            if let badge = cache?.engineUpdate?.compactBadge {
+                parts.append(L.t("Engine updates: \(badge)", "Обновления движка: \(badge)"))
             }
             return parts.joined(separator: "\n")
         }()
@@ -206,8 +298,8 @@ struct LibraryShelf: View {
                     store.play(entry)
                 } else if canDownload {
                     store.downloadFromCloud(entry)
-                } else if isCloudOnly {
-                    store.reload()
+                } else if isCloudOnly && !hasCloudArchive {
+                    store.checkCloudArchive(for: entry)
                 }
             } label: {
                 ZStack {
@@ -235,9 +327,10 @@ struct LibraryShelf: View {
                         RoundedRectangle(cornerRadius: 26, style: .continuous)
                             .fill(Color.black.opacity(0.32))
                             .frame(width: 120, height: 120)
-                        Image(systemName: canPlay ? "play.fill" : (canDownload ? "icloud.and.arrow.down" : "arrow.clockwise"))
+                        Image(systemName: canPlay ? "play.fill" : (hasCloudArchive ? "icloud.and.arrow.down" : "arrow.clockwise"))
                             .font(.system(size: 24, weight: .semibold))
                             .foregroundStyle(.white)
+                            .opacity(canPlay || canDownload || !hasCloudArchive ? 1.0 : 0.45)
                             .frame(width: 50, height: 50)
                             .background(.ultraThinMaterial, in: Circle())
                             .shadow(color: .black.opacity(0.35), radius: 8, y: 2)
@@ -256,6 +349,20 @@ struct LibraryShelf: View {
                             }
                             .frame(width: 120, height: 120)
                         }
+                    } else if isExternalOffline {
+                        VStack {
+                            Spacer()
+                            HStack {
+                                Spacer()
+                                Image(systemName: "externaldrive.badge.questionmark")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(.white)
+                                    .padding(6)
+                                    .background(Color.orange, in: Circle())
+                                    .padding(6)
+                            }
+                        }
+                        .frame(width: 120, height: 120)
                     } else if isCloudOnly && !isBusy {
                         VStack {
                             Spacer()
@@ -268,6 +375,22 @@ struct LibraryShelf: View {
                                     .background(Color.accentColor, in: Circle())
                                     .padding(6)
                             }
+                        }
+                        .frame(width: 120, height: 120)
+                    }
+                    if entry.isFavorite {
+                        VStack {
+                            HStack {
+                                Spacer()
+                                Image(systemName: "star.fill")
+                                    .font(.system(size: 11, weight: .bold))
+                                    .foregroundStyle(.yellow)
+                                    .padding(5)
+                                    .background(.ultraThinMaterial, in: Circle())
+                                    .shadow(color: .black.opacity(0.25), radius: 3, y: 1)
+                                    .padding(6)
+                            }
+                            Spacer()
                         }
                         .frame(width: 120, height: 120)
                     }
@@ -293,36 +416,53 @@ struct LibraryShelf: View {
                     .frame(height: 34, alignment: .top)
                     .help(detailsTooltip)
 
-                if isBusy, let status = store.cloudAppStatusText {
-                    Text(status).font(.caption2).foregroundStyle(.blue).lineLimit(1)
-                } else if isCloudOnly {
-                    if let info = cache?.cloudApp {
-                        let size = ByteCountFormatter.string(fromByteCount: info.sizeBytes, countStyle: .file)
-                        Text("\(info.providerName) · \(size)")
+                Group {
+                    if isBusy, let status = store.cloudAppStatusText {
+                        Text(status).font(.caption2).foregroundStyle(.blue).lineLimit(1)
+                    } else if store.isQueuedForUpload(entry.titleID) {
+                        Text(L.t("Queued for upload…", "В очереди выгрузки…")).font(.caption2).foregroundStyle(.blue).lineLimit(1)
+                    } else if isCloudOnly {
+                        if let info = cache?.cloudApp {
+                            let size = ByteCountFormatter.string(fromByteCount: info.sizeBytes, countStyle: .file)
+                            Text("\(info.providerName) · \(size)")
+                                .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                        } else {
+                            Text(L.t("Archive not found", "Архив не найден"))
+                                .font(.caption2).foregroundStyle(.orange).lineLimit(1)
+                        }
+                    } else if store.movingAppPath == entry.path {
+                        Text(L.t("Moving…", "Перенос…"))
+                            .font(.caption2).foregroundStyle(.blue).lineLimit(1)
+                    } else if isExternalOffline {
+                        let vol = cache?.externalVolumeName ?? L.t("drive", "диск")
+                        Text(L.t("Connect \(vol)", "Подключите \(vol)"))
+                            .font(.caption2).foregroundStyle(.orange).lineLimit(1)
+                    } else if missing {
+                        Text(L.t("Not found", "Не найдено"))
+                            .font(.caption2).foregroundStyle(.orange).lineLimit(1)
+                    } else if entry.hidden {
+                        Text(L.t("Hidden", "Скрыто"))
+                            .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                    } else if let newer = cache?.newerCloudProviders, !newer.isEmpty {
+                        let label = (newer.count == 1 && cloudApps.count > 1)
+                            ? L.t("Newer in \(newer[0].displayName)", "Новее в \(newer[0].displayName)")
+                            : L.t("Cloud update available", "Есть обновление в облаке")
+                        Text(label)
+                            .font(.caption2).foregroundStyle(.blue).lineLimit(1)
+                    } else if let outdated = cache?.outdatedCloudProviders, !outdated.isEmpty {
+                        let label = (outdated.count == 1 && cloudApps.count > 1)
+                            ? L.t("\(outdated[0].displayName) outdated", "\(outdated[0].displayName) устарел")
+                            : L.t("Cloud archive outdated", "Облако устарело")
+                        Text(label)
+                            .font(.caption2).foregroundStyle(.orange).lineLimit(1)
+                    } else if let pt = LibraryEntry.formatPlayTime(entry.playTimeSeconds) {
+                        Text(pt)
                             .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                     } else {
-                        Text(L.t("In cloud", "В облаке"))
-                            .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                        Color.clear
                     }
-                } else if missing {
-                    Text(L.t("Not found", "Не найдено"))
-                        .font(.caption2).foregroundStyle(.orange).lineLimit(1)
-                } else if entry.hidden {
-                    Text(L.t("Hidden", "Скрыто"))
-                        .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-                } else if let newer = cache?.newerCloudProviders, !newer.isEmpty {
-                    let label = (newer.count == 1 && cloudApps.count > 1)
-                        ? L.t("Newer in \(newer[0].displayName)", "Новее в \(newer[0].displayName)")
-                        : L.t("Cloud update available", "Есть обновление в облаке")
-                    Text(label)
-                        .font(.caption2).foregroundStyle(.blue).lineLimit(1)
-                } else if let outdated = cache?.outdatedCloudProviders, !outdated.isEmpty {
-                    let label = (outdated.count == 1 && cloudApps.count > 1)
-                        ? L.t("\(outdated[0].displayName) outdated", "\(outdated[0].displayName) устарел")
-                        : L.t("Cloud archive outdated", "Облако устарело")
-                    Text(label)
-                        .font(.caption2).foregroundStyle(.orange).lineLimit(1)
                 }
+                .frame(height: 14)
             }
 
             HStack(spacing: 10) {
@@ -341,7 +481,7 @@ struct LibraryShelf: View {
                         if canDownload {
                             Button(L.t("Download from cloud", "Загрузить из облака")) { store.downloadFromCloud(entry) }
                         } else {
-                            Button(L.t("Check cloud", "Проверить облако")) { store.reload() }
+                            Button(L.t("Check cloud", "Проверить облако")) { store.checkCloudArchive(for: entry) }
                         }
                         Button(L.t("Locate .app…", "Указать .app…")) { store.locateApp(for: entry) }
                         Button(L.t("Build…", "Собрать…"), action: build)
@@ -377,16 +517,30 @@ struct LibraryShelf: View {
                         .menuStyle(.borderlessButton)
                         .menuIndicator(.hidden)
                         .fixedSize()
-                        .disabled(store.cloudAppBusyTitleID != nil)
+                        .disabled((store.cloudAppBusyTitleID != nil && !store.cloudAppBusyIsUpload) || store.cloudAppBusyTitleID == entry.titleID || store.isQueuedForUpload(entry.titleID))
                         .help(iconHelp)
                     }
                     Menu {
+                        Button {
+                            store.toggleFavorite(entry)
+                        } label: {
+                            Label(entry.isFavorite
+                                  ? L.t("Remove from Favorites", "Убрать из избранного")
+                                  : L.t("Add to Favorites", "Добавить в избранное"),
+                                  systemImage: entry.isFavorite ? "star.slash" : "star")
+                        }
                         if !missing {
                             Button {
                                 NSWorkspace.shared.activateFileViewerSelecting([entry.url])
                             } label: {
                                 Label(L.t("Show in Finder", "Показать в Finder"), systemImage: "folder")
                             }
+                            Button {
+                                store.moveAppToExternalVolume(entry)
+                            } label: {
+                                Label(L.t("Move to External Drive…", "Перенести на внешний диск…"), systemImage: "externaldrive")
+                            }
+                            .disabled(store.movingAppPath != nil)
                         }
                         if cache?.saveDirectory != nil {
                             Menu {
@@ -416,6 +570,19 @@ struct LibraryShelf: View {
                                                                 "Журнал появится после первого запуска игры."))
                             } label: {
                                 Label(L.t("Log…", "Журнал…"), systemImage: "doc.text")
+                            }
+                        }
+                        if !missing && entry.engine == "nxnative" {
+                            Button {
+                                store.engineUpdateEntry = entry
+                            } label: {
+                                if let badge = cache?.engineUpdate?.compactBadge {
+                                    Label(L.t("Engine Updates (\(badge))…", "Обновления движка (\(badge))…"),
+                                          systemImage: "arrow.triangle.2.circlepath")
+                                } else {
+                                    Label(L.t("Engine Updates…", "Обновления движка…"),
+                                          systemImage: "arrow.triangle.2.circlepath")
+                                }
                             }
                         }
                         if !missing {
@@ -489,7 +656,7 @@ struct LibraryShelf: View {
                 let statuses = cache?.cloudStatusByProvider ?? [:]
                 Menu(L.t("Cloud", "Облако")) {
                     cloudMenuContent(entry: entry, cloudApps: apps, statuses: statuses)
-                }.disabled(store.cloudAppBusyTitleID != nil)
+                }.disabled((store.cloudAppBusyTitleID != nil && !store.cloudAppBusyIsUpload) || store.cloudAppBusyTitleID == entry.titleID || store.isQueuedForUpload(entry.titleID))
                 Divider()
                 Button(L.t("Uninstall from this Mac…", "Удалить с этого Mac…"), role: .destructive) {
                     store.prepareTrashLocal(entry)

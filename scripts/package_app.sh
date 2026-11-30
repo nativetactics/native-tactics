@@ -24,6 +24,10 @@ else
   cp -R Resources/engines Resources/tools Resources/profiles "$APP/Contents/Resources/"
   [ -f Resources/Localizable.xcstrings ] && cp Resources/Localizable.xcstrings "$APP/Contents/Resources/"
 fi
+if [ -d "scripts/report/build/Сообщить о проблеме.app" ]; then
+  mkdir -p "$APP/Contents/Resources/report"
+  cp -R "scripts/report/build/Сообщить о проблеме.app" "$APP/Contents/Resources/report/"
+fi
 ACTOOL_ENV=""
 [ -d "/Applications/Xcode.app/Contents/Developer" ] && ACTOOL_ENV="/Applications/Xcode.app/Contents/Developer"
 if [ -d Resources/AppIcon.icon ] && DEVELOPER_DIR="${ACTOOL_ENV:-${DEVELOPER_DIR:-}}" xcrun --find actool >/dev/null 2>&1; then
@@ -52,8 +56,9 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <key>CFBundleExecutable</key><string>NativeTactics</string>
 <key>CFBundleIdentifier</key><string>local.nativetactics</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.4.4</string>
+<key>CFBundleShortVersionString</key><string>0.4.5</string>
 <key>CFBundleVersion</key><string>$VER</string>
+<key>NSHumanReadableCopyright</key><string>© 2026 Native Tactics · MIT License</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
 <key>CFBundleIconName</key><string>AppIcon</string>
 <key>CFBundleDevelopmentRegion</key><string>ru</string>
