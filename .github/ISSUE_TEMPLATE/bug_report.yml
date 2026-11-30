@@ -1,0 +1,55 @@
+name: Bug Report / Сообщить об ошибке
+description: Report a bug in Native Tactics or a game runtime profile / Сообщить о проблеме в Native Tactics или игре
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! Please do **not** attach encryption keys, firmware files, game dumps, or personal saves.
+        Спасибо за отчёт! Пожалуйста, **не** прикладывайте ключи, прошивку, дампы игр и личные сохранения.
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened? / Что произошло?
+      description: Clear description of the bug and what you expected instead.
+      placeholder: Describe the issue...
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce / Как воспроизвести
+      placeholder: |
+        1. Open Native Tactics...
+        2. Click '...'
+        3. Observe '...'
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Native Tactics version / Версия Native Tactics
+      placeholder: "e.g. v0.4.4"
+    validations:
+      required: true
+
+  - type: input
+    id: hardware
+    attributes:
+      label: Mac model & macOS version / Модель Mac и версия macOS
+      placeholder: "e.g. MacBook Pro M3 Pro, macOS 15.x / 26.x"
+    validations:
+      required: true
+
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostic report / Диагностический отчёт (optional / опционально)
+      description: |
+        In Native Tactics, open **Settings → General → Collect Diagnostic Report…** (100% offline, PII-scrubbed ZIP) and drag-and-drop it here, or paste relevant log lines.
+        В Native Tactics откройте **Настройки → Общие → Собрать диагностический отчёт…** (100% офлайн, без личных путей и ключей) и перетащите ZIP сюда.
+      placeholder: Drag-and-drop diagnostic ZIP or paste log excerpt...

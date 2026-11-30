@@ -1,0 +1,12 @@
+.build/
+dist/
+test-output/
+*.log
+.DS_Store
+smoke/out/
+smoke/run/
+
+# Derived from a player's own game dump: never commit or share
+Resources/profiles/*/romfs-*/literals.bin
+Resources/profiles/*/romfs-*/extra/
+Resources/profiles/*/glyph-sets/literals.bin

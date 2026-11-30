@@ -1,0 +1,19 @@
+name: Feature Request / Предложить улучшение
+description: Suggest a new feature, UI improvement, or game profile idea / Предложить новую функцию или улучшение
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What would you like to see? / Что вы предлагаете?
+      description: Describe the feature or UX improvement and the problem it solves.
+      placeholder: Describe your idea...
+    validations:
+      required: true
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context / Дополнительный контекст (optional)
+      placeholder: Screenshots, workflow details, or references...

@@ -1,0 +1,96 @@
+{
+  "id": "nxnative",
+  "name": "nxnative (Switch 1 & 2)",
+  "description": "seedds/nxnative: Switch 1 NSP/XCI/NSZ/XCZ (keys required) and Switch 2 .nup / unpacked dump (no keys). Mac app via --platform mac-app.",
+  "default_path": "",
+  "check_file": "scripts/build_ipa_from_nsp.py",
+  "python": "python3",
+  "inspect_python": [],
+  "inputs": {
+    "keys": "optional",
+    "title_keys": "optional",
+    "firmware": "optional",
+    "update": "optional",
+    "dlc": "optional"
+  },
+  "progress_mode": "json",
+  "command": [
+    "{python}",
+    "{engine}/scripts/build_ipa_from_nsp.py",
+    "{base}",
+    "--platform",
+    "mac-app",
+    "--progress",
+    "json"
+  ],
+  "options": {
+    "keys": [
+      "-k",
+      "{keys}"
+    ],
+    "work": [
+      "--work-dir",
+      "{work}"
+    ],
+    "out": [
+      "-o",
+      "{out}"
+    ],
+    "env_file": [
+      "--env-file",
+      "{env_file}"
+    ],
+    "app_name": [
+      "--app-name",
+      "{app_name}"
+    ],
+    "bundle_id": [
+      "--bundle-id",
+      "{bundle_id}"
+    ],
+    "mac_sign": [
+      "--mac-sign",
+      "{mac_sign}"
+    ],
+    "aoc_dir": [
+      "--aoc-dir",
+      "{aoc_dir}"
+    ],
+    "title_id": [
+      "--title-id",
+      "{title_id}"
+    ]
+  },
+  "env": {
+    "PYTHONDONTWRITEBYTECODE": "1",
+    "PYTHONUNBUFFERED": "1",
+    "LIBRARY_PATH": "/opt/homebrew/opt/openssl@3/lib:/opt/homebrew/lib"
+  },
+  "progress": [],
+  "titles": [
+    {
+      "title_id": "010067300059A000",
+      "name": "Mario + Rabbids Kingdom Battle",
+      "status": "supported",
+      "versions": [
+        "1.9.0 (v589824)"
+      ],
+      "extra_args": [],
+      "notes": "Switch 1 Mario via nxnative mac-app (M2/M4 verified). Prefer explicit --engine nxnative; default profile still macnativegames until M5. --package v589824 is added only when the selected update matches."
+    }
+  ],
+  "any_game": {
+    "status": "experimental",
+    "extra_args": [],
+    "verified": [
+      {
+        "title_id": "010067300059A000",
+        "name": "Mario + Rabbids Kingdom Battle",
+        "versions": [
+          "1.9.0 (v589824)"
+        ],
+        "notes": "Verified Mac .app (Mario_nxnative_M4): nxnative --check rc=0, native Snowdrop pools."
+      }
+    ]
+  }
+}

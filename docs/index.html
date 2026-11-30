@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Native Tactics — Native macOS Game Launcher &amp; Wizard</title>
+  <meta name="description" content="Native macOS wizard and game launcher for Switch / Switch 2 dumps powered by seedds/nxnative (Metal 4).">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Native Tactics — Native macOS Game Launcher &amp; Wizard">
+  <meta property="og:description" content="Turn your own game dumps into standalone Mac apps on Apple Silicon (Metal 4) — with iCloud &amp; Google Drive sync, Homebrew updates, and LAN Remote Play coming soon.">
+  <meta property="og:url" content="https://nativetactics.github.io/native-tactics/">
+  <meta property="og:image" content="https://nativetactics.github.io/native-tactics/social-preview.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Native Tactics — Native macOS Game Launcher">
+  <meta name="twitter:description" content="Native macOS launcher &amp; builder for Apple Silicon (Metal 4). BYO dumps &amp; keys.">
+  <meta name="twitter:image" content="https://nativetactics.github.io/native-tactics/social-preview.png">
+  <link rel="icon" type="image/png" href="icon.png">
+  <style>
+    :root {
+      --bg: #f5f5f7;
+      --card: rgba(255, 255, 255, 0.78);
+      --border: rgba(0, 0, 0, 0.08);
+      --text: #1d1d1f;
+      --muted: #6e6e73;
+      --accent: #0071e3;
+      --accent-hover: #0077ed;
+      --code-bg: #1d1d1f;
+      --code-text: #f5f5f7;
+      --warn-bg: rgba(255, 149, 0, 0.12);
+      --warn-border: rgba(255, 149, 0, 0.35);
+      --shadow: 0 10px 30px rgba(0, 0, 0, 0.06);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0f1014;
+        --card: rgba(28, 29, 34, 0.78);
+        --border: rgba(255, 255, 255, 0.10);
+        --text: #f5f5f7;
+        --muted: #98989d;
+        --accent: #0a84ff;
+        --accent-hover: #409cff;
+        --code-bg: #16171c;
+        --code-text: #e5e5ea;
+        --warn-bg: rgba(255, 159, 10, 0.14);
+        --warn-border: rgba(255, 159, 10, 0.35);
+        --shadow: 0 12px 36px rgba(0, 0, 0, 0.35);
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Segoe UI", sans-serif;
+      background: radial-gradient(circle at 20% 0%, rgba(10,132,255,0.12), transparent 45%),
+                  radial-gradient(circle at 80% 10%, rgba(94,92,230,0.10), transparent 40%),
+                  var(--bg);
+      color: var(--text);
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+    }
+    .wrap { max-width: 920px; margin: 0 auto; padding: 24px 20px 64px; }
+    header {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 12px 16px; border-radius: 16px;
+      background: var(--card); border: 1px solid var(--border);
+      backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+      position: sticky; top: 14px; z-index: 10; box-shadow: var(--shadow);
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 16px; text-decoration: none; color: var(--text); }
+    .brand img { width: 28px; height: 28px; border-radius: 7px; }
+    .nav { display: flex; align-items: center; gap: 14px; }
+    .nav a { color: var(--muted); text-decoration: none; font-size: 14px; font-weight: 500; }
+    .nav a:hover { color: var(--text); }
+    .lang-switch {
+      display: inline-flex; padding: 3px; border-radius: 10px;
+      background: rgba(128,128,128,0.14); border: 1px solid var(--border);
+    }
+    .lang-switch button {
+      border: 0; background: transparent; color: var(--muted);
+      padding: 4px 10px; border-radius: 7px; font-size: 13px; font-weight: 600; cursor: pointer;
+    }
+    .lang-switch button.active {
+      background: var(--accent); color: #fff;
+    }
+    .hero { text-align: center; padding: 54px 12px 36px; }
+    .hero-icon { width: 96px; height: 96px; border-radius: 22px; box-shadow: 0 14px 34px rgba(0,0,0,0.22); margin-bottom: 18px; }
+    .badge {
+      display: inline-block; padding: 4px 11px; border-radius: 999px;
+      background: rgba(10,132,255,0.14); color: var(--accent);
+      font-size: 12px; font-weight: 600; margin-bottom: 12px;
+    }
+    h1 { font-size: clamp(32px, 5vw, 46px); margin: 0 0 12px; letter-spacing: -0.02em; }
+    .subtitle { max-width: 640px; margin: 0 auto 26px; color: var(--muted); font-size: 17px; }
+    .cta { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; }
+    .btn {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 12px 22px; border-radius: 12px; font-size: 15px; font-weight: 600;
+      text-decoration: none; transition: transform 0.12s ease, background 0.15s ease;
+    }
+    .btn:hover { transform: translateY(-1px); }
+    .btn-primary { background: var(--accent); color: #fff; }
+    .btn-primary:hover { background: var(--accent-hover); }
+    .btn-secondary { background: var(--card); color: var(--text); border: 1px solid var(--border); }
+    .code-box {
+      margin: 22px auto 0; max-width: 560px; display: flex; align-items: center; justify-content: space-between;
+      gap: 10px; padding: 12px 14px; border-radius: 12px;
+      background: var(--code-bg); color: var(--code-text);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px;
+      border: 1px solid var(--border);
+    }
+    .code-box code { overflow-x: auto; white-space: nowrap; }
+    .copy-btn {
+      border: 0; border-radius: 8px; padding: 6px 11px; font-size: 12px; font-weight: 600;
+      background: rgba(255,255,255,0.14); color: #fff; cursor: pointer; flex-shrink: 0;
+    }
+    .copy-btn:hover { background: rgba(255,255,255,0.24); }
+    .hint { font-size: 12.5px; color: var(--muted); margin-top: 10px; }
+    .hint code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; padding: 2px 5px; border-radius: 5px; background: rgba(128,128,128,0.14); }
+    .notice {
+      margin: 26px 0; padding: 16px 20px; border-radius: 16px;
+      background: var(--warn-bg); border: 1px solid var(--warn-border);
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px;
+    }
+    .notice p { margin: 0; font-size: 14.5px; flex: 1 1 420px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 16px; margin-top: 24px; }
+    .card {
+      padding: 20px; border-radius: 18px;
+      background: var(--card); border: 1px solid var(--border);
+      backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+      box-shadow: var(--shadow);
+    }
+    .card h3 { margin: 0 0 8px; font-size: 16px; }
+    .card p { margin: 0; font-size: 14px; color: var(--muted); }
+    section.block { margin-top: 30px; padding: 22px 24px; border-radius: 18px; background: var(--card); border: 1px solid var(--border); }
+    section.block h2 { margin: 0 0 12px; font-size: 20px; }
+    section.block ul { margin: 0; padding-left: 20px; }
+    section.block li { margin-bottom: 8px; font-size: 14.5px; color: var(--muted); }
+    section.block a { color: var(--accent); text-decoration: none; }
+    section.block a:hover { text-decoration: underline; }
+    footer { margin-top: 40px; text-align: center; font-size: 13px; color: var(--muted); }
+    [data-lang] { display: none; }
+    html[lang="en"] [data-lang="en"], html[lang="ru"] [data-lang="ru"] { display: initial; }
+    html[lang="en"] .block-lang[data-lang="en"], html[lang="ru"] .block-lang[data-lang="ru"] { display: block; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <a class="brand" href="#">
+        <img src="icon.png" alt="Native Tactics">
+        <span>Native Tactics</span>
+      </a>
+      <div class="nav">
+        <a href="https://github.com/nativetactics/native-tactics">GitHub</a>
+        <a href="https://x.com/NativeTactics">X</a>
+        <a href="https://boosty.to/nativetactics">Boosty</a>
+        <a href="https://github.com/nativetactics/native-tactics/releases">
+          <span data-lang="en">Releases</span><span data-lang="ru">Релизы</span>
+        </a>
+        <a href="https://github.com/nativetactics/native-tactics/issues">Issues</a>
+        <div class="lang-switch" role="group" aria-label="Language">
+          <button id="btn-en" type="button" onclick="setLang('en')">EN</button>
+          <button id="btn-ru" type="button" onclick="setLang('ru')">RU</button>
+        </div>
+      </div>
+    </header>
+
+    <div class="hero">
+      <img class="hero-icon" src="icon.png" alt="Native Tactics icon">
+      <div><span class="badge">v0.4.4 · macOS 14+ · Apple Silicon</span></div>
+      <h1>Native Tactics</h1>
+      <p class="subtitle">
+        <span data-lang="en">A native macOS wizard &amp; game launcher that builds standalone Mac apps from Switch / Switch 2 dumps you already own — powered by <strong>seedds/nxnative</strong> (Metal 4).</span>
+        <span data-lang="ru">Нативный мастер и лаунчер для macOS, который собирает автономные приложения Mac из ваших собственных дампов игр Switch / Switch 2 — на базе <strong>seedds/nxnative</strong> (Metal 4).</span>
+      </p>
+      <div class="cta">
+        <a class="btn btn-primary" href="https://github.com/nativetactics/native-tactics/releases/download/v0.4.4/Native-Tactics-0.4.4.dmg">
+          <span data-lang="en">Download DMG (v0.4.4)</span>
+          <span data-lang="ru">Скачать DMG (v0.4.4)</span>
+        </a>
+        <a class="btn btn-secondary" href="https://github.com/nativetactics/native-tactics">
+          <span data-lang="en">View on GitHub</span>
+          <span data-lang="ru">Открыть на GitHub</span>
+        </a>
+      </div>
+
+      <div class="code-box">
+        <code id="brew-cmd">brew install --cask nativetactics/tap/native-tactics</code>
+        <button class="copy-btn" type="button" onclick="copyBrew()">
+          <span data-lang="en">Copy</span><span data-lang="ru">Копировать</span>
+        </button>
+      </div>
+      <div class="hint">
+        <span data-lang="en">Ad-hoc signed app: if macOS blocks first launch, run <code>xattr -cr "/Applications/Native Tactics.app"</code></span>
+        <span data-lang="ru">Подпись локальная (ad-hoc): если macOS заблокирует первый запуск, выполните <code>xattr -cr "/Applications/Native Tactics.app"</code></span>
+      </div>
+    </div>
+
+    <div style="margin: 0 auto 28px; text-align: center;">
+      <img src="library-preview.png" alt="Native Tactics Library UI" style="width: 100%; max-width: 960px; border-radius: 18px; box-shadow: 0 18px 48px rgba(0,0,0,0.22); border: 1px solid var(--border);">
+    </div>
+
+    <div class="notice">
+      <p>
+        <span data-lang="en"><strong>Ongoing Testing:</strong> The <em>Mario + Rabbids Kingdom Battle</em> profile &amp; PC controls are still under active testing. Found a bug or have an idea? Please open a GitHub Issue — you can attach a scrubbed offline report from <em>Settings → Diagnostics</em>.</span>
+        <span data-lang="ru"><strong>Идёт тестирование:</strong> Профиль и ПК-управление для <em>Mario + Rabbids Kingdom Battle</em> всё ещё активно тестируются. Нашли баг или есть предложение? Напишите в GitHub Issues — удобно приложить очищенный офлайн-отчёт из <em>Настройки → Диагностика</em>.</span>
+      </p>
+      <a class="btn btn-secondary" href="https://github.com/nativetactics/native-tactics/issues">
+        <span data-lang="en">Report Bug / Suggest</span>
+        <span data-lang="ru">Сообщить о баге / Идея</span>
+      </a>
+    </div>
+
+    <div class="grid">
+      <div class="card">
+        <h3><span data-lang="en">Metal 4 Native Apps</span><span data-lang="ru">Нативные .app на Metal 4</span></h3>
+        <p>
+          <span data-lang="en">Built on seedds/nxnative for Switch 1 &amp; Switch 2 dumps (optional legacy MacNativeGames support) with precompiled shaders and fast launch.</span>
+          <span data-lang="ru">На базе seedds/nxnative для дампов Switch 1 и Switch 2 (плюс поддержка прежнего MacNativeGames) с предкомпилированными шейдерами.</span>
+        </p>
+      </div>
+      <div class="card">
+        <h3><span data-lang="en">Multi-Mac Cloud &amp; E2E Vault</span><span data-lang="ru">Облако и E2E-сейф между Mac</span></h3>
+        <p>
+          <span data-lang="en">Sync saves, achievements, and built game apps via iCloud Drive and Google Drive. Keys stay local by default or in an opt-in AES-256-GCM vault.</span>
+          <span data-lang="ru">Синхронизация сохранений, достижений и собранных игр через iCloud Drive и Google Диск. Ключи локально или в опциональном E2E-сейфе.</span>
+        </p>
+      </div>
+      <div class="card">
+        <h3><span data-lang="en">LAN Remote Play &amp; Diagnostics</span><span data-lang="ru">Сетевая игра по LAN и отчёты</span></h3>
+        <div><span class="badge"><span data-lang="en">Coming soon</span><span data-lang="ru">Скоро</span></span></div>
+        <p>
+          <span data-lang="en">Second player joins from another Mac over LAN without needing game files, keys, or firmware. Offline PII-scrubbed diagnostic ZIPs in Settings.</span>
+          <span data-lang="ru">Второй игрок подключается с другого Mac по локальной сети без файлов игры и ключей. Офлайн-отчёты с очисткой личных данных в Настройках.</span>
+        </p>
+      </div>
+    </div>
+
+    <section class="block">
+      <h2><span data-lang="en">Credits &amp; Upstream Projects</span><span data-lang="ru">Благодарности и исходные проекты</span></h2>
+      <ul>
+        <li><a href="https://github.com/seedds/nxnative"><strong>seedds/nxnative</strong></a> (MIT) — <span data-lang="en">primary Switch / Switch 2 native translation engine &amp; Metal 4 runtime.</span><span data-lang="ru">основной движок нативной трансляции Switch / Switch 2 и Metal 4.</span></li>
+        <li><a href="https://github.com/ly05010419/MacNativeGames"><strong>ly05010419/MacNativeGames</strong></a> (MIT) — <span data-lang="en">legacy engine support and engine overlay base.</span><span data-lang="ru">поддержка прежнего движка и база оверлеев.</span></li>
+        <li><a href="https://github.com/fxgl/steamac"><strong>fxgl/steamac</strong></a> — <span data-lang="en">inspiration for build receipts, localization validation, performance stats, Liquid Glass icon, and offline diagnostics (implemented from scratch).</span><span data-lang="ru">идеи для чеков сборки, валидатора локализации, статистики производительности, иконки и офлайн-диагностики (реализовано с нуля).</span></li>
+        <li><strong>Kenney</strong> — <span data-lang="en">controller &amp; keyboard glyph assets.</span><span data-lang="ru">глифы кнопок геймпада и клавиатуры.</span></li>
+      </ul>
+    </section>
+
+    <footer>
+      <span data-lang="en">Independent project. Not affiliated with Nintendo. Contains no games, keys, firmware, or save data.</span>
+      <span data-lang="ru">Независимый проект. Не связан с Nintendo. Не содержит игр, ключей, прошивки или сохранений.</span>
+    </footer>
+  </div>
+
+  <script>
+    function setLang(l) {
+      document.documentElement.lang = l;
+      document.getElementById('btn-en').classList.toggle('active', l === 'en');
+      document.getElementById('btn-ru').classList.toggle('active', l === 'ru');
+      try { localStorage.setItem('nt_lang', l); } catch (e) {}
+    }
+    function copyBrew() {
+      const text = document.getElementById('brew-cmd').textContent;
+      navigator.clipboard?.writeText(text);
+    }
+    (function init() {
+      let saved = null;
+      try { saved = localStorage.getItem('nt_lang'); } catch (e) {}
+      const def = saved || ((navigator.language || '').toLowerCase().startsWith('ru') ? 'ru' : 'en');
+      setLang(def === 'ru' ? 'ru' : 'en');
+    })();
+  </script>
+<script data-goatcounter="https://nativetactics.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body>
+</html>

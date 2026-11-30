@@ -1,0 +1,155 @@
+{
+  "id": "macnativegames",
+  "name": "MacNativeGames",
+  "description": "Static recompilation engine (NVN on Metal, Horizon host). Profiles: TotK, BotW; experimental any-game mode on the TotK pipeline.",
+  "default_path": "",
+  "check_file": "build_app.py",
+  "python": "python3",
+  "inspect_python": [
+    "games/totk/.venv/bin/python",
+    "../work-mario/totk/.venv/bin/python"
+  ],
+  "inputs": {
+    "keys": "required",
+    "title_keys": "optional",
+    "firmware": "optional",
+    "update": "optional",
+    "dlc": "optional"
+  },
+  "command": [
+    "{python}",
+    "{engine}/build_app.py",
+    "{base}"
+  ],
+  "options": {
+    "update": [
+      "--update",
+      "{update}"
+    ],
+    "dlc": [
+      "--dlc",
+      "{dlc}"
+    ],
+    "keys": [
+      "-k",
+      "{keys}"
+    ],
+    "firmware": [
+      "--firmware",
+      "{firmware}"
+    ],
+    "work": [
+      "--work",
+      "{work}"
+    ],
+    "out": [
+      "-o",
+      "{out}"
+    ],
+    "game_env": [
+      "--game-env",
+      "{game_env}"
+    ],
+    "app_name": [
+      "--app-name",
+      "{app_name}"
+    ],
+    "bundle_id": [
+      "--bundle-id",
+      "{bundle_id}"
+    ],
+    "shader_corpus": [
+      "--shader-corpus",
+      "{shader_corpus}"
+    ]
+  },
+  "env": {
+    "MACNATIVE_NO_VOLUME_SCAN": "1",
+    "PYTHONDONTWRITEBYTECODE": "1",
+    "PYTHONUNBUFFERED": "1",
+    "LIBRARY_PATH": "/opt/homebrew/opt/openssl@3/lib:/opt/homebrew/lib"
+  },
+  "title_keys_env": "MNG_TITLE_KEYS",
+  "progress": [
+    {
+      "regex": "Python environment|fetching the pinned",
+      "value": 0.03
+    },
+    {
+      "regex": "\\b1/4 code",
+      "value": 0.08
+    },
+    {
+      "regex": "\\b2/4 (data|update)",
+      "value": 0.3
+    },
+    {
+      "regex": "\\b3/4 shaders|shader corpus",
+      "value": 0.6
+    },
+    {
+      "regex": "\\b4/4 app",
+      "value": 0.8
+    },
+    {
+      "regex": "startup shaders are compiled into the app|Metal did not keep them",
+      "value": 0.95
+    },
+    {
+      "regex": "\\] done in ",
+      "value": 1.0
+    }
+  ],
+  "titles": [
+    {
+      "title_id": "0100F2C0115B6000",
+      "name": "The Legend of Zelda: Tears of the Kingdom",
+      "status": "supported",
+      "versions": [
+        "1.0.0",
+        "1.1.2",
+        "1.2.1",
+        "1.4.3"
+      ],
+      "extra_args": [],
+      "notes": "Base 1.0.0 XCI/NSP + optional update NSP."
+    },
+    {
+      "title_id": "01007EF00011E000",
+      "name": "The Legend of Zelda: Breath of the Wild",
+      "status": "supported",
+      "versions": [
+        "1.6.0",
+        "1.9.0"
+      ],
+      "extra_args": [],
+      "notes": "1.6.0 card image, or base NSP + 1.9.0 update NSP + optional DLC NSPs."
+    },
+    {
+      "title_id": "01004A4010FEA000",
+      "name": "Bayonetta 3",
+      "status": "supported_manual",
+      "versions": [
+        "1.2.0"
+      ],
+      "extra_args": [],
+      "notes": "Playable upstream (games/by3), built with its own scripts; not yet wired into this builder."
+    }
+  ],
+  "any_game": {
+    "status": "experimental",
+    "extra_args": [
+      "--any-game"
+    ],
+    "verified": [
+      {
+        "title_id": "010067300059A000",
+        "name": "Mario + Rabbids Kingdom Battle",
+        "versions": [
+          "1.9.0 (v589824)"
+        ],
+        "notes": "Verified: boots to World 1-1, 60 fps, sound, saves; 4 DLC packs."
+      }
+    ]
+  }
+}

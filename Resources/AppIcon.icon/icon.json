@@ -1,0 +1,29 @@
+{
+  "fill": {
+    "solid": "srgb:0.29412,0.20000,0.39608,1.00000"
+  },
+  "groups": [
+    {
+      "layers": [
+        {
+          "image-name": "nt.png",
+          "name": "nt",
+          "glass": false
+        }
+      ],
+      "shadow": {
+        "kind": "none",
+        "opacity": 0.0
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0.0
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": [
+      "macOS"
+    ]
+  }
+}

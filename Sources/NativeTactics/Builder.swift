@@ -1,0 +1,412 @@
+import Foundation
+
+struct BuildRequest {
+    var keys: String; var titleKeys: String?; var firmware: String?
+    var base: String; var update: String?; var dlc: [String] = []
+    var outDir: String; var appName: String
+    var work: String?
+    var compat: Compat
+    var titleID: String = ""
+    /// Overrides for a test build: separate bundle id and data folder (saves) so a player's own app is never touched.
+    var bundleID: String? = nil
+    var dataDir: String? = nil
+    /// When set, `-o` goes here (staging); `app_name` / bundle still use `outApp`.
+    var engineOut: String? = nil
+    /// Derived engine checkout (profile app_overlay.engine_overlay); nil = the engine's own path.
+    var enginePath: String? = nil
+    /// Codesign identity for nxnative `--mac-sign` (default ad-hoc "-").
+    var macSign: String? = nil
+    /// Content-meta version of the selected update (from inspection), never invented from a filename tag alone.
+    var updateVersion: String? = nil
+    var profile: GameProfile? { ProfileStore.shared.profile(titleID) }
+    /// Runtime settings written into the app (profile system.game_env + the data folder).
+    var gameEnv: [String: String]? {
+        if let e = compat.engine, e.id == "nxnative" {
+            // Do not inherit legacy MACNATIVE_* / TOTK_* / games/totk env for nxnative.
+            var env = (profile?.gameEnv ?? [:]).filter { key, value in
+                if key.hasPrefix("MACNATIVE_") || key.hasPrefix("TOTK_") { return false }
+                if value.contains("games/totk") { return false }
+                return true
+            }
+            if let d = dataDir { env["DM_SAVE"] = d }
+            return env.isEmpty ? nil : env
+        }
+        var env = profile?.gameEnv ?? [:]
+        if let d = dataDir { env["MACNATIVE_DATA_DIR"] = d }
+        else if env["MACNATIVE_DATA_DIR"] == nil && !titleID.isEmpty { env["MACNATIVE_DATA_DIR"] = "\(Paths.support.lastPathComponent)/games/\(titleID.uppercased())" }
+        return env.isEmpty ? nil : env
+    }
+    /// The title's recorded shader corpus, unless the profile turns it off (graphics.shader_corpus = false).
+    var shaderCorpus: String? {
+        guard !titleID.isEmpty, profile?.graphics?.shader_corpus != false, Corpus.shaders(titleID) > 0 else { return nil }
+        return Corpus.dir(titleID).path
+    }
+    /// Distinct defaults so CloudSync never merges nxnative ↔ macnativegames on the same title ID.
+    var effectiveBundleID: String? {
+        if let bundleID { return bundleID }
+        guard !titleID.isEmpty else { return nil }
+        if compat.engine?.id == "nxnative" { return "org.nxnative.\(titleID.lowercased())" }
+        return "local.nativetactics.game.\(titleID.lowercased())"
+    }
+    var outApp: String { (outDir as NSString).appendingPathComponent(appName.hasSuffix(".app") ? appName : appName + ".app") }
+    /// Engine writes here; on success BuildHints.publish swaps into outApp (failed builds never clobber a working app).
+    var stagingApp: String { BuildHints.stagingApp(for: outApp) }
+    var keysOptional: Bool {
+        if let e = compat.engine, e.id == "nxnative", NxNativeInput.keysOptional(base) { return true }
+        return false
+    }
+}
+
+enum BuildError: Error, CustomStringConvertible {
+    case message(String)
+    var description: String { if case .message(let m) = self { return m }; return "" }
+}
+
+/// Runs the engine's build command as a subprocess; streams each output line with the current progress (0…1).
+final class Builder {
+    private var _process: Process?
+    private(set) var lastLogURL: URL?
+    /// Shared with `cancel()` so GUI cancel cannot race the publish boundary (R49).
+    /// Held only for short state transitions — never across filesystem publish I/O.
+    private let cancelLock = NSLock()
+    private var _cancelled = false
+    private var committing = false
+    var cancelled: Bool {
+        get { cancelLock.lock(); defer { cancelLock.unlock() }; return _cancelled }
+        set { cancelLock.lock(); _cancelled = newValue; cancelLock.unlock() }
+    }
+    var process: Process? {
+        get { cancelLock.lock(); defer { cancelLock.unlock() }; return _process }
+        set { cancelLock.lock(); _process = newValue; cancelLock.unlock() }
+    }
+
+    func publishIfActive(_ publish: () -> String?) -> (started: Bool, error: String?) {
+        cancelLock.lock()
+        guard !_cancelled else { cancelLock.unlock(); return (false, nil) }
+        committing = true
+        cancelLock.unlock()
+        let err = publish()
+        cancelLock.lock(); committing = false; cancelLock.unlock()
+        return (true, err)
+    }
+
+    /// Attach a running process under `cancelLock`. Returns false if cancel already won — caller must terminate.
+    @discardableResult
+    func attachProcess(_ p: Process) -> Bool {
+        cancelLock.lock()
+        if _cancelled {
+            cancelLock.unlock()
+            return false
+        }
+        _process = p
+        cancelLock.unlock()
+        return true
+    }
+
+    static func command(_ r: BuildRequest, scratch: BuildScratch = BuildScratch()) throws -> (exe: String, args: [String], env: [String: String], cwd: String) {
+        guard let e = r.compat.engine, r.compat.buildable else { throw BuildError.message(L.t("this title cannot be built here", "эту игру здесь собрать нельзя")) }
+        guard e.available else { throw BuildError.message(L.t("engine checkout not found: \(e.path)", "не найдена папка движка: \(e.path)")) }
+        // Switch 1 always requires keys — even when the nxnative manifest marks keys as optional.
+        let switch1 = !NxNativeInput.keysOptional(r.base)
+        if r.keys.isEmpty && switch1 {
+            throw BuildError.message(L.t("prod.keys are required for Switch 1 packages", "для пакетов Switch 1 нужны prod.keys"))
+        }
+        let work = workDir(r)
+        // Symlink check before creating work / repairing venv parents.
+        try NxNativePackages.ensureNoSymlinkParents(URL(fileURLWithPath: work))
+        try FileManager.default.createDirectory(atPath: work, withIntermediateDirectories: true)
+        var packageBase = URL(fileURLWithPath: r.base).standardizedFileURL.path
+        var aocDir: String? = nil
+        if e.id == "nxnative" {
+            let kind = NxNativeInput.kind(r.base)
+            if kind == .nup {
+                let probed = NxNativeInput.probe(r.base, titleID: r.titleID)
+                if let err = probed.error { throw BuildError.message(err) }
+                if let nupFile = NxNativeInput.resolvedNUPFile(r.base) {
+                    packageBase = nupFile.path
+                }
+                if !r.dlc.isEmpty {
+                    if NxNativeInput.nupHasEmbeddedDLC(r.base) {
+                        throw BuildError.message(L.t("this NUP already has embedded DLC; do not pass --aoc-dir",
+                                                     "в этом NUP уже есть встроенные DLC; --aoc-dir не передавайте"))
+                    }
+                    // External DLC for NUP → --aoc-dir (directory of <index>.img), never nsp-links.
+                    if r.dlc.count == 1 {
+                        var isDir: ObjCBool = false
+                        let d = URL(fileURLWithPath: r.dlc[0]).standardizedFileURL.path
+                        if FileManager.default.fileExists(atPath: d, isDirectory: &isDir), isDir.boolValue {
+                            aocDir = d
+                        } else {
+                            throw BuildError.message(L.t("NUP external DLC must be an --aoc-dir of numbered .img files",
+                                                         "внешние DLC для NUP — каталог --aoc-dir с .img"))
+                        }
+                    } else {
+                        throw BuildError.message(L.t("NUP external DLC: pass one --aoc-dir folder",
+                                                     "для NUP укажите один каталог --aoc-dir"))
+                    }
+                }
+            } else if kind == .dump {
+                if let err = NxNativeInput.probe(r.base, titleID: r.titleID).error {
+                    throw BuildError.message(err)
+                }
+                if r.update != nil || !r.dlc.isEmpty {
+                    throw BuildError.message(L.t("dump builds use the folder as-is; do not attach separate update/DLC as nsp-links",
+                                                 "dump собирается из папки как есть; отдельные update/DLC в nsp-links не кладём"))
+                }
+            } else if NxNativePackages.needsFlatDir(base: r.base, update: r.update, dlc: r.dlc) {
+                packageBase = try NxNativePackages.prepareLinks(base: r.base, update: r.update, dlc: r.dlc, work: work, scratch: scratch)
+            }
+        }
+        let enginePath = r.enginePath ?? e.path
+        let vars: [String: String] = ["python": e.python ?? "python3", "engine": enginePath, "base": packageBase]
+        func fill(_ s: String, _ extra: [String: String] = [:]) -> String {
+            var s = s; for (k, v) in vars.merging(extra, uniquingKeysWith: { $1 }) { s = s.replacingOccurrences(of: "{\(k)}", with: v) }; return s
+        }
+        var argv = e.command.map { fill($0) }
+        func opt(_ name: String, _ value: String?) { if let value, let t = e.options[name] { argv += t.map { fill($0, [name: value]) } } }
+        // nxnative: update/DLC already flattened into packageBase (Switch 1) or passed via --aoc-dir (NUP).
+        if e.id != "nxnative" {
+            opt("update", r.update)
+            for d in r.dlc { opt("dlc", d) }
+        }
+        if !r.keys.isEmpty { opt("keys", r.keys) }
+        else if e.id != "nxnative" || !r.keysOptional {
+            if e.keysInput != "optional" && switch1 {
+                throw BuildError.message(L.t("prod.keys are required for this input", "для этого входа нужны prod.keys"))
+            }
+        }
+        opt("firmware", r.firmware); opt("work", work); opt("out", r.engineOut ?? r.outApp)
+        if let aocDir { opt("aoc_dir", aocDir) }
+        if let env = r.gameEnv {
+            if e.options["env_file"] != nil {
+                let f = try NxNativeEnvFile.writeTemporary(env, scratch: scratch)
+                opt("env_file", f)
+            } else if e.options["game_env"] != nil {
+                let f = (work as NSString).appendingPathComponent("nativetactics-game_env.json")
+                let data = try JSONSerialization.data(withJSONObject: env, options: [.prettyPrinted, .sortedKeys])
+                try data.write(to: URL(fileURLWithPath: f))
+                opt("game_env", f)
+            }
+        }
+        opt("app_name", (r.outApp as NSString).lastPathComponent.replacingOccurrences(of: ".app", with: ""))
+        opt("bundle_id", r.effectiveBundleID)
+        opt("shader_corpus", r.shaderCorpus)
+        if e.options["mac_sign"] != nil {
+            opt("mac_sign", r.macSign ?? "-")
+        }
+        argv += r.compat.extraArgs
+        // Always re-pass --title-id for nxnative so a second probe inside the engine / Builder does not drop the override.
+        if e.id == "nxnative", !r.titleID.isEmpty, r.titleID != "0000000000000000" {
+            opt("title_id", r.titleID.uppercased())
+        }
+        // Mario package pin only when the inspected update content-meta version is 589824 (never invent from profile / filename alone).
+        if e.id == "nxnative", r.titleID.uppercased() == "010067300059A000", r.update != nil, selectedUpdateVersion(r) == "589824" {
+            if !argv.contains("--package") {
+                argv += ["--package", "v589824"]
+            }
+        }
+        var env = ProcessInfo.processInfo.environment
+        for (k, v) in e.env ?? [:] { env[k] = v }
+        if let tk = r.titleKeys, let name = e.title_keys_env { env[name] = tk }
+        env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:" + (env["PATH"] ?? "")
+        let mt = MetalToolchain.detect()
+        if e.id == "nxnative" {
+            // nxnative preflight check_metal reads DEVELOPER_DIR (not MACNATIVE_METAL_DEVELOPER_DIR).
+            if let d = mt.developerDir { env["DEVELOPER_DIR"] = d }
+            else { env["MACNATIVE_NO_METAL"] = "1" }
+        } else {
+            // Metal toolchain for the shader step only (never DEVELOPER_DIR for the whole build, never xcode-select)
+            if let d = mt.developerDir { env["MACNATIVE_METAL_DEVELOPER_DIR"] = d } else { env["MACNATIVE_NO_METAL"] = "1" }
+        }
+        let exe = argv.removeFirst()
+        return (exe, argv, env, enginePath)
+    }
+
+    /// Version of the selected update from inspection (`updateVersion`), never from a filename tag alone.
+    /// When `update == nil` (base-only) returns nil — never invents a version from the profile.
+    static func selectedUpdateVersion(_ r: BuildRequest) -> String? {
+        guard r.update != nil else { return nil }
+        if let v = r.updateVersion, !v.isEmpty { return v }
+        return nil
+    }
+
+    /// Work cache keyed by engine + title/version + profile identity (not only the .app name).
+    /// Does not create the `work` directory — callers create after symlink checks.
+    static func workDir(_ r: BuildRequest) -> String {
+        if let w = r.work { return w }
+        let engineID = r.compat.engine?.id ?? "none"
+        var title = r.titleID.isEmpty ? "game" : r.titleID.uppercased()
+        let paths = [r.base] + (r.update.map { [$0] } ?? []) + r.dlc
+        let dumpLike = NxNativeInput.kind(r.base) == .dump
+        // R49: dump always folds contentTag into the key (even with a known Title ID) so replaced files move the cache.
+        if title == "0000000000000000" || dumpLike {
+            let tag = NxNativeInput.contentTag(paths)
+            if title == "0000000000000000" {
+                title = "unknown-\(tag)"
+            } else {
+                title = "\(title)-\(tag)"
+            }
+        }
+        let version: String = {
+            if let v = selectedUpdateVersion(r), !v.isEmpty { return v }
+            if r.update == nil { return "base" }
+            return "default"
+        }()
+        let profileTag: String = {
+            if let fp = ProfileStore.shared.fingerprint(r.titleID) { return fp }
+            return "noprofile"
+        }()
+        let leaf = "\(engineID)/\(title)_\(version)/\(profileTag)"
+            .replacingOccurrences(of: " ", with: "-")
+        return Paths.subURL("work").appendingPathComponent(leaf).path
+    }
+
+    /// Blocking; call off the main thread. Returns the exit status.
+    /// Builds into a staging .app; on success publishes into outApp (failed builds never replace a working app).
+    func run(_ r: BuildRequest, onLine: @escaping (String, Double?) -> Void) -> Int32 {
+        if r.keys.isEmpty {
+            if !r.keysOptional {
+                onLine(L.t("ERROR: prod.keys are required", "ОШИБКА: нужны prod.keys"), nil)
+                return 2
+            }
+            return runPlain(r, onLine: onLine)
+        }
+        do {
+            let inputs = [r.keys] + (r.titleKeys.map { [$0] } ?? []) + (r.firmware.map { [$0] } ?? [])
+            return try SecureStore.withPlaintext(inputs) { plain in
+                var request = r; request.keys = plain[0]; var i = 1
+                if r.titleKeys != nil { request.titleKeys = plain[i]; i += 1 }
+                if r.firmware != nil { request.firmware = plain[i] }
+                return runPlain(request, onLine: onLine)
+            }
+        } catch { onLine("[stm-secure] " + error.localizedDescription, nil); return 2 }
+    }
+    private func runPlain(_ r: BuildRequest, onLine: @escaping (String, Double?) -> Void) -> Int32 {
+        var staged = r
+        let staging = r.stagingApp
+        staged.engineOut = staging
+        let profileDir = ProfileStore.shared.dir(r.titleID)
+        let engineID = r.compat.engine?.id
+        let scratch = BuildScratch()
+        defer { scratch.cleanup() }
+        // Skip old games/totk engine-overlay for nxnative (uses nt-host / DM_* instead).
+        if engineID != "nxnative", let prof = r.profile, let dir = profileDir, let e = r.compat.engine, e.available, prof.app_overlay?.engine_overlay != nil {
+            do { staged.enginePath = try ProfileOverlay.derivedEngine(e, profile: prof, profileDir: dir, onLine: { onLine($0, nil) }) }
+            catch { onLine("ERROR: \(error)", nil); return 2 }
+        }
+        let workPath = Builder.workDir(staged)
+        do { try NxNativePackages.ensureNoSymlinkParents(URL(fileURLWithPath: workPath)) }
+        catch { onLine("ERROR: \(error)", nil); return 2 }
+        PythonEnv.repairWorkVenv(workPath, onLine: { onLine($0, nil) })
+        let cmd: (exe: String, args: [String], env: [String: String], cwd: String)
+        do { cmd = try Builder.command(staged, scratch: scratch) } catch { onLine("ERROR: \(error)", nil); return 2 }
+        try? FileManager.default.createDirectory(atPath: r.outDir, withIntermediateDirectories: true)
+        BuildHints.removeStaging(staging)
+        let logURL = Paths.sub("logs").appendingPathComponent("build-\(Int(Date().timeIntervalSince1970)).log")
+        lastLogURL = logURL
+        FileManager.default.createFile(atPath: logURL.path, contents: nil)
+        let log = try? FileHandle(forWritingTo: logURL)
+        let useJSON = r.compat.engine?.usesJSONProgress == true
+        let rules = (r.compat.engine?.progress ?? []).compactMap { rule -> (NSRegularExpression, Double)? in
+            (try? NSRegularExpression(pattern: rule.regex)).map { ($0, rule.value) }
+        }
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/env"); p.arguments = [cmd.exe] + cmd.args
+        p.environment = cmd.env; p.currentDirectoryURL = URL(fileURLWithPath: cmd.cwd)
+        let pipe = Pipe(); p.standardOutput = pipe; p.standardError = pipe
+        onLine("$ " + ([cmd.exe] + cmd.args).map { $0.contains(" ") ? "'\($0)'" : $0 }.joined(separator: " "), 0)
+        onLine(L.t("log: \(logURL.path)", "журнал: \(logURL.path)"), nil)
+        onLine(L.t("staging: \(staging) → \(r.outApp)", "staging: \(staging) → \(r.outApp)"), nil)
+        var buffer = Data(); var progressState = NxNativeProgress.State(); var progress = 0.0
+        let lock = NSLock()
+        func emit(_ line: String) {
+            log?.write((line + "\n").data(using: .utf8)!)
+            if useJSON {
+                if let v = NxNativeProgress.apply(line, state: &progressState) { progress = v }
+            } else {
+                for (re, v) in rules where v > progress && re.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)) != nil { progress = v }
+            }
+            onLine(line, progress)
+        }
+        pipe.fileHandleForReading.readabilityHandler = { h in
+            let d = h.availableData
+            lock.lock(); defer { lock.unlock() }
+            if d.isEmpty { return }
+            buffer.append(d)
+            while let nl = buffer.firstIndex(of: 0x0a) {
+                let line = String(decoding: buffer[buffer.startIndex..<nl], as: UTF8.self)
+                buffer.removeSubrange(buffer.startIndex...nl)
+                emit(line)
+            }
+        }
+        do { try p.run() } catch { onLine("ERROR: \(error)", nil); BuildHints.removeStaging(staging); return 2 }
+        // Register under cancelLock; if cancel() already won the race, terminate immediately.
+        if !attachProcess(p) {
+            p.terminate()
+            p.waitUntilExit()
+            pipe.fileHandleForReading.readabilityHandler = nil
+            BuildHints.removeStaging(staging)
+            onLine(L.t("Cancelled", "Отменено"), nil)
+            try? log?.close()
+            return 15
+        }
+        p.waitUntilExit()
+        process = nil
+        pipe.fileHandleForReading.readabilityHandler = nil
+        let rest = pipe.fileHandleForReading.readDataToEndOfFile()
+        lock.lock(); buffer.append(rest)
+        if !buffer.isEmpty { for l in String(decoding: buffer, as: UTF8.self).split(separator: "\n") { emit(String(l)) } }
+        lock.unlock()
+        var status = p.terminationStatus
+        let proceed = !cancelled
+        if status == 0, engineID == "nxnative", proceed {
+            if let err = NxNativeVerify.check(app: staging, expectedTitleID: r.titleID, onLine: { emit($0) }) {
+                onLine("ERROR: \(err)", nil); BuildHints.removeStaging(staging); status = 4
+            }
+        } else if status == 0, let prof = r.profile, let dir = profileDir, proceed, engineID != "nxnative" {
+            if let err = ProfileOverlay.postBuild(app: staging, profile: prof, profileDir: dir, onLine: { emit($0) }) {
+                onLine("ERROR: \(err)", nil); BuildHints.removeStaging(staging); status = 4
+            }
+        }
+        if status == 0, proceed, let rules = try? Data(contentsOf: Achievements.rulesURL(r.titleID)) {
+            do {
+                let dir = URL(fileURLWithPath: staging).appendingPathComponent("Contents/Resources/achievements")
+                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                try rules.write(to: dir.appendingPathComponent("\(r.titleID).achievements.json"), options: .atomic)
+                let sign = Process(); sign.executableURL = URL(fileURLWithPath: "/usr/bin/codesign"); sign.arguments = ["--force", "--sign", r.macSign ?? "-", staging]
+                try sign.run(); sign.waitUntilExit(); if sign.terminationStatus != 0 { throw AchievementError.invalidInput }
+                if engineID == "nxnative", let err = NxNativeVerify.check(app: staging, expectedTitleID: r.titleID, onLine: { emit($0) }) {
+                    throw BuildError.message(err)
+                }
+            } catch { onLine("ERROR: achievements packaging failed", nil); status = 4 }
+        }
+        if status == 0 {
+            let result = publishIfActive { BuildHints.publish(staging: staging, final: r.outApp) }
+            if !result.started {
+                BuildHints.removeStaging(staging)
+                onLine(L.t("Cancelled", "Отменено"), nil)
+                status = 15
+            } else if let err = result.error {
+                onLine("ERROR: \(err)", nil); status = 3
+            } else {
+                onLine(L.t("Published → \(r.outApp)", "Опубликовано → \(r.outApp)"), 1.0)
+                do { try LibraryIndex.add(r.outApp, titleID: r.titleID) }
+                catch { onLine(L.t("Library: ", "Библиотека: ") + error.localizedDescription, nil) }
+            }
+        } else {
+            BuildHints.removeStaging(staging)
+            onLine(cancelled ? L.t("Cancelled", "Отменено") : L.t("Build failed (exit \(status)); see the log above", "Сборка не удалась (код \(status)); смотрите журнал выше"), nil)
+        }
+        try? log?.close()
+        return status
+    }
+    func cancel() {
+        cancelLock.lock()
+        _cancelled = true
+        let p = _process
+        let inCommit = committing
+        cancelLock.unlock()
+        // Terminate outside the lock so cancel never waits on publish I/O.
+        if !inCommit { p?.terminate() }
+    }
+}

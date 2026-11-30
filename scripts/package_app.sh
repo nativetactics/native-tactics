@@ -1,0 +1,76 @@
+#!/bin/bash
+# Builds "Native Tactics.app" (release, ad-hoc signed) into dist/. Usage: scripts/package_app.sh [output dir]
+set -euo pipefail
+cd "$(dirname "$0")/.."
+OUT=${1:-dist}
+export CLANG_MODULE_CACHE_PATH="${CLANG_MODULE_CACHE_PATH:-/tmp/nt-clang-cache}"
+export SWIFTPM_MODULECACHE_OVERRIDE="${SWIFTPM_MODULECACHE_OVERRIDE:-/tmp/nt-swift-cache}"
+export SWIFT_DRIVER_ENABLE_EXPLICIT_MODULES="${SWIFT_DRIVER_ENABLE_EXPLICIT_MODULES:-0}"
+if [ -f scripts/l10n.py ] && [ -f Resources/Localizable.xcstrings ]; then
+  python3 -B scripts/l10n.py check --strict
+fi
+swift build --disable-sandbox --build-system native -debug-info-format none -c release
+BIN=$(swift build --disable-sandbox --build-system native -debug-info-format none -c release --show-bin-path)/NativeTactics
+APP="$OUT/Native Tactics.app"
+rm -rf "$APP"; mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+cp "$BIN" "$APP/Contents/MacOS/NativeTactics"
+if [ "${NATIVETACTICS_RELEASE_BUILD:-0}" = 1 ]; then
+  git archive HEAD -- Resources/engines Resources/tools Resources/profiles \
+    | tar -x -C "$APP/Contents/Resources" --strip-components=1
+  if git cat-file -e HEAD:Resources/Localizable.xcstrings 2>/dev/null; then
+    git show HEAD:Resources/Localizable.xcstrings > "$APP/Contents/Resources/Localizable.xcstrings"
+  fi
+else
+  cp -R Resources/engines Resources/tools Resources/profiles "$APP/Contents/Resources/"
+  [ -f Resources/Localizable.xcstrings ] && cp Resources/Localizable.xcstrings "$APP/Contents/Resources/"
+fi
+ACTOOL_ENV=""
+[ -d "/Applications/Xcode.app/Contents/Developer" ] && ACTOOL_ENV="/Applications/Xcode.app/Contents/Developer"
+if [ -d Resources/AppIcon.icon ] && DEVELOPER_DIR="${ACTOOL_ENV:-${DEVELOPER_DIR:-}}" xcrun --find actool >/dev/null 2>&1; then
+  ICON_PLIST=$(mktemp /tmp/nt-icon-info.XXXXXX.plist)
+  if DEVELOPER_DIR="${ACTOOL_ENV:-${DEVELOPER_DIR:-}}" xcrun actool Resources/AppIcon.icon --compile "$APP/Contents/Resources" --platform macosx \
+      --minimum-deployment-target 14.0 --app-icon AppIcon \
+      --output-partial-info-plist "$ICON_PLIST" >/dev/null 2>&1 \
+      && [ -f "$APP/Contents/Resources/Assets.car" ] && [ -f "$APP/Contents/Resources/AppIcon.icns" ]; then
+    rm -f "$ICON_PLIST"
+  else
+    rm -f "$ICON_PLIST"
+    [ -f Resources/AppIcon.icns ] && cp Resources/AppIcon.icns "$APP/Contents/Resources/"
+  fi
+else
+  [ -f Resources/AppIcon.icns ] && cp Resources/AppIcon.icns "$APP/Contents/Resources/"
+fi
+BUILD_DATE=$(date +%Y%m%d)
+BUILD_CNT=$(git rev-list --count HEAD 2>/dev/null || echo 1)
+VER="${BUILD_DATE}.${BUILD_CNT}"
+cat > "$APP/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleName</key><string>Native Tactics</string>
+<key>CFBundleDisplayName</key><string>Native Tactics</string>
+<key>CFBundleExecutable</key><string>NativeTactics</string>
+<key>CFBundleIdentifier</key><string>local.nativetactics</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>0.4.4</string>
+<key>CFBundleVersion</key><string>$VER</string>
+<key>CFBundleIconFile</key><string>AppIcon</string>
+<key>CFBundleIconName</key><string>AppIcon</string>
+<key>CFBundleDevelopmentRegion</key><string>ru</string>
+<key>CFBundleLocalizations</key><array><string>ru</string><string>en</string></array>
+<key>LSMinimumSystemVersion</key><string>14.0</string>
+<key>NSLocalNetworkUsageDescription</key><string>Find a nearby Native Tactics host and join its video and P2 controller session.</string>
+<key>NSBonjourServices</key><array><string>_nativetactics._tcp</string></array>
+<key>NSHighResolutionCapable</key><true/>
+</dict></plist>
+PLIST
+find "$APP" -name '__pycache__' -prune -exec rm -rf {} +
+if [ -f scripts/build_receipt.py ]; then
+  python3 -B scripts/build_receipt.py write "$APP"
+fi
+codesign --force --deep -s - "$APP"
+codesign --verify --deep --strict "$APP"
+if [ -f scripts/build_receipt.py ]; then
+  python3 -B scripts/build_receipt.py verify "$APP" --strict
+fi
+echo "$APP"

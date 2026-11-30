@@ -1,0 +1,115 @@
+{
+  "schema": 1,
+  "title_id": "010067300059A000",
+  "name": "Mario + Rabbids Kingdom Battle",
+  "engine": "hle-native",
+  "engine_manifest": "macnativegames",
+  "build_mode": "any-game",
+  "builds": [
+    {
+      "version": "589824",
+      "display": "1.9.589692",
+      "role": "update",
+      "modules": {
+        "main": "3b39e0c06b8841f1baf0ea4d54286bfe",
+        "sdk": "9de92bad67c4150268943ab4843ace656703ba2c"
+      }
+    },
+    {
+      "version": "0",
+      "display": "1.0.371506",
+      "role": "base"
+    }
+  ],
+  "memory": {},
+  "system": {
+    "firmware_min": "for shared fonts: any dump with the 5 font NCAs (tested 22.5.0)",
+    "game_env_notes": "Same settings as upstream-compare/run-fresh-app.sh (MARIO_RES=1440 + Lanczos/CAS output, sound on, MARIO_UI1440=1). TOTK_EXP_SKIP_FS is empty on purpose: the launcher would otherwise skip the 44b00e88 fog pass (an old workaround). MACNATIVE_DATA_DIR = saves/caches/logs under ~/Library/Application Support. Sound: audout paced + CoreAudio watchdog/lazy-Start (engine artem-anygame 42493ba); TOTK_AUDIO_WATCHDOG=0 / TOTK_AUDOUT_MUTE=1 if needed. Yield: SleepThread uses sleep_precise (macOS timer slack); TOTK_YIELD_BACKOFF defaults on under MACNATIVE_ANY_GAME (yrun_sig idle-poll detect); TOTK_YIELD_BACKOFF=0 to disable. Task43: CAS window blit no-overshoot + ×0.45 when downsampling + NaN/Inf scrub (engine a1eafaf); kills UI/portrait speckles at 1440+SHARPEN 1.5.",
+    "game_env": {
+      "MACNATIVE_ANY_GAME": "1",
+      "MACNATIVE_TITLE_ID": "0x010067300059A000",
+      "TOTK_EXP_SKIP_FS": "",
+      "TOTK_ASSUME_FOCUS": "0",
+      "TOTK_ANYGAME_SKIP": "all",
+      "TOTK_ANYGAME_POKE": "abf26c:1e212000:1e204020,abf274:1a9f07eb:2a1f03eb,10985a0:52808708:5280b408,10985ac:32190fe9:52814009",
+      "TOTK_VP_FIT": "1920x1080",
+      "TOTK_OUT_SHARPEN": "1.5",
+      "TOTK_GPU_BUDGET_MB": "5000",
+      "TOTK_MFX_UPSCALE": "1",
+      "TOTK_MFX_OUTPUT": "1",
+      "TOTK_SHADER_FAIL_SKIP": "0",
+      "TOTK_MENU_SEL": "4",
+      "TOTK_MARIO_MOUSE": "2",
+      "TOTK_CLICK_CONFIRMS": "0",
+      "TOTK_MARIO_PC_INPUT": "1",
+      "TOTK_MARIO_PC_ROUTE": "1",
+      "TOTK_MARIO_PC_BINDINGS": "1",
+      "TOTK_MARIO_POINT_INPUT": "1",
+      "TOTK_ROMFS_MODS": "romfs-controls-point",
+      "TOTK_GLYPH_SETS": "glyph-sets",
+      "TOTK_GLYPH_DEFAULT": "keyboard",
+      "TOTK_FACE_BUTTONS_PLAYSTATION": "label"
+    },
+    "pc_controls_notes": "Test20f (2026-10-31): native PC mouse/keyboard via the game's own bindings (TOTK_MARIO_PC_*), point input (TOTK_MARIO_MOUSE=2). RomFS overlay romfs-controls-point = glyph20f-set: pause v18 + cine-click + keys20c bindings (keyboard keys as alt slots, gamepad combos kept) + loc fix TacticalViewLockPreviewArea(s) + blockingpopup NO/YES clickable (native UI:Window/Space + MouseClick) + Kenney keyboard glyphs. Runtime: key aliases (arrows=WASD, Q/E, O, End, V), runtime glyph sets switch/keyboard/playstation by last used device (glyph-sets, TOTK_GLYPH_SETS; the switch set is rebuilt from the player's romfs.bin), controller-used fix, PlayStation face buttons by label, help overlay text, upstream 3fe732a6 shader-cache recovery (broken entry -> translate again, not FATAL), shader reflection fix (nvn_refl)."
+  },
+  "graphics": {
+    "api": "metal",
+    "async_shaders": true,
+    "render_scale": 1.3333,
+    "metalfx": true,
+    "output": "2560x1440 → window, Lanczos-2 + CAS 1.5",
+    "shader_corpus": true
+  },
+  "pacing": {
+    "fps_target": 60,
+    "allow_120": false
+  },
+  "patches": [],
+  "quirks": {
+    "img_atomic_ptr": "storage-image atomics bound as device pointers (engine 092b615, Task 28: fixes washed-out first frame)",
+    "experimental_hash_mismatch": "ExeFS/rewritten hashes differ from the TotK reference; expected in any-game mode"
+  },
+  "env": {
+    "MACNATIVE_NO_VOLUME_SCAN": "1"
+  },
+  "dlc": [
+    {
+      "title_id": "010067300059B001"
+    },
+    {
+      "title_id": "010067300059B002"
+    },
+    {
+      "title_id": "010067300059B003"
+    },
+    {
+      "title_id": "010067300059B004"
+    }
+  ],
+  "status": {
+    "level": "playable",
+    "tested": "2026-10-24, macOS 27.0.1, Mac Studio (Apple silicon)",
+    "notes": "boots to World 1-1 from a plain `open` of the built app (game_env.json): 60 fps (p50 16.66 ms), real audout→CoreAudio sound (rms ~0.02–0.07 in W1-1; TOTK_AUDOUT_CAPTURE WAV proof; Task 35: CoreAudio stall watchdog + lazy Start after refill — residual ~3 one-shot startup underruns), 4 DLC packs, brightness 117-119, 2560x1440 output"
+  },
+  "app_overlay": {
+    "notes": "Mario-only additions on top of the generic engine build. engine_overlay is copied over a derived engine checkout (Application Support/SwitchToMac/engines-src/<engine>-<TitleID>); the engine checkout itself is never modified.",
+    "engine_overlay": "010067300059A000/engine-overlay",
+    "engine_base_commit": "801869f843929d472608a90805ef139e0015b5c7",
+    "romfs_patches": [
+      {
+        "patch": "010067300059A000/romfs-controls-point",
+        "romfs": "extracted/v0/romfs/romfs.bin",
+        "into": "romfs-controls-point"
+      },
+      {
+        "patch": "010067300059A000/glyph-sets",
+        "romfs": "extracted/v0/romfs/romfs.bin",
+        "into": "glyph-sets"
+      }
+    ],
+    "info_plist": {
+      "STMControlsRevision": "2026-10-31-test20f-popup-mouse",
+      "STMProfileOverlay": "010067300059A000/test20f"
+    }
+  }
+}

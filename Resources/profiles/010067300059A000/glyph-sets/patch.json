@@ -1,0 +1,551 @@
+{
+ "format": 1,
+ "literals_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+ "files": [],
+ "derived": [
+  {
+   "path": "switch/ui-button_a.bin",
+   "pieces": [
+    [
+     358923237,
+     5741,
+     23040
+    ]
+   ],
+   "skip": 0,
+   "size": 23040,
+   "sha256": "2ed8486ce475a9bd20f66812e92ecd28a20e2e1179234a47e7c5d0142beae58a"
+  },
+  {
+   "path": "switch/ui-button_a-disabled.bin",
+   "pieces": [
+    [
+     358917303,
+     5934,
+     23040
+    ]
+   ],
+   "skip": 0,
+   "size": 23040,
+   "sha256": "c695da1dd70db71916e7d9647ac54eb0ad4855a81c3e2028f29c8b1b08984950"
+  },
+  {
+   "path": "switch/ui-button_b.bin",
+   "pieces": [
+    [
+     358934609,
+     5213,
+     23040
+    ]
+   ],
+   "skip": 0,
+   "size": 23040,
+   "sha256": "c42e4140ca99a1bca62358ed4ab1ec68cd4767815c83b91a78b1de08dd34ba3b"
+  },
+  {
+   "path": "switch/ui-button_b-disabled.bin",
+   "pieces": [
+    [
+     358928978,
+     5631,
+     23040
+    ]
+   ],
+   "skip": 0,
+   "size": 23040,
+   "sha256": "c9abd74951f29c5a876422a845191387f9046bf9788fec4a6f975181b8af24d1"
+  },
+  {
+   "path": "switch/ui-button_x.bin",
+   "pieces": [
+    [
+     359043916,
+     6150,
+     23040
+    ]
+   ],
+   "skip": 0,
+   "size": 23040,
+   "sha256": "dd9f6acb25a4aff08f1146a930c532a47c534a937e16adb658a12ca7e8f89bd7"
+  },
+  {
+   "path": "switch/ui-button_x-disabled.bin",
+   "pieces": [
+    [
+     359037708,
+     6208,
+     23040
+    ]
+   ],
+   "skip": 0,
+   "size": 23040,
+   "sha256": "0548ee260e553a894e8eb48b96536694da44826bbe14f58652a717f6330aa75f"
+  },
+  {
+   "path": "switch/ui-button_y.bin",
+   "pieces": [
+    [
+     359055594,
+     5428,
+     23040
+    ]
+   ],
+   "skip": 0,
+   "size": 23040,
+   "sha256": "3359b377a06a5c6fd2a15bc5ec3c2cc8e82bfd1994bd55e2244ea846a208b6f3"
+  },
+  {
+   "path": "switch/ui-button_y-disabled.bin",
+   "pieces": [
+    [
+     359050066,
+     5528,
+     23040
+    ]
+   ],
+   "skip": 0,
+   "size": 23040,
+   "sha256": "5bdd84c0b375fc8ed1aff916126373c9340133f3da95422288990c61e1e3e461"
+  },
+  {
+   "path": "switch/ui-button_l.bin",
+   "pieces": [
+    [
+     358957937,
+     1990,
+     23040
+    ]
+   ],
+   "skip": 0,
+   "size": 23040,
+   "sha256": "4e5971f6c7734673fb95e7391b5473e014f8bd87d5c5a4f66250a49b1de65b29"
+  },
+  {
+   "path": "switch/ui-button_l-disabled.bin",
+   "pieces": [
+    [
+     358955798,
+     2139,
+     23040
+    ]
+   ],
+   "skip": 0,
+   "size": 23040,
+   "sha256": "e507248a10f18d40025ff5066740fc942cfd6c5970490bd162fb083cef4755ab"
+  },
+  {
+   "path": "switch/ui-button_r.bin",
+   "pieces": [
+    [
+     359000716,
+     2960,
+     23040
+    ]
+   ],
+   "skip": 0,
+   "size": 23040,
+   "sha256": "c6f69c5aeffb8f4856d20881794ba11a77c5cd659bac52ea877450aa7045a821"
+  },
+  {
+   "path": "switch/ui-button_r-disabled.bin",
+   "pieces": [
+    [
+     358997594,
+     3122,
+     23040
+    ]
+   ],
+   "skip": 0,
+   "size": 23040,
+   "sha256": "bb4f6987fc294f07044d9b81c1af3289afe219361a6fa0cdebedfd91836445a6"
+  },
+  {
+   "path": "switch/ui-button_zl.bin",
+   "pieces": [
+    [
+     359064655,
+     3488,
+     23040
+    ]
+   ],
+   "skip": 0,
+   "size": 23040,
+   "sha256": "9d9965c96d2d767d38499add7cc39faa40eb1871c78c3d7dcaa0129202b131cc"
+  },
+  {
+   "path": "switch/ui-button_zl-disabled.bin",
+   "pieces": [
+    [
+     359061022,
+     3633,
+     23040
+    ]
+   ],
+   "skip": 0,
+   "size": 23040,
+   "sha256": "e9abd0616366f23ddf5eec54d5d9c9d7e3ddc56f2bfddccfee4e448000a32a28"
+  },
+  {
+   "path": "switch/ui-button_zr.bin",
+   "pieces": [
+    [
+     359072377,
+     4050,
+     23040
+    ]
+   ],
+   "skip": 0,
+   "size": 23040,
+   "sha256": "6ed096eb113540a08a1bc766188e9288a0770fec838613405da0c0ec8fe4772e"
+  },
+  {
+   "path": "switch/ui-button_zr-disabled.bin",
+   "pieces": [
+    [
+     359068143,
+     4234,
+     23040
+    ]
+   ],
+   "skip": 0,
+   "size": 23040,
+   "sha256": "edb47d4577fc2e27538c0d2518e2361f61c0f6702c6e509d8af0b8068d64b282"
+  },
+  {
+   "path": "switch/ui-button_plusbutton.bin",
+   "pieces": [
+    [
+     358986504,
+     4519,
+     23040
+    ]
+   ],
+   "skip": 0,
+   "size": 23040,
+   "sha256": "d367978e4d4773ee2c208db26c87b1fa927c9c1113064b91420d36aacb0cc727"
+  },
+  {
+   "path": "switch/ui-button_plusbutton-disabled.bin",
+   "pieces": [
+    [
+     358981595,
+     4909,
+     23040
+    ]
+   ],
+   "skip": 0,
+   "size": 23040,
+   "sha256": "b751c210c4ef1cee51d535d6c73684aba0f29f3edd8f717f078bea530874de19"
+  },
+  {
+   "path": "switch/ui-button_minusbutton.bin",
+   "pieces": [
+    [
+     358977414,
+     4181,
+     23040
+    ]
+   ],
+   "skip": 0,
+   "size": 23040,
+   "sha256": "60af3432b16b6f2cb66f22e53b93e28e82b78cf0896d8369c0fb6b8007e40151"
+  },
+  {
+   "path": "switch/ui-button_minusbutton-disabled.bin",
+   "pieces": [
+    [
+     358972858,
+     4556,
+     23040
+    ]
+   ],
+   "skip": 0,
+   "size": 23040,
+   "sha256": "48e6fac9bd7ebdbfcc4e60b888308be4df0f8a4f3dc5b78877c5faf7faa70fb0"
+  },
+  {
+   "path": "switch/ui-button_upbutton.bin",
+   "pieces": [
+    [
+     359031585,
+     6123,
+     23040
+    ]
+   ],
+   "skip": 0,
+   "size": 23040,
+   "sha256": "524367c890bba74cf86e22fba15f7f326086171fefd12d42d5d8ddf9c06b761a"
+  },
+  {
+   "path": "switch/ui-button_upbutton-disabled.bin",
+   "pieces": [
+    [
+     359024875,
+     6710,
+     23040
+    ]
+   ],
+   "skip": 0,
+   "size": 23040,
+   "sha256": "f92cae4221e930416ba6a25e27187e1af46ef238a0d224dc35f6c8222610d00c"
+  },
+  {
+   "path": "switch/ui-button_downbutton.bin",
+   "pieces": [
+    [
+     358946733,
+     6118,
+     23040
+    ]
+   ],
+   "skip": 0,
+   "size": 23040,
+   "sha256": "7ce39d499f57bccdc7a8438be459809398100cd7416a732cea26eb466acdc955"
+  },
+  {
+   "path": "switch/ui-button_downbutton-disabled.bin",
+   "pieces": [
+    [
+     358939822,
+     6911,
+     23040
+    ]
+   ],
+   "skip": 0,
+   "size": 23040,
+   "sha256": "7759c69c9dd98850199f5ed7f4f5c00b20ceedc748ba63134a7145c1341d7725"
+  },
+  {
+   "path": "switch/ui-button_leftbutton.bin",
+   "pieces": [
+    [
+     358966688,
+     6170,
+     23040
+    ]
+   ],
+   "skip": 0,
+   "size": 23040,
+   "sha256": "0c2268c9eb20e4d1cd17447369844f27fd321e5d3ae0526d5f593ef0a681236e"
+  },
+  {
+   "path": "switch/ui-button_leftbutton-disabled.bin",
+   "pieces": [
+    [
+     358959927,
+     6761,
+     23040
+    ]
+   ],
+   "skip": 0,
+   "size": 23040,
+   "sha256": "fa6f6482ea5a9a545a26e064cb1cdc738e2b9b6945c14220066be07ddcd73480"
+  },
+  {
+   "path": "switch/ui-button_rightbutton.bin",
+   "pieces": [
+    [
+     359010464,
+     6109,
+     23040
+    ]
+   ],
+   "skip": 0,
+   "size": 23040,
+   "sha256": "94d613eb3b24475efb455a9c09785b7714c8e5c33c0c8054b20315bfdb371748"
+  },
+  {
+   "path": "switch/ui-button_rightbutton-disabled.bin",
+   "pieces": [
+    [
+     359003676,
+     6788,
+     23040
+    ]
+   ],
+   "skip": 0,
+   "size": 23040,
+   "sha256": "b4a46e365ab4565f37fe088819964ac11f97bcdf38c8f211c10ac066dce1de13"
+  },
+  {
+   "path": "switch/ui-button_controlpad-leftbutton.bin",
+   "pieces": [
+    [
+     2116642042,
+     2119,
+     23040
+    ]
+   ],
+   "skip": 0,
+   "size": 23040,
+   "sha256": "1f587f378d860be7bdbcddecd41d650f8900fb1314a17066218233e80cc91705"
+  },
+  {
+   "path": "switch/ui-button_controlpad-rightbutton.bin",
+   "pieces": [
+    [
+     2116646496,
+     2106,
+     23040
+    ]
+   ],
+   "skip": 0,
+   "size": 23040,
+   "sha256": "f73755e85eabd53416473ca51e7238f103b21979b6652ae99740e89d41e7c480"
+  },
+  {
+   "path": "switch/ui-button_controlpad-leftright.bin",
+   "pieces": [
+    [
+     2116644161,
+     2335,
+     23040
+    ]
+   ],
+   "skip": 0,
+   "size": 23040,
+   "sha256": "1f53ffde1a6cc2b082808f2c0f9381c377dbe2674edbdef9282437ecbe3210b7"
+  },
+  {
+   "path": "switch/icon_for_gamepa_stick_l.bin",
+   "pieces": [
+    [
+     358909046,
+     2533,
+     14340
+    ]
+   ],
+   "skip": 4,
+   "size": 14336,
+   "sha256": "96cb58b26f6fc4ab6a614b3df5ffb28f4e3e419aea72367216f3f1fd992bda30"
+  },
+  {
+   "path": "switch/icon_for_gamepa_stick_l-disabled.bin",
+   "pieces": [
+    [
+     358904477,
+     4569,
+     20480
+    ]
+   ],
+   "skip": 0,
+   "size": 20480,
+   "sha256": "9000432100dff99933d01d9ba5e728d1fa7a09537c1ad49f58852cb82b05ca1a"
+  },
+  {
+   "path": "switch/icon_for_gamepa_stick_r.bin",
+   "pieces": [
+    [
+     358914589,
+     2714,
+     14340
+    ]
+   ],
+   "skip": 4,
+   "size": 14336,
+   "sha256": "67be2c55c77e7d565537468868f3c80a63bb35b502dc1516cf16fbad8eab1d0c"
+  },
+  {
+   "path": "switch/icon_for_gamepa_stick_r-disabled.bin",
+   "pieces": [
+    [
+     358911579,
+     3010,
+     14340
+    ]
+   ],
+   "skip": 4,
+   "size": 14336,
+   "sha256": "7e11c6e016fb5ede98d79fcdb340a5efeabff9eea8428494a797299c2f4cc9e0"
+  },
+  {
+   "path": "switch/ui-button_back.bin",
+   "pieces": [
+    [
+     2210423942,
+     1283,
+     7172
+    ]
+   ],
+   "skip": 4,
+   "size": 7168,
+   "sha256": "cdbfd230b226fa49b61dc04807034139291a2a81a8f3676e1970f48bef92f849"
+  }
+ ],
+ "extra": [
+  "Kenney-License.txt",
+  "index.txt",
+  "keyboard/icon_for_gamepa_stick_l-disabled.bin",
+  "keyboard/icon_for_gamepa_stick_l.bin",
+  "keyboard/icon_for_gamepa_stick_r-disabled.bin",
+  "keyboard/icon_for_gamepa_stick_r.bin",
+  "keyboard/ui-button_a-disabled.bin",
+  "keyboard/ui-button_a.bin",
+  "keyboard/ui-button_b-disabled.bin",
+  "keyboard/ui-button_b.bin",
+  "keyboard/ui-button_back.bin",
+  "keyboard/ui-button_controlpad-leftbutton.bin",
+  "keyboard/ui-button_controlpad-leftright.bin",
+  "keyboard/ui-button_controlpad-rightbutton.bin",
+  "keyboard/ui-button_downbutton-disabled.bin",
+  "keyboard/ui-button_downbutton.bin",
+  "keyboard/ui-button_l-disabled.bin",
+  "keyboard/ui-button_l.bin",
+  "keyboard/ui-button_leftbutton-disabled.bin",
+  "keyboard/ui-button_leftbutton.bin",
+  "keyboard/ui-button_minusbutton-disabled.bin",
+  "keyboard/ui-button_minusbutton.bin",
+  "keyboard/ui-button_plusbutton-disabled.bin",
+  "keyboard/ui-button_plusbutton.bin",
+  "keyboard/ui-button_r-disabled.bin",
+  "keyboard/ui-button_r.bin",
+  "keyboard/ui-button_rightbutton-disabled.bin",
+  "keyboard/ui-button_rightbutton.bin",
+  "keyboard/ui-button_upbutton-disabled.bin",
+  "keyboard/ui-button_upbutton.bin",
+  "keyboard/ui-button_x-disabled.bin",
+  "keyboard/ui-button_x.bin",
+  "keyboard/ui-button_y-disabled.bin",
+  "keyboard/ui-button_y.bin",
+  "keyboard/ui-button_zl-disabled.bin",
+  "keyboard/ui-button_zl.bin",
+  "keyboard/ui-button_zr-disabled.bin",
+  "keyboard/ui-button_zr.bin",
+  "playstation/icon_for_gamepa_stick_l-disabled.bin",
+  "playstation/icon_for_gamepa_stick_l.bin",
+  "playstation/icon_for_gamepa_stick_r-disabled.bin",
+  "playstation/icon_for_gamepa_stick_r.bin",
+  "playstation/ui-button_a-disabled.bin",
+  "playstation/ui-button_a.bin",
+  "playstation/ui-button_b-disabled.bin",
+  "playstation/ui-button_b.bin",
+  "playstation/ui-button_back.bin",
+  "playstation/ui-button_controlpad-leftbutton.bin",
+  "playstation/ui-button_controlpad-leftright.bin",
+  "playstation/ui-button_controlpad-rightbutton.bin",
+  "playstation/ui-button_downbutton-disabled.bin",
+  "playstation/ui-button_downbutton.bin",
+  "playstation/ui-button_l-disabled.bin",
+  "playstation/ui-button_l.bin",
+  "playstation/ui-button_leftbutton-disabled.bin",
+  "playstation/ui-button_leftbutton.bin",
+  "playstation/ui-button_minusbutton-disabled.bin",
+  "playstation/ui-button_minusbutton.bin",
+  "playstation/ui-button_plusbutton-disabled.bin",
+  "playstation/ui-button_plusbutton.bin",
+  "playstation/ui-button_r-disabled.bin",
+  "playstation/ui-button_r.bin",
+  "playstation/ui-button_rightbutton-disabled.bin",
+  "playstation/ui-button_rightbutton.bin",
+  "playstation/ui-button_upbutton-disabled.bin",
+  "playstation/ui-button_upbutton.bin",
+  "playstation/ui-button_x-disabled.bin",
+  "playstation/ui-button_x.bin",
+  "playstation/ui-button_y-disabled.bin",
+  "playstation/ui-button_y.bin",
+  "playstation/ui-button_zl-disabled.bin",
+  "playstation/ui-button_zl.bin",
+  "playstation/ui-button_zr-disabled.bin",
+  "playstation/ui-button_zr.bin"
+ ]
+}

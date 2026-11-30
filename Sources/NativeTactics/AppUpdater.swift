@@ -1,0 +1,317 @@
+import Foundation
+import SwiftUI
+import AppKit
+
+/// Checks GitHub releases for Native Tactics updates (public API, no tokens) and shows "What's New" once per version.
+final class AppUpdater: ObservableObject {
+    static let shared = AppUpdater()
+    static let releasesAPI = URL(string: "https://api.github.com/repos/nativetactics/native-tactics/releases/latest")!
+    static let releasesPage = URL(string: "https://github.com/nativetactics/native-tactics/releases/latest")!
+    static let brewUpgradeCommand = "brew upgrade --cask native-tactics"
+
+    struct ReleaseInfo: Equatable {
+        var version: String
+        var htmlURL: URL
+        var dmgURL: URL?
+        var notes: String
+    }
+
+    struct ChangeItem: Identifiable {
+        let id = UUID()
+        let icon: String
+        let color: Color
+        let titleEN: String
+        let titleRU: String
+        let detailEN: String
+        let detailRU: String
+    }
+
+    @Published var availableUpdate: ReleaseInfo? = nil
+    @Published var checking: Bool = false
+    @Published var statusText: String? = nil
+    @Published var showWhatsNew: Bool = false
+    @Published var showRemoteNotes: Bool = false
+
+    private var launchedCheckDone = false
+
+    private init() {}
+
+    static var currentVersion: String {
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.4.4"
+    }
+
+    static var currentBuild: String? {
+        guard let b = Bundle.main.infoDictionary?["CFBundleVersion"] as? String, !b.isEmpty, b != currentVersion else { return nil }
+        return b
+    }
+
+    static var versionDisplay: String {
+        if let b = currentBuild { return "v\(currentVersion) (\(b))" }
+        return "v\(currentVersion)"
+    }
+
+    static var changelog: [ChangeItem] {
+        [
+            ChangeItem(
+                icon: "tray.full.fill",
+                color: .blue,
+                titleEN: "One-click Save Import & Export",
+                titleRU: "Импорт и экспорт сохранений в два клика",
+                detailEN: "Import a save folder or .zip (JKSV / Checkpoint / Ryujinx) right from the game card — Native Tactics backs up your current save, places files in the right folder, and syncs to cloud.",
+                detailRU: "Импортируйте папку сохранения или .zip-архив (JKSV / Checkpoint / Ryujinx) прямо из меню карточки — Native Tactics сам сделает резервную копию, разложит файлы и синхронизирует их в облако."
+            ),
+            ChangeItem(
+                icon: "icloud.and.arrow.down.fill",
+                color: .green,
+                titleEN: "Automatic cloud save download on second Mac",
+                titleRU: "Автодокачка облачных сохранений на втором Mac",
+                detailEN: "Pressing Play automatically downloads cloud-only save files from iCloud Drive or Google Drive without needing Finder.",
+                detailRU: "Кнопка «Играть» сама докачивает облачные файлы сохранений из iCloud Drive и Google Диска без ручного открытия Finder."
+            ),
+            ChangeItem(
+                icon: "sparkles",
+                color: .orange,
+                titleEN: "Refined macOS menus & Russian pre-launch settings",
+                titleRU: "Обновлённые меню macOS и русификация окна настроек игры",
+                detailEN: "Cleaner card action menus with native SF Symbols, plus automatic cloud-sync conflict guard in nxnative.",
+                detailRU: "Аккуратные меню карточек с нативными иконками SF Symbols, а также автозащита от конфликта облачных синхронизаций."
+            )
+        ]
+    }
+
+    /// Compare dotted version strings such as `"0.4.1"` and `"v0.4.0"`.
+    static func isNewer(_ candidate: String, than current: String) -> Bool {
+        func parts(_ s: String) -> [Int] {
+            let trimmed = s.trimmingCharacters(in: .whitespacesAndNewlines)
+            let stripped = trimmed.hasPrefix("v") || trimmed.hasPrefix("V") ? String(trimmed.dropFirst()) : trimmed
+            let core = stripped.split(separator: "-", maxSplits: 1).first.map(String.init) ?? stripped
+            return core.split(separator: ".").map { Int($0) ?? 0 }
+        }
+        let a = parts(candidate)
+        let b = parts(current)
+        let n = max(a.count, b.count)
+        for i in 0..<n {
+            let av = i < a.count ? a[i] : 0
+            let bv = i < b.count ? b[i] : 0
+            if av != bv { return av > bv }
+        }
+        return false
+    }
+
+    /// Parse a GitHub `releases/latest` JSON payload.
+    static func parseRelease(data: Data) -> ReleaseInfo? {
+        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let rawTag = obj["tag_name"] as? String else { return nil }
+        let version = (rawTag.hasPrefix("v") || rawTag.hasPrefix("V")) ? String(rawTag.dropFirst()) : rawTag
+        guard !version.isEmpty else { return nil }
+        let htmlURL = (obj["html_url"] as? String).flatMap(URL.init(string:)) ?? releasesPage
+        let notes = (obj["body"] as? String) ?? ""
+        var dmgURL: URL? = nil
+        if let assets = obj["assets"] as? [[String: Any]] {
+            for asset in assets {
+                if let name = asset["name"] as? String, name.lowercased().hasSuffix(".dmg"),
+                   let dl = asset["browser_download_url"] as? String, let u = URL(string: dl) {
+                    dmgURL = u
+                    break
+                }
+            }
+        }
+        return ReleaseInfo(version: version, htmlURL: htmlURL, dmgURL: dmgURL, notes: notes)
+    }
+
+    /// Pure decision helper so tests can verify "What's New" trigger behavior.
+    static func shouldShowWhatsNew(lastSeen: String?, current: String) -> Bool {
+        guard !current.isEmpty else { return false }
+        return lastSeen != current
+    }
+
+    func checkOnLaunchIfNeeded() {
+        guard !launchedCheckDone else { return }
+        launchedCheckDone = true
+        let cur = Self.currentVersion
+        if Self.shouldShowWhatsNew(lastSeen: Prefs.d.string(forKey: "lastSeenAppVersion"), current: cur) {
+            Prefs.d.set(cur, forKey: "lastSeenAppVersion")
+            showWhatsNew = true
+        }
+        let lastCheck = Prefs.d.double(forKey: "lastUpdateCheckAt")
+        let now = Date().timeIntervalSince1970
+        if now - lastCheck >= 6 * 3600 {
+            checkForUpdates(manual: false)
+        }
+    }
+
+    func checkForUpdates(manual: Bool) {
+        guard !checking else { return }
+        checking = true
+        if manual {
+            statusText = L.t("Checking for updates…", "Проверяем обновления…")
+        }
+        var req = URLRequest(url: Self.releasesAPI, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 8)
+        req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        req.setValue("NativeTactics/\(Self.currentVersion)", forHTTPHeaderField: "User-Agent")
+
+        URLSession.shared.dataTask(with: req) { [weak self] data, response, error in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.checking = false
+                Prefs.d.set(Date().timeIntervalSince1970, forKey: "lastUpdateCheckAt")
+                if let error {
+                    if manual {
+                        self.statusText = L.t("Could not check updates: \(FriendlyError.describe(error))",
+                                              "Не удалось проверить обновления: \(FriendlyError.describe(error))")
+                    }
+                    return
+                }
+                guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+                      let data, let rel = Self.parseRelease(data: data) else {
+                    if manual {
+                        self.statusText = L.t("Could not read release info from GitHub.",
+                                              "Не удалось получить данные о релизе с GitHub.")
+                    }
+                    return
+                }
+                if Self.isNewer(rel.version, than: Self.currentVersion) {
+                    let dismissed = Prefs.d.string(forKey: "dismissedUpdateVersion")
+                    if manual || dismissed != rel.version {
+                        self.availableUpdate = rel
+                    }
+                    self.statusText = L.t("New version available: v\(rel.version)",
+                                          "Доступна новая версия: v\(rel.version)")
+                } else {
+                    self.availableUpdate = nil
+                    if manual {
+                        self.statusText = L.t("You're up to date (v\(Self.currentVersion)).",
+                                              "Установлена актуальная версия (v\(Self.currentVersion)).")
+                    }
+                }
+            }
+        }.resume()
+    }
+
+    func dismissUpdate() {
+        if let v = availableUpdate?.version {
+            Prefs.d.set(v, forKey: "dismissedUpdateVersion")
+        }
+        availableUpdate = nil
+    }
+
+    func openDownload() {
+        let target = availableUpdate?.dmgURL ?? availableUpdate?.htmlURL ?? Self.releasesPage
+        NSWorkspace.shared.open(target)
+    }
+
+    func openReleasePage() {
+        let target = availableUpdate?.htmlURL ?? Self.releasesPage
+        NSWorkspace.shared.open(target)
+    }
+
+    func copyBrewUpgrade() {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(Self.brewUpgradeCommand, forType: .string)
+        statusText = L.t("Copied: \(Self.brewUpgradeCommand)", "Скопировано: \(Self.brewUpgradeCommand)")
+    }
+}
+
+struct WhatsNewSheet: View {
+    @ObservedObject var updater: AppUpdater
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            HStack(spacing: 14) {
+                Image(nsImage: NSApp.applicationIconImage)
+                    .resizable()
+                    .frame(width: 56, height: 56)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(L.t("What's New in Native Tactics", "Что нового в Native Tactics"))
+                        .font(.title2.weight(.bold))
+                    Text(L.t("Version \(AppUpdater.currentVersion)", "Версия \(AppUpdater.currentVersion)"))
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+            }
+            Divider()
+            VStack(alignment: .leading, spacing: 14) {
+                ForEach(AppUpdater.changelog) { item in
+                    HStack(alignment: .top, spacing: 12) {
+                        Image(systemName: item.icon)
+                            .font(.title3)
+                            .foregroundStyle(item.color)
+                            .frame(width: 28, height: 28)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(L.t(item.titleEN, item.titleRU))
+                                .font(.headline)
+                            Text(L.t(item.detailEN, item.detailRU))
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+            }
+            Spacer(minLength: 8)
+            HStack {
+                Button(L.t("Release Notes on GitHub", "Релиз на GitHub")) {
+                    NSWorkspace.shared.open(AppUpdater.releasesPage)
+                }
+                .buttonStyle(.link)
+                Spacer()
+                Button(L.t("Continue", "Продолжить")) {
+                    updater.showWhatsNew = false
+                }
+                .buttonStyle(.borderedProminent)
+                .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(24)
+        .frame(width: 480)
+    }
+}
+
+struct RemoteUpdateSheet: View {
+    @ObservedObject var updater: AppUpdater
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 12) {
+                Image(systemName: "arrow.down.app.fill")
+                    .font(.system(size: 36))
+                    .foregroundStyle(.blue)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(L.t("Native Tactics \(updater.availableUpdate?.version ?? "") is available",
+                             "Доступна Native Tactics \(updater.availableUpdate?.version ?? "")"))
+                        .font(.title3.weight(.bold))
+                    Text(L.t("Current version: \(AppUpdater.currentVersion)",
+                             "Текущая версия: \(AppUpdater.currentVersion)"))
+                        .font(.callout).foregroundStyle(.secondary)
+                }
+                Spacer()
+            }
+            Divider()
+            ScrollView {
+                Text(updater.availableUpdate?.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+                     ? (updater.availableUpdate?.notes ?? "")
+                     : L.t("Open the release page on GitHub to see the full changelog.",
+                           "Откройте страницу релиза на GitHub, чтобы посмотреть полный список изменений."))
+                    .font(.callout)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .textSelection(.enabled)
+            }
+            .frame(minHeight: 140, maxHeight: 240)
+            HStack(spacing: 10) {
+                Button(L.t("Copy brew upgrade", "Копировать brew upgrade")) {
+                    updater.copyBrewUpgrade()
+                }
+                Spacer()
+                Button(L.t("Later", "Позже")) {
+                    updater.showRemoteNotes = false
+                }
+                Button(L.t("Download DMG", "Скачать DMG")) {
+                    updater.openDownload()
+                    updater.showRemoteNotes = false
+                }
+                .buttonStyle(.borderedProminent)
+            }
+        }
+        .padding(22)
+        .frame(width: 500)
+    }
+}

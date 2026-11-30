@@ -1,0 +1,57 @@
+# Native Tactics
+
+[English](README.md) · **Русский** · [Сайт](https://nativetactics.github.io/native-tactics/) · [Обсуждения](https://github.com/nativetactics/native-tactics/discussions)
+
+![Native Tactics](docs/social-preview.png)
+
+Native Tactics — мастер и лаунчер для macOS, который собирает нативное приложение Mac из вашего собственного дампа игры Switch / Switch 2, используя в качестве основного движка [seedds/nxnative](https://github.com/seedds/nxnative) (лицензия MIT, Metal 4, Switch 1 и Switch 2) с дополнительной поддержкой [ly05010419/MacNativeGames](https://github.com/ly05010419/MacNativeGames) (лицензия MIT). Включает локальную и облачную библиотеку игр с ярлыками, достижения, удалённую игру по локальной сети для второго игрока (скоро), офлайн-отчёты диагностики и синхронизацию сохранений и игр через iCloud Drive и Google Диск для Mac. Ключи и прошивка по умолчанию хранятся только на этом Маке в зашифрованном хранилище; при желании их можно синхронизировать между своими Mac через клиентский E2E-сейф (`PBKDF2-HMAC-SHA256` + `AES-256-GCM`).
+
+![Библиотека Native Tactics](docs/library-preview.png)
+
+Это независимый проект. Он не связан с Nintendo, а также с авторами `nxnative`, `MacNativeGames` и `steamac`, кроме использования их открытых движков и заимствования инженерных идей.
+
+В репозитории **нет** игр, ключей шифрования, прошивки и сохранений. Их нужно взять со своей консоли и из своих покупок.
+Поддержать: [Boosty](https://boosty.to/nativetactics)
+
+### Статус и обратная связь
+- Профиль и ПК-управление для **Mario + Rabbids Kingdom Battle всё ещё находятся в активном тестировании** (редкие экраны, отдельные места DLC, второй игрок на DualSense). Сетевая игра по LAN скоро появится, пока она не готова.
+- Если вы нашли баг или хотите предложить улучшение — пожалуйста, напишите в **[GitHub Issues](https://github.com/nativetactics/native-tactics/issues)**! К сообщению удобно приложить очищенный офлайн-отчёт из **Настройки → Диагностика → «Собрать диагностический отчёт…»** (личные пути и ключи туда не попадают).
+
+### Благодарности и используемые проекты
+- **[seedds/nxnative](https://github.com/seedds/nxnative)** (лицензия MIT) — основной нативный движок трансляции Switch / Switch 2 и Metal 4.
+- **[ly05010419/MacNativeGames](https://github.com/ly05010419/MacNativeGames)** (лицензия MIT) — поддержка прежнего движка и база оверлеев.
+- **[fxgl/steamac](https://github.com/fxgl/steamac)** — источник инженерных идей, реализованных с нуля на Swift/Python (чеки сборки `.inputs.json`, валидатор `Localizable.xcstrings`, сводка `GamePerfStats`, иконка `AppIcon.icon`, офлайн-отчёты диагностики с очисткой личных данных).
+- **Kenney** — глифы кнопок геймпада и клавиатуры (см. `Kenney-License.txt` в папке глифов).
+
+### Установка через Homebrew
+
+```sh
+brew install --cask nativetactics/tap/native-tactics
+```
+
+*(Поскольку подпись локальная ad-hoc, если macOS заблокирует первый запуск — выполните `xattr -cr "/Applications/Native Tactics.app"`.)*
+
+### Сборка из исходников
+
+Нужны macOS 14+ и Swift 5.9+.
+
+```sh
+git clone https://github.com/nativetactics/native-tactics.git
+cd native-tactics
+./scripts/package_app.sh
+```
+
+Приложение появится в `dist/Native Tactics.app`. Только бинарник:
+
+```sh
+swift build -c release
+```
+
+### Исправление клавиатуры в nxnative
+
+[Патч исходников](Resources/tools/nxnative/key-aliases.patch) сохраняет действие
+до отпускания обеих назначенных ему клавиш. Он применяется к адаптированному
+хосту Native Tactics с уже внесёнными правками ввода macOS.
+В дереве этого хоста выполните `git apply --check <путь-к-патчу>` и
+`git apply <путь-к-патчу>`, затем пересоберите приложение игры из своего дампа.
+Обновление мастера через Homebrew не пересобирает уже установленные игры.

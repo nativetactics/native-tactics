@@ -1,0 +1,6925 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    " · Conflict copy: ": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " · Conflict copy: "
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " · Конфликтная копия: "
+          }
+        }
+      }
+    },
+    " · Conflicts: ": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " · Conflicts: "
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " · Конфликты: "
+          }
+        }
+      }
+    },
+    "1. Install Xcode from the Mac App Store.  2. Open it once and accept its licence (it installs its components).  3. Come back and press “Install Metal Toolchain” (about 0.9 GB on disk).": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1. Install Xcode from the Mac App Store.  2. Open it once and accept its licence (it installs its components).  3. Come back and press “Install Metal Toolchain” (about 0.9 GB on disk)."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1. Установите Xcode из Mac App Store.  2. Откройте его один раз и примите лицензию (он установит свои компоненты).  3. Вернитесь и нажмите «Установить Metal Toolchain» (около 0,9 ГБ на диске)."
+          }
+        }
+      }
+    },
+    "1. Keys": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1. Keys"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1. Ключи"
+          }
+        }
+      }
+    },
+    "2. Firmware": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "2. Firmware"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "2. Прошивка"
+          }
+        }
+      }
+    },
+    "3. Metal shaders": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3. Metal shaders"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3. Шейдеры Metal"
+          }
+        }
+      }
+    },
+    "6-digit code": {
+      "comment": "RemoteView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "6-digit code"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Код из 6 цифр"
+          }
+        }
+      }
+    },
+    "A folder of firmware NCAs from your console, chosen once. Only the files builds need (version + system fonts, about 18 MB) are copied, so moving or deleting the folder later is fine.": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A folder of firmware NCAs from your console, chosen once. Only the files builds need (version + system fonts, about 18 MB) are copied, so moving or deleting the folder later is fine."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Папка с NCA прошивки вашей консоли, указывается один раз. Копируются только нужные сборке файлы (версия и системные шрифты, около 18 МБ), поэтому папку потом можно переместить или удалить."
+          }
+        }
+      }
+    },
+    "A newer build is in the cloud": {
+      "comment": "LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A newer build is in the cloud"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В облаке есть более новая сборка"
+          }
+        }
+      }
+    },
+    "A vault file is already present. Saving will replace it.": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A vault file is already present. Saving will replace it."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Файл сейфа уже есть. Сохранение заменит его."
+          }
+        }
+      }
+    },
+    "Achievements": {
+      "comment": "Achievements.swift, LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Achievements"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Достижения"
+          }
+        }
+      }
+    },
+    "Add app, rescan, or show hidden games": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add app, rescan, or show hidden games"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Добавить приложение, найти игры или показать скрытые"
+          }
+        }
+      }
+    },
+    "Add app…": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add app…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Добавить приложение…"
+          }
+        }
+      }
+    },
+    "Add this game to the Dock?": {
+      "comment": "LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add this game to the Dock?"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Добавить игру в Dock?"
+          }
+        }
+      }
+    },
+    "Add to Dock": {
+      "comment": "LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add to Dock"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Добавить в Dock"
+          }
+        }
+      }
+    },
+    "Add to Dock…": {
+      "comment": "LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add to Dock…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Добавить в Dock…"
+          }
+        }
+      }
+    },
+    "Added to library": {
+      "comment": "CLI.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Added to library"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Добавлено в библиотеку"
+          }
+        }
+      }
+    },
+    "Add…": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Добавить…"
+          }
+        }
+      }
+    },
+    "Alias in Applications": {
+      "comment": "LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alias in Applications"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Псевдоним в Программах"
+          }
+        }
+      }
+    },
+    "Alias on Desktop": {
+      "comment": "LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alias on Desktop"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Псевдоним на Рабочем столе"
+          }
+        }
+      }
+    },
+    "All games are hidden": {
+      "comment": "LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All games are hidden"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Все игры скрыты"
+          }
+        }
+      }
+    },
+    "An app with this name already exists at the destination.": {
+      "comment": "CloudAppStore.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "An app with this name already exists at the destination."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Приложение с таким именем уже есть в папке назначения."
+          }
+        }
+      }
+    },
+    "Another cloud app transfer is in progress.": {
+      "comment": "CloudAppStore.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Another cloud app transfer is in progress."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Уже идёт другая передача облачного приложения."
+          }
+        }
+      }
+    },
+    "Another sync is in progress.": {
+      "comment": "CloudSync.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Another sync is in progress."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Синхронизация уже выполняется."
+          }
+        }
+      }
+    },
+    "Any Mac gamepad works; face buttons follow on-screen prompts.": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Any Mac gamepad works; face buttons follow on-screen prompts."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Любой геймпад Mac; кнопки соответствуют подсказкам на экране."
+          }
+        }
+      }
+    },
+    "App name": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App name"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Имя приложения"
+          }
+        }
+      }
+    },
+    "Back": {
+      "comment": "Achievements.swift, Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Back"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Назад"
+          }
+        }
+      }
+    },
+    "Base game (NSP/XCI/NUP/dump)": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Base game (NSP/XCI/NUP/dump)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Базовая игра (NSP/XCI/NUP/dump)"
+          }
+        }
+      }
+    },
+    "Build": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Build"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сборка"
+          }
+        }
+      }
+    },
+    "Build log": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Build log"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подробный журнал"
+          }
+        }
+      }
+    },
+    "Build native macOS apps from your own games using recompilation engines.": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Build native macOS apps from your own games using recompilation engines."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Собирайте нативные приложения macOS из своих игр с помощью движков рекомпиляции."
+          }
+        }
+      }
+    },
+    "Build new game": {
+      "comment": "LibraryView.swift, Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Build new game"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Собрать новую игру"
+          }
+        }
+      }
+    },
+    "Build your own game, add an existing app, or rescan to find apps you have already built.": {
+      "comment": "LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Build your own game, add an existing app, or rescan to find apps you have already built."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Соберите свою игру, добавьте готовое приложение или найдите уже собранные игры."
+          }
+        }
+      }
+    },
+    "Building…": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Building…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сборка…"
+          }
+        }
+      }
+    },
+    "Build…": {
+      "comment": "LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Build…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Собрать…"
+          }
+        }
+      }
+    },
+    "Cancel": {
+      "comment": "LibraryView.swift, Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancel"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отмена"
+          }
+        }
+      }
+    },
+    "Cancel Connection": {
+      "comment": "RemoteView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancel Connection"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отменить подключение"
+          }
+        }
+      }
+    },
+    "Cancelled": {
+      "comment": "Builder.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancelled"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отменено"
+          }
+        }
+      }
+    },
+    "Check again": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check again"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверить снова"
+          }
+        }
+      }
+    },
+    "Check cloud": {
+      "comment": "LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check cloud"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверить облако"
+          }
+        }
+      }
+    },
+    "Check for Updates": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check for Updates"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверить обновления"
+          }
+        }
+      }
+    },
+    "Checking archive…": {
+      "comment": "CloudAppStore.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking archive…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверка архива…"
+          }
+        }
+      }
+    },
+    "Checking for updates…": {
+      "comment": "AppUpdater.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking for updates…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверяем обновления…"
+          }
+        }
+      }
+    },
+    "Checking game files…": {
+      "comment": "Model.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking game files…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверяем файлы игры…"
+          }
+        }
+      }
+    },
+    "Checking…": {
+      "comment": "Model.swift, Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверка…"
+          }
+        }
+      }
+    },
+    "Checkout path": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checkout path"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Путь к движку"
+          }
+        }
+      }
+    },
+    "Choose Another Folder…": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose Another Folder…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выбрать другую папку…"
+          }
+        }
+      }
+    },
+    "Choose a Mac…": {
+      "comment": "RemoteView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a Mac…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выберите Mac…"
+          }
+        }
+      }
+    },
+    "Choose a discovered Mac from the list.": {
+      "comment": "RemoteView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a discovered Mac from the list."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выберите найденный Mac из списка."
+          }
+        }
+      }
+    },
+    "Choose a game app built by Native Tactics.": {
+      "comment": "Library.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a game app built by Native Tactics."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выберите приложение игры, собранное в Native Tactics."
+          }
+        }
+      }
+    },
+    "Choose a game folder or base file on the left.": {
+      "comment": "Model.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a game folder or base file on the left."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выберите папку с игрой или базовый файл слева."
+          }
+        }
+      }
+    },
+    "Choose a host or enter its LAN address": {
+      "comment": "RemoteView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a host or enter its LAN address"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выберите хост или введите адрес в локальной сети"
+          }
+        }
+      }
+    },
+    "Choose a save folder or .zip archive (Switch / JKSV / Checkpoint / Ryujinx). Your current save is backed up automatically.": {
+      "comment": "Library.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a save folder or .zip archive (Switch / JKSV / Checkpoint / Ryujinx). Your current save is backed up automatically."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выберите папку сохранения или .zip-архив (Switch / JKSV / Checkpoint / Ryujinx). Текущее сохранение автоматически сохранится в резервную копию."
+          }
+        }
+      }
+    },
+    "Choose folder…": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose folder…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выбрать папку…"
+          }
+        }
+      }
+    },
+    "Choose save version": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose save version"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выбор версии сохранения"
+          }
+        }
+      }
+    },
+    "Choose the keys first.": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose the keys first."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сначала укажите ключи."
+          }
+        }
+      }
+    },
+    "Choose…": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выбрать…"
+          }
+        }
+      }
+    },
+    "Clear": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Очистить"
+          }
+        }
+      }
+    },
+    "Close all games before syncing.": {
+      "comment": "CloudSync.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close all games before syncing."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Закройте все игры перед синхронизацией."
+          }
+        }
+      }
+    },
+    "Cloud": {
+      "comment": "Library.swift, LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cloud"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Облако"
+          }
+        }
+      }
+    },
+    "Cloud app archive failed the integrity check.": {
+      "comment": "CloudAppStore.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cloud app archive failed the integrity check."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Архив не прошёл проверку целостности."
+          }
+        }
+      }
+    },
+    "Cloud app archive is invalid.": {
+      "comment": "CloudAppStore.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cloud app archive is invalid."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Архив облачного приложения повреждён."
+          }
+        }
+      }
+    },
+    "Cloud app archive is still downloading. Wait for iCloud/Google Drive to finish, then try again.": {
+      "comment": "CloudAppStore.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cloud app archive is still downloading. Wait for iCloud/Google Drive to finish, then try again."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Архив ещё скачивается. Дождитесь завершения загрузки iCloud/Google Drive и повторите."
+          }
+        }
+      }
+    },
+    "Cloud apps folder is unavailable.": {
+      "comment": "CloudAppStore.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cloud apps folder is unavailable."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Папка облачных приложений недоступна."
+          }
+        }
+      }
+    },
+    "Cloud archive": {
+      "comment": "LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cloud archive"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Облачный архив"
+          }
+        }
+      }
+    },
+    "Cloud archive is older than this Mac": {
+      "comment": "LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cloud archive is older than this Mac"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Архив в облаке старше сборки на этом Mac"
+          }
+        }
+      }
+    },
+    "Cloud archive is up to date": {
+      "comment": "LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cloud archive is up to date"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Облачный архив актуален"
+          }
+        }
+      }
+    },
+    "Cloud archive outdated": {
+      "comment": "LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cloud archive outdated"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Облако устарело"
+          }
+        }
+      }
+    },
+    "Cloud root changed; re-enable sync to confirm.": {
+      "comment": "CloudSync.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cloud root changed; re-enable sync to confirm."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Папка облака изменилась; включите синхронизацию заново для подтверждения."
+          }
+        }
+      }
+    },
+    "Cloud root unconfirmed; re-enable sync to confirm.": {
+      "comment": "CloudSync.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cloud root unconfirmed; re-enable sync to confirm."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Папка облака не подтверждена; включите синхронизацию заново."
+          }
+        }
+      }
+    },
+    "Cloud safety check failed: forbidden file or invalid metadata.": {
+      "comment": "CloudSync.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cloud safety check failed: forbidden file or invalid metadata."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверка безопасности облака: запрещённый файл или неверные данные."
+          }
+        }
+      }
+    },
+    "Cloud sync": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cloud sync"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Облачная синхронизация"
+          }
+        }
+      }
+    },
+    "Cloud update available": {
+      "comment": "LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cloud update available"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Есть обновление в облаке"
+          }
+        }
+      }
+    },
+    "Cloud vault (E2E)": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cloud vault (E2E)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Облачный сейф (E2E)"
+          }
+        }
+      }
+    },
+    "Cloud vault folder is unavailable. Enable iCloud Drive or Google Drive, or turn on cloud sync in settings.": {
+      "comment": "SetupVault.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cloud vault folder is unavailable. Enable iCloud Drive or Google Drive, or turn on cloud sync in settings."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Папка облачного сейфа недоступна. Включите iCloud Drive или Google Диск, либо облако в настройках."
+          }
+        }
+      }
+    },
+    "Cloud vault location changed since it was shown. Refresh and try again.": {
+      "comment": "SetupVault.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cloud vault location changed since it was shown. Refresh and try again."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Расположение облачного сейфа изменилось с момента показа. Обновите и повторите."
+          }
+        }
+      }
+    },
+    "Collect Diagnostic Report…": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Collect Diagnostic Report…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Собрать диагностический отчёт…"
+          }
+        }
+      }
+    },
+    "Collecting report…": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Collecting report…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Собираем отчёт…"
+          }
+        }
+      }
+    },
+    "Conflict copies were kept when both this Mac and the cloud had different saves. Pick which version to keep.": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conflict copies were kept when both this Mac and the cloud had different saves. Pick which version to keep."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Конфликтные копии появились, когда на этом Mac и в облаке были разные сохранения. Выберите, какую версию оставить."
+          }
+        }
+      }
+    },
+    "Connected to synthetic host · P2 only": {
+      "comment": "Snapshots.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connected to synthetic host · P2 only"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подключено к синтетическому хосту · только P2"
+          }
+        }
+      }
+    },
+    "Connected · P2 input while this window is active": {
+      "comment": "RemoteView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connected · P2 input while this window is active"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подключено · ввод P2, пока это окно активно"
+          }
+        }
+      }
+    },
+    "Connection stats & controls": {
+      "comment": "RemoteView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connection stats & controls"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Статистика и управление"
+          }
+        }
+      }
+    },
+    "Continue": {
+      "comment": "AppUpdater.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continue"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Продолжить"
+          }
+        }
+      }
+    },
+    "Continue without it": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continue without it"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Продолжить без него"
+          }
+        }
+      }
+    },
+    "Controls (in the game)": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Controls (in the game)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Управление (в игре)"
+          }
+        }
+      }
+    },
+    "Copy brew upgrade": {
+      "comment": "AppUpdater.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy brew upgrade"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Копировать brew upgrade"
+          }
+        }
+      }
+    },
+    "Copy log": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy log"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Копировать журнал"
+          }
+        }
+      }
+    },
+    "Could not pack or unpack the save archive.": {
+      "comment": "SaveTransfer.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not pack or unpack the save archive."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось упаковать или распаковать архив сохранения."
+          }
+        }
+      }
+    },
+    "Could not reach the server. Check your internet connection.": {
+      "comment": "FriendlyError.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not reach the server. Check your internet connection."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось связаться с сервером. Проверьте подключение к интернету."
+          }
+        }
+      }
+    },
+    "Could not read release info from GitHub.": {
+      "comment": "AppUpdater.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not read release info from GitHub."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось получить данные о релизе с GitHub."
+          }
+        }
+      }
+    },
+    "Could not write settings.json.": {
+      "comment": "Setup.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not write settings.json."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось записать settings.json."
+          }
+        }
+      }
+    },
+    "Creates a local ZIP with build receipt, hardware info, and scrubbed crash logs. Nothing is uploaded.": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Creates a local ZIP with build receipt, hardware info, and scrubbed crash logs. Nothing is uploaded."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Создаёт локальный ZIP с чеком сборки, данными о Mac и очищенными краш-логами. В сеть ничего не отправляется."
+          }
+        }
+      }
+    },
+    "DLC NSPs (optional)": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DLC NSPs (optional)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DLC NSP (необяз.)"
+          }
+        }
+      }
+    },
+    "DLC folder…": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DLC folder…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Папка DLC…"
+          }
+        }
+      }
+    },
+    "Decrypt keys and firmware from your E2E cloud vault with the master passphrase.": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Decrypt keys and firmware from your E2E cloud vault with the master passphrase."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Расшифровать ключи и прошивку из E2E облачного сейфа мастер-фразой."
+          }
+        }
+      }
+    },
+    "Delete the cloud vault file?": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete the cloud vault file?"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Удалить файл облачного сейфа?"
+          }
+        }
+      }
+    },
+    "Delete vault": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete vault"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Удалить сейф"
+          }
+        }
+      }
+    },
+    "Details…": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Details…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подробнее…"
+          }
+        }
+      }
+    },
+    "Diagnostics": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diagnostics"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Диагностика"
+          }
+        }
+      }
+    },
+    "Disconnect": {
+      "comment": "RemoteView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disconnect"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отключиться"
+          }
+        }
+      }
+    },
+    "Disconnected": {
+      "comment": "RemoteView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disconnected"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отключено"
+          }
+        }
+      }
+    },
+    "Discovered Macs": {
+      "comment": "RemoteView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Discovered Macs"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Найденные Mac"
+          }
+        }
+      }
+    },
+    "Discovery unavailable; switch to Enter address": {
+      "comment": "RemoteView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Discovery unavailable; switch to Enter address"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Поиск недоступен; переключитесь на «Ввести адрес»"
+          }
+        }
+      }
+    },
+    "Disk read/write error. If the folder is on an external drive or cloud mount, check its connection and try again.": {
+      "comment": "FriendlyError.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disk read/write error. If the folder is on an external drive or cloud mount, check its connection and try again."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ошибка чтения или записи диска. Если папка на внешнем диске или в облаке, проверьте подключение и повторите."
+          }
+        }
+      }
+    },
+    "Dismiss until next version": {
+      "comment": "LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dismiss until next version"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Скрыть до следующей версии"
+          }
+        }
+      }
+    },
+    "Done": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Done"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Готово"
+          }
+        }
+      }
+    },
+    "Download": {
+      "comment": "LibraryView.swift, Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Download"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Скачать"
+          }
+        }
+      }
+    },
+    "Download DMG": {
+      "comment": "AppUpdater.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Download DMG"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Скачать DMG"
+          }
+        }
+      }
+    },
+    "Download from cloud": {
+      "comment": "LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Download from cloud"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Загрузить из облака"
+          }
+        }
+      }
+    },
+    "Download update…": {
+      "comment": "LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Download update…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Скачать обновление…"
+          }
+        }
+      }
+    },
+    "Downloaded: ": {
+      "comment": "Library.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Downloaded: "
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Загружено: "
+          }
+        }
+      }
+    },
+    "ERROR: --engine-path not saved (no compatible engine at checkout)": {
+      "comment": "CLI.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ERROR: --engine-path not saved (no compatible engine at checkout)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ОШИБКА: --engine-path не сохранён (нет совместимого движка в checkout)"
+          }
+        }
+      }
+    },
+    "ERROR: prod.keys are required": {
+      "comment": "Builder.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ERROR: prod.keys are required"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ОШИБКА: нужны prod.keys"
+          }
+        }
+      }
+    },
+    "ERROR: update does not belong to this game": {
+      "comment": "CLI.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ERROR: update does not belong to this game"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ОШИБКА: обновление не от этой игры"
+          }
+        }
+      }
+    },
+    "Enabled; review preview and click Sync now.": {
+      "comment": "CloudSync.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enabled; review preview and click Sync now."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Включено; проверьте предпросмотр и нажмите «Синхронизировать сейчас»."
+          }
+        }
+      }
+    },
+    "Encrypted storage failed authentication; choose the files again.": {
+      "comment": "SecureStore.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Encrypted storage failed authentication; choose the files again."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверка зашифрованного хранилища не пройдена; выберите файлы заново."
+          }
+        }
+      }
+    },
+    "Engine": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Engine"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Движок"
+          }
+        }
+      }
+    },
+    "Engines": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Engines"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Движки"
+          }
+        }
+      }
+    },
+    "Enter Address": {
+      "comment": "RemoteView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter Address"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ввести адрес"
+          }
+        }
+      }
+    },
+    "Enter a valid LAN IP:port (for example 192.168.1.10:42420).": {
+      "comment": "RemoteView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter a valid LAN IP:port (for example 192.168.1.10:42420)."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Введите корректный локальный IP:порт (например 192.168.1.10:42420)."
+          }
+        }
+      }
+    },
+    "Enter the master passphrase (min. 8 characters). It never leaves this Mac unencrypted.": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter the master passphrase (min. 8 characters). It never leaves this Mac unencrypted."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Введите мастер-фразу (мин. 8 символов). Она не покидает этот Mac в открытом виде."
+          }
+        }
+      }
+    },
+    "Enter the six-digit code shown on the host Mac.": {
+      "comment": "RemoteView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter the six-digit code shown on the host Mac."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Введите шестизначный код с экрана хост-Mac."
+          }
+        }
+      }
+    },
+    "Experimental any-game — not verified, may not boot": {
+      "comment": "Engines.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Experimental any-game — not verified, may not boot"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Экспериментально (any-game) — не проверено, может не запуститься"
+          }
+        }
+      }
+    },
+    "Experimental any-game — verified": {
+      "comment": "Engines.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Experimental any-game — verified"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Экспериментально (any-game) — проверено"
+          }
+        }
+      }
+    },
+    "Export Save": {
+      "comment": "Library.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Export Save"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Экспорт сохранения"
+          }
+        }
+      }
+    },
+    "Export Save…": {
+      "comment": "LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Export Save…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Экспортировать сохранение…"
+          }
+        }
+      }
+    },
+    "Extracting app…": {
+      "comment": "CloudAppStore.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Extracting app…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Распаковка приложения…"
+          }
+        }
+      }
+    },
+    "Files are not downloaded yet; retry later.": {
+      "comment": "CloudSync.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Files are not downloaded yet; retry later."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Файлы ещё не загружены; повторите позже."
+          }
+        }
+      }
+    },
+    "Files changed during sync; retry later.": {
+      "comment": "CloudSync.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Files changed during sync; retry later."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Файлы изменились во время синхронизации; повторите позже."
+          }
+        }
+      }
+    },
+    "Fill in the game files, engine, and output folder.": {
+      "comment": "Model.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fill in the game files, engine, and output folder."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Укажите файлы игры, движок и папку для приложения."
+          }
+        }
+      }
+    },
+    "Finish": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finish"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Готово"
+          }
+        }
+      }
+    },
+    "Firmware": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Firmware"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Прошивка"
+          }
+        }
+      }
+    },
+    "Firmware folder": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Firmware folder"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Папка прошивки"
+          }
+        }
+      }
+    },
+    "Firmware is not set up yet.": {
+      "comment": "Model.swift, Setup.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Firmware is not set up yet."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Прошивка ещё не указана."
+          }
+        }
+      }
+    },
+    "Firmware: missing": {
+      "comment": "Setup.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Firmware: missing"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Прошивка: нет"
+          }
+        }
+      }
+    },
+    "Folder": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Folder"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Папка"
+          }
+        }
+      }
+    },
+    "Found on this Mac (Ryujinx / Ryubing / yuzu…)": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Found on this Mac (Ryujinx / Ryubing / yuzu…)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Найдено на этом Mac (Ryujinx / Ryubing / yuzu…)"
+          }
+        }
+      }
+    },
+    "Game": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Game"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Игра"
+          }
+        }
+      }
+    },
+    "Game folder (recommended)": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Game folder (recommended)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Папка с игрой (рекомендуется)"
+          }
+        }
+      }
+    },
+    "General": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "General"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Общие"
+          }
+        }
+      }
+    },
+    "Get Xcode in the App Store": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Get Xcode in the App Store"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xcode в App Store"
+          }
+        }
+      }
+    },
+    "Go straight to the Library to connect Cloud sync, restore keys from Vault, or manage games. You can set up keys and firmware anytime in Settings.": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Go straight to the Library to connect Cloud sync, restore keys from Vault, or manage games. You can set up keys and firmware anytime in Settings."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Перейти в библиотеку, чтобы подключить облако, восстановить ключи из сейфа или управлять играми. Ключи и прошивку можно настроить позже в Настройках."
+          }
+        }
+      }
+    },
+    "Google Drive": {
+      "comment": "CloudSync.swift, Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google Drive"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google Диск"
+          }
+        }
+      }
+    },
+    "Google Drive for Desktop not found in ~/Library/CloudStorage.": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google Drive for Desktop not found in ~/Library/CloudStorage."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google Диск для Mac не найден в ~/Library/CloudStorage."
+          }
+        }
+      }
+    },
+    "Hidden": {
+      "comment": "LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hidden"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Скрыто"
+          }
+        }
+      }
+    },
+    "Hidden from library; files kept": {
+      "comment": "CLI.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hidden from library; files kept"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Скрыто из библиотеки; файлы сохранены"
+          }
+        }
+      }
+    },
+    "Host": {
+      "comment": "RemoteView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Host"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Хост"
+          }
+        }
+      }
+    },
+    "I understand and will only use my own legally obtained dumps": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "I understand and will only use my own legally obtained dumps"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Понимаю и использую только свои законно полученные дампы"
+          }
+        }
+      }
+    },
+    "Import Save": {
+      "comment": "Library.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import Save"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Импорт сохранения"
+          }
+        }
+      }
+    },
+    "Import Save…": {
+      "comment": "LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import Save…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Импортировать сохранение…"
+          }
+        }
+      }
+    },
+    "In cloud": {
+      "comment": "LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In cloud"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В облаке"
+          }
+        }
+      }
+    },
+    "Install Metal Toolchain": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Install Metal Toolchain"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Установить Metal Toolchain"
+          }
+        }
+      }
+    },
+    "Join": {
+      "comment": "RemoteView.swift, Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Join"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Присоединиться"
+          }
+        }
+      }
+    },
+    "Join a game over local network": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Join a game over local network"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Присоединиться к игре по локальной сети"
+          }
+        }
+      }
+    },
+    "Join over local network": {
+      "comment": "RemoteView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Join over local network"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Присоединиться по локальной сети"
+          }
+        }
+      }
+    },
+    "Keep local": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep local"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Оставить локальную"
+          }
+        }
+      }
+    },
+    "Keys": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keys"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ключи"
+          }
+        }
+      }
+    },
+    "Keys & Cloud": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keys & Cloud"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ключи и облако"
+          }
+        }
+      }
+    },
+    "Keys and firmware": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keys and firmware"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ключи и прошивка"
+          }
+        }
+      }
+    },
+    "Keys and firmware settings": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keys and firmware settings"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Настройки ключей и прошивки"
+          }
+        }
+      }
+    },
+    "Keys and firmware verified": {
+      "comment": "Model.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keys and firmware verified"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ключи и прошивка проверены"
+          }
+        }
+      }
+    },
+    "Keys are not set up yet.": {
+      "comment": "Setup.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keys are not set up yet."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ключи ещё не указаны."
+          }
+        }
+      }
+    },
+    "Keys are physical positions (any country/layout; never characters): Enter/J=A, K/Space=B, I=X, U=Y, WASD=stick, F/T/H/G=D-pad, Esc/Tab=Minus. Click = touchscreen at cursor. Key 7 = mouse-look.": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keys are physical positions (any country/layout; never characters): Enter/J=A, K/Space=B, I=X, U=Y, WASD=stick, F/T/H/G=D-pad, Esc/Tab=Minus. Click = touchscreen at cursor. Key 7 = mouse-look."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Клавиши — физические позиции (любая страна/раскладка; не буквы): Enter/J=A, K/Пробел=B, I=X, U=Y, WASD=стик, F/T/H/G=крест, Esc/Tab=Minus. Клик = тачскрин в точке курсора. Клавиша 7 = обзор мышью."
+          }
+        }
+      }
+    },
+    "Keys are required to verify stored firmware.": {
+      "comment": "Model.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keys are required to verify stored firmware."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Для проверки прошивки нужны рабочие ключи."
+          }
+        }
+      }
+    },
+    "Keys: OK": {
+      "comment": "Setup.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keys: OK"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ключи: OK"
+          }
+        }
+      }
+    },
+    "Keys: missing": {
+      "comment": "Setup.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keys: missing"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ключи: нет"
+          }
+        }
+      }
+    },
+    "LAN IP:port (e.g. 192.168.1.10:42420)": {
+      "comment": "RemoteView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LAN IP:port (e.g. 192.168.1.10:42420)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Локальный IP:порт (напр. 192.168.1.10:42420)"
+          }
+        }
+      }
+    },
+    "Language": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Language"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Язык"
+          }
+        }
+      }
+    },
+    "Last played: ": {
+      "comment": "LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last played: "
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Последний запуск: "
+          }
+        }
+      }
+    },
+    "Last sync: ": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last sync: "
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Последняя синхронизация: "
+          }
+        }
+      }
+    },
+    "Later": {
+      "comment": "AppUpdater.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Later"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Позже"
+          }
+        }
+      }
+    },
+    "Launch": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Launch"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Запустить"
+          }
+        }
+      }
+    },
+    "Legal notice": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Legal notice"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Правовое уведомление"
+          }
+        }
+      }
+    },
+    "Library": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Library"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Библиотека"
+          }
+        }
+      }
+    },
+    "Library actions": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Library actions"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Действия библиотеки"
+          }
+        }
+      }
+    },
+    "Library: ": {
+      "comment": "Builder.swift, CLI.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Library: "
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Библиотека: "
+          }
+        }
+      }
+    },
+    "Loading library…": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loading library…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Загрузка библиотеки…"
+          }
+        }
+      }
+    },
+    "Local prod.keys are not set up; nothing to export.": {
+      "comment": "SetupVault.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Local prod.keys are not set up; nothing to export."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Локальные prod.keys не настроены; экспортировать нечего."
+          }
+        }
+      }
+    },
+    "Local: ": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Local: "
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Локальная: "
+          }
+        }
+      }
+    },
+    "Locate .app…": {
+      "comment": "LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Locate .app…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Указать .app…"
+          }
+        }
+      }
+    },
+    "Log file will appear after the first game launch.": {
+      "comment": "LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Log file will appear after the first game launch."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Журнал появится после первого запуска игры."
+          }
+        }
+      }
+    },
+    "Log…": {
+      "comment": "LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Log…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Журнал…"
+          }
+        }
+      }
+    },
+    "Looking for Xcode…": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Looking for Xcode…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Поиск Xcode…"
+          }
+        }
+      }
+    },
+    "Master passphrase": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Master passphrase"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Мастер-фраза"
+          }
+        }
+      }
+    },
+    "Master passphrase must be at least 8 characters.": {
+      "comment": "SetupVault.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Master passphrase must be at least 8 characters."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Мастер-фраза должна быть не короче 8 символов."
+          }
+        }
+      }
+    },
+    "Metal shader compiler": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Metal shader compiler"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Компилятор шейдеров Metal"
+          }
+        }
+      }
+    },
+    "Metal: no Xcode": {
+      "comment": "Toolchain.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Metal: no Xcode"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Metal: нет Xcode"
+          }
+        }
+      }
+    },
+    "Metal: toolchain not installed": {
+      "comment": "Toolchain.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Metal: toolchain not installed"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Metal: нет Metal Toolchain"
+          }
+        }
+      }
+    },
+    "More actions": {
+      "comment": "LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "More actions"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ещё"
+          }
+        }
+      }
+    },
+    "Mouse click = touchscreen (language menu, on-screen buttons).": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mouse click = touchscreen (language menu, on-screen buttons)."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Клик мыши = сенсорный экран (меню языка, экранные кнопки)."
+          }
+        }
+      }
+    },
+    "Move to Trash": {
+      "comment": "LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move to Trash"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Переместить в Корзину"
+          }
+        }
+      }
+    },
+    "Moved game": {
+      "comment": "Snapshots.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Moved game"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Перемещённая игра"
+          }
+        }
+      }
+    },
+    "NSP/XCI + update + DLC auto-detected": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "NSP/XCI + update + DLC auto-detected"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "NSP/XCI + обновление + DLC подхватываются сами"
+          }
+        }
+      }
+    },
+    "NUP TOC SHA-256 mismatch": {
+      "comment": "NxNative.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "NUP TOC SHA-256 mismatch"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "несовпадение SHA-256 TOC NUP"
+          }
+        }
+      }
+    },
+    "NUP TOC/data regions invalid": {
+      "comment": "NxNative.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "NUP TOC/data regions invalid"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "некорректные области TOC/данных NUP"
+          }
+        }
+      }
+    },
+    "NUP base without main.npdm among several programs": {
+      "comment": "NxNative.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "NUP base without main.npdm among several programs"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "base без main.npdm среди нескольких программ NUP"
+          }
+        }
+      }
+    },
+    "NUP directory cycle": {
+      "comment": "NxNative.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "NUP directory cycle"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "цикл каталогов NUP"
+          }
+        }
+      }
+    },
+    "NUP external DLC must be an --aoc-dir of numbered .img files": {
+      "comment": "Builder.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "NUP external DLC must be an --aoc-dir of numbered .img files"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "внешние DLC для NUP — каталог --aoc-dir с .img"
+          }
+        }
+      }
+    },
+    "NUP external DLC: pass one --aoc-dir folder": {
+      "comment": "Builder.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "NUP external DLC: pass one --aoc-dir folder"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "для NUP укажите один каталог --aoc-dir"
+          }
+        }
+      }
+    },
+    "NUP has damaged main.npdm": {
+      "comment": "NxNative.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "NUP has damaged main.npdm"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "в NUP повреждён main.npdm"
+          }
+        }
+      }
+    },
+    "NUP has duplicate update versions": {
+      "comment": "NxNative.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "NUP has duplicate update versions"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "в NUP дублируются версии обновлений"
+          }
+        }
+      }
+    },
+    "NUP has multiple base packages for one program": {
+      "comment": "NxNative.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "NUP has multiple base packages for one program"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "в NUP несколько base-пакетов одной программы"
+          }
+        }
+      }
+    },
+    "NUP has no base game (need base or standalone updates)": {
+      "comment": "NxNative.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "NUP has no base game (need base or standalone updates)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "в NUP нет базовой игры (нужен base или standalone updates)"
+          }
+        }
+      }
+    },
+    "NUP has no loadable program (exefs/main.npdm)": {
+      "comment": "NxNative.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "NUP has no loadable program (exefs/main.npdm)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "в NUP нет загружаемой программы (exefs/main.npdm)"
+          }
+        }
+      }
+    },
+    "NUP has two programs of the same index": {
+      "comment": "NxNative.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "NUP has two programs of the same index"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "в NUP две программы с одним индексом"
+          }
+        }
+      }
+    },
+    "NUP packages of different applications": {
+      "comment": "NxNative.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "NUP packages of different applications"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "в NUP пакеты разных приложений"
+          }
+        }
+      }
+    },
+    "NUP selected version has no romfs (own or base)": {
+      "comment": "NxNative.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "NUP selected version has no romfs (own or base)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "у выбранной версии NUP нет romfs (своего или base)"
+          }
+        }
+      }
+    },
+    "NUP selected version incomplete (exefs/main + main.npdm)": {
+      "comment": "NxNative.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "NUP selected version incomplete (exefs/main + main.npdm)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "выбранная версия NUP неполная (exefs/main + main.npdm)"
+          }
+        }
+      }
+    },
+    "NUP title ID unverified — pass --title-id": {
+      "comment": "NxNative.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "NUP title ID unverified — pass --title-id"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ID тайтла NUP не подтверждён — укажите --title-id"
+          }
+        }
+      }
+    },
+    "NUP truncated or incomplete download": {
+      "comment": "NxNative.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "NUP truncated or incomplete download"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "NUP обрезан или скачан не полностью"
+          }
+        }
+      }
+    },
+    "NUP update of version 0": {
+      "comment": "NxNative.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "NUP update of version 0"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "в NUP обновление версии 0"
+          }
+        }
+      }
+    },
+    "Native Tactics · Join": {
+      "comment": "RemoteView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Native Tactics · Join"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Native Tactics · Присоединиться"
+          }
+        }
+      }
+    },
+    "Network connection failed. Check Wi-Fi / local network and try again.": {
+      "comment": "FriendlyError.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Network connection failed. Check Wi-Fi / local network and try again."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ошибка сетевого подключения. Проверьте Wi-Fi или локальную сеть и повторите."
+          }
+        }
+      }
+    },
+    "Network request timed out. Try again later.": {
+      "comment": "FriendlyError.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Network request timed out. Try again later."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Превышено время ожидания сети. Повторите позже."
+          }
+        }
+      }
+    },
+    "Next": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Next"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Далее"
+          }
+        }
+      }
+    },
+    "No conflicts.": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No conflicts."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Конфликтов нет."
+          }
+        }
+      }
+    },
+    "No emulator keys found": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No emulator keys found"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ключей эмуляторов не найдено"
+          }
+        }
+      }
+    },
+    "No engine for this title": {
+      "comment": "Engines.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No engine for this title"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нет движка для этой игры"
+          }
+        }
+      }
+    },
+    "No game, keys or firmware needed. Video only; no audio. WASD: left stick · arrows: D-pad · Space/Enter: south · Esc: east · Q/E: L1/R1. Mouse stays local.": {
+      "comment": "RemoteView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No game, keys or firmware needed. Video only; no audio. WASD: left stick · arrows: D-pad · Space/Enter: south · Esc: east · Q/E: L1/R1. Mouse stays local."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Игра, ключи и прошивка не нужны. Только видео, без звука. WASD: левый стик · стрелки: крестовина · Пробел/Enter: south · Esc: east · Q/E: L1/R1. Мышь остаётся локальной."
+          }
+        }
+      }
+    },
+    "No internet connection.": {
+      "comment": "FriendlyError.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No internet connection."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нет подключения к интернету."
+          }
+        }
+      }
+    },
+    "No vault file yet.": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No vault file yet."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Файла сейфа пока нет."
+          }
+        }
+      }
+    },
+    "Not enough free disk space. Free up a few gigabytes and try again.": {
+      "comment": "FriendlyError.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not enough free disk space. Free up a few gigabytes and try again."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Недостаточно свободного места на диске. Освободите несколько гигабайт и повторите."
+          }
+        }
+      }
+    },
+    "Not found": {
+      "comment": "LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not found"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не найдено"
+          }
+        }
+      }
+    },
+    "Notice": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Notice"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Уведомление"
+          }
+        }
+      }
+    },
+    "Only local network (LAN) addresses are allowed.": {
+      "comment": "RemoteView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only local network (LAN) addresses are allowed."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Разрешены только адреса локальной сети (LAN)."
+          }
+        }
+      }
+    },
+    "Only the copies in Application Support are removed; your original files stay where they are.": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only the copies in Application Support are removed; your original files stay where they are."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Удаляются только копии в Application Support; ваши исходные файлы остаются на месте."
+          }
+        }
+      }
+    },
+    "Only the encrypted vault file in iCloud/Google Drive is removed. Local keys stay.": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only the encrypted vault file in iCloud/Google Drive is removed. Local keys stay."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Удаляется только зашифрованный файл сейфа в iCloud/Google Drive. Локальные ключи остаются."
+          }
+        }
+      }
+    },
+    "Open Library (set up later)": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Library (set up later)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Открыть библиотеку (настроить позже)"
+          }
+        }
+      }
+    },
+    "Open Saves Folder": {
+      "comment": "LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Saves Folder"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Открыть папку сохранений"
+          }
+        }
+      }
+    },
+    "Open Settings…": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Settings…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Открыть настройки…"
+          }
+        }
+      }
+    },
+    "Open the release page on GitHub to see the full changelog.": {
+      "comment": "AppUpdater.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open the release page on GitHub to see the full changelog."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Откройте страницу релиза на GitHub, чтобы посмотреть полный список изменений."
+          }
+        }
+      }
+    },
+    "Optional encrypted copy of your keys and firmware for your other Macs. Encrypted on this device with your master passphrase; without the passphrase recovery is impossible. Off by default — Cloud sync never uploads keys or firmware.": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Optional encrypted copy of your keys and firmware for your other Macs. Encrypted on this device with your master passphrase; without the passphrase recovery is impossible. Off by default — Cloud sync never uploads keys or firmware."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Опциональная зашифрованная копия ключей и прошивки для ваших других Mac. Шифруется на устройстве вашей мастер-фразой; без фразы восстановить невозможно. Выключено по умолчанию — облачная синхронизация ключи и прошивку не загружает."
+          }
+        }
+      }
+    },
+    "Output folder": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Output folder"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Папка для приложения"
+          }
+        }
+      }
+    },
+    "Overwrite": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Overwrite"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Перезаписать"
+          }
+        }
+      }
+    },
+    "Overwrite the existing cloud vault?": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Overwrite the existing cloud vault?"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Перезаписать существующий облачный сейф?"
+          }
+        }
+      }
+    },
+    "Pairing…": {
+      "comment": "RemoteView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pairing…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подключение…"
+          }
+        }
+      }
+    },
+    "Partial sync": {
+      "comment": "CloudSync.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Partial sync"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Частичная синхронизация"
+          }
+        }
+      }
+    },
+    "Preparing upload…": {
+      "comment": "Library.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preparing upload…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подготовка выгрузки…"
+          }
+        }
+      }
+    },
+    "Preview unavailable: ": {
+      "comment": "CloudSync.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preview unavailable: "
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Предпросмотр недоступен: "
+          }
+        }
+      }
+    },
+    "Private storage operation failed.": {
+      "comment": "SecureStore.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Private storage operation failed."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ошибка частного хранилища."
+          }
+        }
+      }
+    },
+    "Profile": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Profile"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Профиль"
+          }
+        }
+      }
+    },
+    "Provider changed; enable sync to confirm.": {
+      "comment": "CloudSync.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Provider changed; enable sync to confirm."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Облако изменено; включите синхронизацию для подтверждения."
+          }
+        }
+      }
+    },
+    "Re-add": {
+      "comment": "LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Re-add"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вернуть"
+          }
+        }
+      }
+    },
+    "Re-validate": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Re-validate"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверить заново"
+          }
+        }
+      }
+    },
+    "Reading…": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reading…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Чтение…"
+          }
+        }
+      }
+    },
+    "Ready — your native app is built": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ready — your native app is built"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Готово — нативное приложение собрано"
+          }
+        }
+      }
+    },
+    "Release Notes on GitHub": {
+      "comment": "AppUpdater.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Release Notes on GitHub"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Релиз на GitHub"
+          }
+        }
+      }
+    },
+    "Remove from list": {
+      "comment": "LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove from list"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Убрать из списка"
+          }
+        }
+      }
+    },
+    "Remove the stored keys and firmware copies?": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove the stored keys and firmware copies?"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Удалить сохранённые копии ключей и прошивки?"
+          }
+        }
+      }
+    },
+    "Replace App": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Replace App"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Заменить приложение"
+          }
+        }
+      }
+    },
+    "Replace existing app?": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Replace existing app?"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Заменить существующее приложение?"
+          }
+        }
+      }
+    },
+    "Replace local set": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Replace local set"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Заменить локальный комплект"
+          }
+        }
+      }
+    },
+    "Replace the local keys and firmware?": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Replace the local keys and firmware?"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Заменить локальные ключи и прошивку?"
+          }
+        }
+      }
+    },
+    "Replace…": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Replace…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Заменить…"
+          }
+        }
+      }
+    },
+    "Rescan": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rescan"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Найти игры"
+          }
+        }
+      }
+    },
+    "Reset": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reset"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сбросить"
+          }
+        }
+      }
+    },
+    "Reset…": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reset…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сбросить…"
+          }
+        }
+      }
+    },
+    "Restore": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Восстановить"
+          }
+        }
+      }
+    },
+    "Restore from cloud vault": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore from cloud vault"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Восстановить из облачного сейфа"
+          }
+        }
+      }
+    },
+    "Restore from cloud vault…": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore from cloud vault…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Восстановить из облачного сейфа…"
+          }
+        }
+      }
+    },
+    "Restore from vault…": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore from vault…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Восстановить из сейфа…"
+          }
+        }
+      }
+    },
+    "Restore this copy": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore this copy"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Восстановить эту копию"
+          }
+        }
+      }
+    },
+    "Restored from vault.": {
+      "comment": "Model.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restored from vault."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Восстановлено из сейфа."
+          }
+        }
+      }
+    },
+    "Run: NativeTactics --cli --setup-keys prod.keys": {
+      "comment": "CLI.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Run: NativeTactics --cli --setup-keys prod.keys"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выполните: NativeTactics --cli --setup-keys prod.keys"
+          }
+        }
+      }
+    },
+    "Save": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сохранить"
+          }
+        }
+      }
+    },
+    "Save data exceeds the 256 MB safety limit.": {
+      "comment": "SaveTransfer.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save data exceeds the 256 MB safety limit."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Размер сохранения превышает лимит безопасности 256 МБ."
+          }
+        }
+      }
+    },
+    "Save folder is unavailable for this game.": {
+      "comment": "SaveTransfer.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save folder is unavailable for this game."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Папка сохранений недоступна для этой игры."
+          }
+        }
+      }
+    },
+    "Save log…": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save log…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сохранить журнал…"
+          }
+        }
+      }
+    },
+    "Save to cloud vault": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save to cloud vault"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сохранить в облачный сейф"
+          }
+        }
+      }
+    },
+    "Save to vault…": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save to vault…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сохранить в сейф…"
+          }
+        }
+      }
+    },
+    "Saves": {
+      "comment": "LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saves"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сохранения"
+          }
+        }
+      }
+    },
+    "Saves, library and achievements only. Keys and firmware are never uploaded.": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saves, library and achievements only. Keys and firmware are never uploaded."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Только сохранения, библиотека и достижения. Ключи и прошивка никогда не загружаются."
+          }
+        }
+      }
+    },
+    "Scanning for games…": {
+      "comment": "LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scanning for games…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ищем игры…"
+          }
+        }
+      }
+    },
+    "Search again": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search again"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Искать снова"
+          }
+        }
+      }
+    },
+    "Searching local network…": {
+      "comment": "RemoteView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Searching local network…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Поиск в локальной сети…"
+          }
+        }
+      }
+    },
+    "Secret achievement": {
+      "comment": "Achievements.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Secret achievement"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Секретное достижение"
+          }
+        }
+      }
+    },
+    "Selected app belongs to a different game.": {
+      "comment": "Library.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selected app belongs to a different game."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выбранное приложение относится к другой игре."
+          }
+        }
+      }
+    },
+    "Settings": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Settings"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Настройки"
+          }
+        }
+      }
+    },
+    "Shortcut ready: ": {
+      "comment": "LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shortcut ready: "
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ярлык готов: "
+          }
+        }
+      }
+    },
+    "Shortcuts": {
+      "comment": "LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shortcuts"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ярлыки"
+          }
+        }
+      }
+    },
+    "Show hidden": {
+      "comment": "LibraryView.swift, Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show hidden"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Показать скрытые"
+          }
+        }
+      }
+    },
+    "Show hidden games to see them on the shelf again.": {
+      "comment": "LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show hidden games to see them on the shelf again."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Включите показ скрытых игр, чтобы вернуть их на полку."
+          }
+        }
+      }
+    },
+    "Show in Finder": {
+      "comment": "LibraryView.swift, Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show in Finder"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Показать в Finder"
+          }
+        }
+      }
+    },
+    "Show log in Finder": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show log in Finder"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Журнал в Finder"
+          }
+        }
+      }
+    },
+    "Starting download…": {
+      "comment": "Library.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Starting download…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Начало загрузки…"
+          }
+        }
+      }
+    },
+    "Storage key unavailable; keys need to be chosen again. Unlock the login keychain and retry, or reset setup.": {
+      "comment": "SecureStore.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Storage key unavailable; keys need to be chosen again. Unlock the login keychain and retry, or reset setup."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ключ хранилища недоступен; укажите ключи заново. Разблокируйте связку входа и повторите либо сбросьте настройку."
+          }
+        }
+      }
+    },
+    "Stored firmware is incomplete; choose it again.": {
+      "comment": "Setup.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stored firmware is incomplete; choose it again."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сохранённая прошивка неполная; выберите её заново."
+          }
+        }
+      }
+    },
+    "Supported profile": {
+      "comment": "Engines.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Supported profile"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Поддерживаемый профиль"
+          }
+        }
+      }
+    },
+    "Supported upstream (manual build, not in this builder yet)": {
+      "comment": "Engines.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Supported upstream (manual build, not in this builder yet)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Поддерживается в апстриме (ручная сборка, в сборщике пока нет)"
+          }
+        }
+      }
+    },
+    "Sync complete": {
+      "comment": "CloudSync.swift, Snapshots.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sync complete"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Синхронизация завершена"
+          }
+        }
+      }
+    },
+    "Sync now": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sync now"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Синхронизировать сейчас"
+          }
+        }
+      }
+    },
+    "System": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "System"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Системный"
+          }
+        }
+      }
+    },
+    "The cloud save could not be restored while preserving local-only files. The local save was kept.": {
+      "comment": "CloudSync.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The cloud save could not be restored while preserving local-only files. The local save was kept."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Облачное сохранение нельзя восстановить с сохранением всех локальных файлов. Локальное сохранение сохранено."
+          }
+        }
+      }
+    },
+    "The destination folder or file no longer exists (the drive may have been disconnected or the folder moved).": {
+      "comment": "FriendlyError.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The destination folder or file no longer exists (the drive may have been disconnected or the folder moved)."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Папка или файл назначения больше не существуют (возможно, диск отключили или папку переместили)."
+          }
+        }
+      }
+    },
+    "The destination volume is read-only. Choose another folder.": {
+      "comment": "FriendlyError.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The destination volume is read-only. Choose another folder."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Диск назначения доступен только для чтения. Выберите другую папку."
+          }
+        }
+      }
+    },
+    "The game could not be opened.": {
+      "comment": "Library.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The game could not be opened."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось открыть игру."
+          }
+        }
+      }
+    },
+    "The game still builds and runs, but its first start is slower: the shaders are compiled on this Mac (again after moving the app).": {
+      "comment": "Toolchain.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The game still builds and runs, but its first start is slower: the shaders are compiled on this Mac (again after moving the app)."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Игра всё равно соберётся и запустится, но первый запуск будет медленнее: шейдеры компилируются на этом Mac (и снова после перемещения приложения)."
+          }
+        }
+      }
+    },
+    "The selected folder or archive contains no save files.": {
+      "comment": "SaveTransfer.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The selected folder or archive contains no save files."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выбранная папка или архив не содержит файлов сохранений."
+          }
+        }
+      }
+    },
+    "The stored copy of the keys is gone; please choose prod.keys again.": {
+      "comment": "Setup.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The stored copy of the keys is gone; please choose prod.keys again."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сохранённая копия ключей пропала; укажите prod.keys заново."
+          }
+        }
+      }
+    },
+    "The stored keys are invalid: ": {
+      "comment": "Setup.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The stored keys are invalid: "
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сохранённые ключи неверны: "
+          }
+        }
+      }
+    },
+    "The stored keys changed on disk; please choose prod.keys again.": {
+      "comment": "Setup.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The stored keys changed on disk; please choose prod.keys again."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сохранённые ключи изменились на диске; укажите prod.keys заново."
+          }
+        }
+      }
+    },
+    "This Mac already has keys or firmware. Restoring from the vault will replace them.": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This Mac already has keys or firmware. Restoring from the vault will replace them."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "На этом Mac уже есть ключи или прошивка. Восстановление из сейфа заменит их."
+          }
+        }
+      }
+    },
+    "This app is not in the library.": {
+      "comment": "Library.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This app is not in the library."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Этого приложения нет в библиотеке."
+          }
+        }
+      }
+    },
+    "This game has no save files yet.": {
+      "comment": "SaveTransfer.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This game has no save files yet."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "У этой игры пока нет файлов сохранений."
+          }
+        }
+      }
+    },
+    "Title ID (16 hex)": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Title ID (16 hex)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Title ID (16 hex)"
+          }
+        }
+      }
+    },
+    "Uninstall from this Mac?": {
+      "comment": "LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uninstall from this Mac?"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Удалить игру с этого Mac?"
+          }
+        }
+      }
+    },
+    "Uninstall from this Mac…": {
+      "comment": "LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uninstall from this Mac…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Удалить с этого Mac…"
+          }
+        }
+      }
+    },
+    "Update": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Обновление"
+          }
+        }
+      }
+    },
+    "Update NSP (optional)": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update NSP (optional)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Обновление NSP (необяз.)"
+          }
+        }
+      }
+    },
+    "Update archive…": {
+      "comment": "LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update archive…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Обновить архив…"
+          }
+        }
+      }
+    },
+    "Update in all clouds…": {
+      "comment": "LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update in all clouds…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Обновить во всех облаках…"
+          }
+        }
+      }
+    },
+    "Update in cloud…": {
+      "comment": "LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update in cloud…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Обновить в облаке…"
+          }
+        }
+      }
+    },
+    "Updates": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Updates"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Обновления"
+          }
+        }
+      }
+    },
+    "Upload": {
+      "comment": "LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Upload"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выгрузить"
+          }
+        }
+      }
+    },
+    "Upload game to cloud?": {
+      "comment": "LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Upload game to cloud?"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выгрузить игру в облако?"
+          }
+        }
+      }
+    },
+    "Upload to all clouds…": {
+      "comment": "LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Upload to all clouds…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выгрузить во все облака…"
+          }
+        }
+      }
+    },
+    "Use": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Использовать"
+          }
+        }
+      }
+    },
+    "Vault deleted.": {
+      "comment": "Model.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vault deleted."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сейф удалён."
+          }
+        }
+      }
+    },
+    "Vault exceeds the size limit.": {
+      "comment": "SetupVault.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vault exceeds the size limit."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сейф превышает допустимый размер."
+          }
+        }
+      }
+    },
+    "Vault file operation failed.": {
+      "comment": "SetupVault.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vault file operation failed."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ошибка операции с файлом сейфа."
+          }
+        }
+      }
+    },
+    "Vault payload failed safety checks.": {
+      "comment": "SetupVault.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vault payload failed safety checks."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Содержимое сейфа не прошло проверки безопасности."
+          }
+        }
+      }
+    },
+    "Vault saved.": {
+      "comment": "Model.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vault saved."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сейф сохранён."
+          }
+        }
+      }
+    },
+    "Verifying integrity (SHA-256)…": {
+      "comment": "CloudAppStore.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verifying integrity (SHA-256)…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверка целостности (SHA-256)…"
+          }
+        }
+      }
+    },
+    "Version": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Version"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Версия"
+          }
+        }
+      }
+    },
+    "What's New": {
+      "comment": "LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What's New"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Что нового"
+          }
+        }
+      }
+    },
+    "What's New in Native Tactics": {
+      "comment": "AppUpdater.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What's New in Native Tactics"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Что нового в Native Tactics"
+          }
+        }
+      }
+    },
+    "What's New…": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What's New…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Что нового…"
+          }
+        }
+      }
+    },
+    "With Xcode's Metal Toolchain, Native Tactics compiles the game's shaders into the app while building, so the first start (and a moved app) needs no shader compiling. It is part of Xcode and cannot be included in Native Tactics (Apple's licence). Built games never need Xcode or the toolchain.": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "With Xcode's Metal Toolchain, Native Tactics compiles the game's shaders into the app while building, so the first start (and a moved app) needs no shader compiling. It is part of Xcode and cannot be included in Native Tactics (Apple's licence). Built games never need Xcode or the toolchain."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "С Metal Toolchain из Xcode Native Tactics компилирует шейдеры игры прямо в приложение при сборке — первому запуску (и перемещённому приложению) не нужно их компилировать. Toolchain входит в Xcode и не может поставляться вместе с Native Tactics (лицензия Apple). Собранным играм Xcode и toolchain не нужны."
+          }
+        }
+      }
+    },
+    "Wrong passphrase or the vault file is corrupt.": {
+      "comment": "SetupVault.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wrong passphrase or the vault file is corrupt."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Неверная мастер-фраза или файл сейфа повреждён."
+          }
+        }
+      }
+    },
+    "Your games belong here": {
+      "comment": "LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your games belong here"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Здесь будут ваши игры"
+          }
+        }
+      }
+    },
+    "Your host's game appears here": {
+      "comment": "RemoteView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your host's game appears here"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Здесь появится игра хоста"
+          }
+        }
+      }
+    },
+    "add-on content (DLC)": {
+      "comment": "Inspector.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "add-on content (DLC)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "дополнение (DLC)"
+          }
+        }
+      }
+    },
+    "base game": {
+      "comment": "Inspector.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "base game"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "базовая игра"
+          }
+        }
+      }
+    },
+    "boots": {
+      "comment": "Profiles.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "boots"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "запускается"
+          }
+        }
+      }
+    },
+    "broken": {
+      "comment": "Profiles.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "broken"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "не работает"
+          }
+        }
+      }
+    },
+    "build": {
+      "comment": "CLI.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "build"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "сборка"
+          }
+        }
+      }
+    },
+    "cannot read the file": {
+      "comment": "Keys.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "cannot read the file"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "не удаётся прочитать файл"
+          }
+        }
+      }
+    },
+    "cloud": {
+      "comment": "Library.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "cloud"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "облака"
+          }
+        }
+      }
+    },
+    "compatibility": {
+      "comment": "CLI.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "compatibility"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "совместимость"
+          }
+        }
+      }
+    },
+    "continuing without it": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "continuing without it"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "продолжаем без него"
+          }
+        }
+      }
+    },
+    "could not create env-file": {
+      "comment": "NxNative.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "could not create env-file"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "не удалось создать env-file"
+          }
+        }
+      }
+    },
+    "could not write env-file": {
+      "comment": "NxNative.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "could not write env-file"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "не удалось записать env-file"
+          }
+        }
+      }
+    },
+    "dump builds use the folder as-is; do not attach separate update/DLC as nsp-links": {
+      "comment": "Builder.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "dump builds use the folder as-is; do not attach separate update/DLC as nsp-links"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "dump собирается из папки как есть; отдельные update/DLC в nsp-links не кладём"
+          }
+        }
+      }
+    },
+    "firmware": {
+      "comment": "CLI.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "firmware"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "прошивка"
+          }
+        }
+      }
+    },
+    "firmware: not set up (": {
+      "comment": "CLI.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "firmware: not set up ("
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "прошивка: не указана ("
+          }
+        }
+      }
+    },
+    "firmware: stored copy": {
+      "comment": "CLI.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "firmware: stored copy"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "прошивка: сохранённая копия"
+          }
+        }
+      }
+    },
+    "found": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "found"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "найден"
+          }
+        }
+      }
+    },
+    "game": {
+      "comment": "CLI.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "game"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "игра"
+          }
+        }
+      }
+    },
+    "header_key missing or not 32 bytes": {
+      "comment": "Keys.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "header_key missing or not 32 bytes"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "нет header_key или он не 32 байта"
+          }
+        }
+      }
+    },
+    "iCloud Drive is not available on this Mac.": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iCloud Drive is not available on this Mac."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iCloud Drive недоступен на этом Mac."
+          }
+        }
+      }
+    },
+    "in-game": {
+      "comment": "Profiles.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "in-game"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "в игре"
+          }
+        }
+      }
+    },
+    "inspection unavailable": {
+      "comment": "Inspector.swift, Setup.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "inspection unavailable"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "чтение недоступно"
+          }
+        }
+      }
+    },
+    "keys": {
+      "comment": "CLI.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "keys"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ключи"
+          }
+        }
+      }
+    },
+    "keys: skipped (Switch 2 NUP/dump)": {
+      "comment": "CLI.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "keys: skipped (Switch 2 NUP/dump)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ключи: пропущены (Switch 2 NUP/dump)"
+          }
+        }
+      }
+    },
+    "keys: stored copy": {
+      "comment": "CLI.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "keys: stored copy"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ключи: сохранённая копия"
+          }
+        }
+      }
+    },
+    "keys: stored copy (optional)": {
+      "comment": "CLI.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "keys: stored copy (optional)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ключи: сохранённая копия (необяз.)"
+          }
+        }
+      }
+    },
+    "macOS denied access to this folder. Check System Settings → Privacy & Security → Files and Folders.": {
+      "comment": "FriendlyError.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS denied access to this folder. Check System Settings → Privacy & Security → Files and Folders."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS запретила доступ к этой папке. Проверьте «Системные настройки → Конфиденциальность и безопасность → Файлы и папки»."
+          }
+        }
+      }
+    },
+    "malformed NUP file record": {
+      "comment": "NxNative.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "malformed NUP file record"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "повреждённая запись файла NUP"
+          }
+        }
+      }
+    },
+    "malformed NUP package root": {
+      "comment": "NxNative.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "malformed NUP package root"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "повреждённый корень пакета NUP"
+          }
+        }
+      }
+    },
+    "malformed NUP table of contents": {
+      "comment": "NxNative.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "malformed NUP table of contents"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "повреждённая таблица содержимого NUP"
+          }
+        }
+      }
+    },
+    "newer": {
+      "comment": "LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "newer"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "новее"
+          }
+        }
+      }
+    },
+    "no engine with a Python environment for inspection (check Settings)": {
+      "comment": "Inspector.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "no engine with a Python environment for inspection (check Settings)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "нет движка с Python-окружением для чтения (см. Настройки)"
+          }
+        }
+      }
+    },
+    "no firmware version found (is this an unpacked firmware NCA folder?)": {
+      "comment": "Setup.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "no firmware version found (is this an unpacked firmware NCA folder?)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "не найдена версия прошивки (это папка с NCA прошивки?)"
+          }
+        }
+      }
+    },
+    "no key_area_key_application_XX": {
+      "comment": "Keys.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "no key_area_key_application_XX"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "нет key_area_key_application_XX"
+          }
+        }
+      }
+    },
+    "no master_key_XX": {
+      "comment": "Keys.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "no master_key_XX"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "нет master_key_XX"
+          }
+        }
+      }
+    },
+    "no titlekek_XX (needed for NSP)": {
+      "comment": "Keys.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "no titlekek_XX (needed for NSP)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "нет titlekek_XX (нужны для NSP)"
+          }
+        }
+      }
+    },
+    "none": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "none"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "нет"
+          }
+        }
+      }
+    },
+    "not a valid NUP (missing NUP file)": {
+      "comment": "NxNative.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "not a valid NUP (missing NUP file)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "неверный NUP (нет файла NUP)"
+          }
+        }
+      }
+    },
+    "not a valid NUP (missing NUP header)": {
+      "comment": "NxNative.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "not a valid NUP (missing NUP header)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "неверный NUP (нет заголовка NUP)"
+          }
+        }
+      }
+    },
+    "not a valid NUP (too short)": {
+      "comment": "NxNative.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "not a valid NUP (too short)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "неверный NUP (слишком короткий)"
+          }
+        }
+      }
+    },
+    "not a valid dump (need exefs/main + main.npdm + romfs; newest update must be complete)": {
+      "comment": "NxNative.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "not a valid dump (need exefs/main + main.npdm + romfs; newest update must be complete)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "неверный dump (нужны exefs/main + main.npdm + romfs; старшее обновление должно быть полным)"
+          }
+        }
+      }
+    },
+    "not configured": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "not configured"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "не настроен"
+          }
+        }
+      }
+    },
+    "not enough disk space": {
+      "comment": "Setup.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "not enough disk space"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "мало места на диске"
+          }
+        }
+      }
+    },
+    "not found": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "not found"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "не найден"
+          }
+        }
+      }
+    },
+    "not selected": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "not selected"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "не выбрано"
+          }
+        }
+      }
+    },
+    "outdated": {
+      "comment": "LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "outdated"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "устарело"
+          }
+        }
+      }
+    },
+    "pick the base game": {
+      "comment": "Model.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "pick the base game"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "выберите базовую игру"
+          }
+        }
+      }
+    },
+    "playable": {
+      "comment": "Profiles.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "playable"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "играбельно"
+          }
+        }
+      }
+    },
+    "prod.keys are required for Switch 1 packages": {
+      "comment": "Builder.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "prod.keys are required for Switch 1 packages"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "для пакетов Switch 1 нужны prod.keys"
+          }
+        }
+      }
+    },
+    "prod.keys are required for this input": {
+      "comment": "Builder.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "prod.keys are required for this input"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "для этого входа нужны prod.keys"
+          }
+        }
+      }
+    },
+    "prod.keys from your own console (Lockpick_RCM). title.keys is optional. You choose them once: a private copy is kept for every later build.": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "prod.keys from your own console (Lockpick_RCM). title.keys is optional. You choose them once: a private copy is kept for every later build."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "prod.keys с вашей консоли (Lockpick_RCM). title.keys — по желанию. Указываются один раз: личная копия хранится для всех следующих сборок."
+          }
+        }
+      }
+    },
+    "profile": {
+      "comment": "CLI.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "profile"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "профиль"
+          }
+        }
+      }
+    },
+    "ready": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ready"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "готов"
+          }
+        }
+      }
+    },
+    "set up keys first (--setup-keys prod.keys)": {
+      "comment": "CLI.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "set up keys first (--setup-keys prod.keys)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "сначала настройте ключи (--setup-keys prod.keys)"
+          }
+        }
+      }
+    },
+    "shader corpus": {
+      "comment": "CLI.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "shader corpus"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "записанные шейдеры"
+          }
+        }
+      }
+    },
+    "stored": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "stored"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "сохранён"
+          }
+        }
+      }
+    },
+    "stored firmware is incomplete": {
+      "comment": "Setup.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "stored firmware is incomplete"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "сохранённая прошивка неполная"
+          }
+        }
+      }
+    },
+    "stored keys and firmware copies removed (your source files untouched)": {
+      "comment": "CLI.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "stored keys and firmware copies removed (your source files untouched)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "сохранённые копии ключей и прошивки удалены (исходные файлы не тронуты)"
+          }
+        }
+      }
+    },
+    "the copied firmware does not verify": {
+      "comment": "Setup.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "the copied firmware does not verify"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "скопированная прошивка не проходит проверку"
+          }
+        }
+      }
+    },
+    "the firmware lacks the shared-font packages": {
+      "comment": "Setup.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "the firmware lacks the shared-font packages"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "в прошивке нет пакетов системных шрифтов"
+          }
+        }
+      }
+    },
+    "the update does not belong to this game": {
+      "comment": "Model.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "the update does not belong to this game"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "обновление не от этой игры"
+          }
+        }
+      }
+    },
+    "this NUP already has embedded DLC; do not pass --aoc-dir": {
+      "comment": "Builder.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "this NUP already has embedded DLC; do not pass --aoc-dir"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "в этом NUP уже есть встроенные DLC; --aoc-dir не передавайте"
+          }
+        }
+      }
+    },
+    "this title cannot be built here": {
+      "comment": "Builder.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "this title cannot be built here"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "эту игру здесь собрать нельзя"
+          }
+        }
+      }
+    },
+    "title.keys (optional)": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "title.keys (optional)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "title.keys (необяз.)"
+          }
+        }
+      }
+    },
+    "too many env-file entries": {
+      "comment": "NxNative.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "too many env-file entries"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "слишком много переменных в env-file"
+          }
+        }
+      }
+    },
+    "unknown": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "unknown"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "неизвестно"
+          }
+        }
+      }
+    },
+    "unreadable NUP": {
+      "comment": "NxNative.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "unreadable NUP"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "нечитаемый NUP"
+          }
+        }
+      }
+    },
+    "unsupported NUP file codec": {
+      "comment": "NxNative.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "unsupported NUP file codec"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "неподдерживаемый кодек файла NUP"
+          }
+        }
+      }
+    },
+    "unsupported NUP format version": {
+      "comment": "NxNative.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "unsupported NUP format version"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "неподдерживаемая версия NUP"
+          }
+        }
+      }
+    },
+    "unsupported NUP header": {
+      "comment": "NxNative.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "unsupported NUP header"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "неподдерживаемый заголовок NUP"
+          }
+        }
+      }
+    },
+    "up to date": {
+      "comment": "LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "up to date"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "актуальна"
+          }
+        }
+      }
+    },
+    "update": {
+      "comment": "Inspector.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "update"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "обновление"
+          }
+        }
+      }
+    },
+    "version not found": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "version not found"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "версия не найдена"
+          }
+        }
+      }
+    },
+    "• No keys, firmware or games are included in this app or its engines.": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "• No keys, firmware or games are included in this app or its engines."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "• В приложении и движках нет ключей, прошивки и игр."
+          }
+        }
+      }
+    },
+    "• The built apps are for your personal use only; do not share them — they contain game data.": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "• The built apps are for your personal use only; do not share them — they contain game data."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "• Собранные приложения — только для личного использования; не распространяйте их: внутри данные игры."
+          }
+        }
+      }
+    },
+    "• This is an independent project, unaffiliated with console manufacturers.": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "• This is an independent project, unaffiliated with console manufacturers."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "• Это независимый проект, не связанный с производителями консолей."
+          }
+        }
+      }
+    },
+    "• You supply your own dumps: prod.keys, firmware and game files dumped from your own console and cartridges / purchases.": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "• You supply your own dumps: prod.keys, firmware and game files dumped from your own console and cartridges / purchases."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "• Вы используете только собственные дампы: prod.keys, прошивку и файлы игр со своей консоли и своих картриджей / покупок."
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

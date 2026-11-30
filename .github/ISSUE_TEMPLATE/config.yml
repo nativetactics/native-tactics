@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: GitHub Discussions / Обсуждения и совместимость игр
+    url: https://github.com/nativetactics/native-tactics/discussions
+    about: Ask questions, share game test results, or discuss ideas / Вопросы, отчёты по играм и идеи

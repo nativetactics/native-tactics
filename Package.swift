@@ -1,0 +1,11 @@
+// swift-tools-version:5.9
+import PackageDescription
+
+let package = Package(
+    name: "NativeTactics",
+    platforms: [.macOS(.v14)],
+    targets: [
+        .target(name: "RemoteWire", path: "Sources/RemoteWire", publicHeadersPath: "include", linkerSettings: [.linkedFramework("Security")]),
+        .executableTarget(name: "NativeTactics", dependencies: ["RemoteWire"], path: "Sources/NativeTactics")
+    ]
+)

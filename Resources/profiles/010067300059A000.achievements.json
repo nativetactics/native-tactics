@@ -1,0 +1,514 @@
+{
+  "schema": 1,
+  "titleId": "010067300059A000",
+  "rulesVersion": 1,
+  "aggregation": "bestSlot",
+  "achievements": [
+    {
+      "id": "encounters_1",
+      "title": {
+        "ru": "Первый результат",
+        "en": "First result"
+      },
+      "desc": {
+        "ru": "Завершить первый бой.",
+        "en": "Complete your first encounter."
+      },
+      "hidden": false,
+      "icon": "flag.checkered",
+      "rule": {
+        "op": "count",
+        "path": [
+          "world",
+          "EncounterManager",
+          "myCompletedEncounters",
+          "*"
+        ],
+        "gte": 1
+      },
+      "progress": true
+    },
+    {
+      "id": "encounters_10",
+      "title": {
+        "ru": "В ритме",
+        "en": "In the rhythm"
+      },
+      "desc": {
+        "ru": "Завершить 10 боёв в одном файле.",
+        "en": "Complete 10 encounters in one save slot."
+      },
+      "hidden": false,
+      "icon": "flag.checkered",
+      "rule": {
+        "op": "count",
+        "path": [
+          "world",
+          "EncounterManager",
+          "myCompletedEncounters",
+          "*"
+        ],
+        "gte": 10
+      },
+      "progress": true
+    },
+    {
+      "id": "encounters_30",
+      "title": {
+        "ru": "Тактический опыт",
+        "en": "Tactical experience"
+      },
+      "desc": {
+        "ru": "Завершить 30 боёв в одном файле.",
+        "en": "Complete 30 encounters in one save slot."
+      },
+      "hidden": false,
+      "icon": "flag.checkered",
+      "rule": {
+        "op": "count",
+        "path": [
+          "world",
+          "EncounterManager",
+          "myCompletedEncounters",
+          "*"
+        ],
+        "gte": 30
+      },
+      "progress": true
+    },
+    {
+      "id": "encounters_60",
+      "title": {
+        "ru": "Большая практика",
+        "en": "Well practised"
+      },
+      "desc": {
+        "ru": "Завершить 60 боёв в одном файле.",
+        "en": "Complete 60 encounters in one save slot."
+      },
+      "hidden": false,
+      "icon": "flag.checkered",
+      "rule": {
+        "op": "count",
+        "path": [
+          "world",
+          "EncounterManager",
+          "myCompletedEncounters",
+          "*"
+        ],
+        "gte": 60
+      },
+      "progress": true
+    },
+    {
+      "id": "chapters_1",
+      "title": {
+        "ru": "Начало пути",
+        "en": "A beginning"
+      },
+      "desc": {
+        "ru": "Завершить первую главу.",
+        "en": "Complete your first chapter."
+      },
+      "hidden": false,
+      "icon": "book.closed",
+      "rule": {
+        "op": "gte",
+        "path": [
+          "summaries",
+          "*",
+          "myChaptersCompletedCount"
+        ],
+        "gte": 1
+      },
+      "progress": true
+    },
+    {
+      "id": "chapters_9",
+      "title": {
+        "ru": "Девять страниц",
+        "en": "Nine pages"
+      },
+      "desc": {
+        "ru": "Завершить 9 глав в одном файле.",
+        "en": "Complete 9 chapters in one save slot."
+      },
+      "hidden": false,
+      "icon": "book.closed",
+      "rule": {
+        "op": "gte",
+        "path": [
+          "summaries",
+          "*",
+          "myChaptersCompletedCount"
+        ],
+        "gte": 9
+      },
+      "progress": true
+    },
+    {
+      "id": "chapters_18",
+      "title": {
+        "ru": "На полпути",
+        "en": "Half a notebook"
+      },
+      "desc": {
+        "ru": "Завершить 18 глав в одном файле.",
+        "en": "Complete 18 chapters in one save slot."
+      },
+      "hidden": false,
+      "icon": "book.closed",
+      "rule": {
+        "op": "gte",
+        "path": [
+          "summaries",
+          "*",
+          "myChaptersCompletedCount"
+        ],
+        "gte": 18
+      },
+      "progress": true
+    },
+    {
+      "id": "chapters_27",
+      "title": {
+        "ru": "Долгий маршрут",
+        "en": "A long route"
+      },
+      "desc": {
+        "ru": "Завершить 27 глав в одном файле.",
+        "en": "Complete 27 chapters in one save slot."
+      },
+      "hidden": false,
+      "icon": "book.closed",
+      "rule": {
+        "op": "gte",
+        "path": [
+          "summaries",
+          "*",
+          "myChaptersCompletedCount"
+        ],
+        "gte": 27
+      },
+      "progress": true
+    },
+    {
+      "id": "chapters_36",
+      "title": {
+        "ru": "Полная тетрадь",
+        "en": "A full notebook"
+      },
+      "desc": {
+        "ru": "Завершить 36 глав в одном файле.",
+        "en": "Complete 36 chapters in one save slot."
+      },
+      "hidden": true,
+      "icon": "book.closed",
+      "rule": {
+        "op": "gte",
+        "path": [
+          "summaries",
+          "*",
+          "myChaptersCompletedCount"
+        ],
+        "gte": 36
+      },
+      "progress": true
+    },
+    {
+      "id": "grade3_1",
+      "title": {
+        "ru": "Оценка III",
+        "en": "Grade III"
+      },
+      "desc": {
+        "ru": "Получить оценку 3 или выше в одной главе.",
+        "en": "Earn a grade of 3 or higher in one chapter."
+      },
+      "hidden": false,
+      "icon": "star",
+      "rule": {
+        "op": "count",
+        "path": [
+          "slot",
+          "ChapterDataHistory",
+          "myChapterData",
+          "*",
+          1
+        ],
+        "gte": 1,
+        "where": {
+          "op": "gte",
+          "path": [
+            "bestTier"
+          ],
+          "gte": 3
+        }
+      },
+      "progress": true
+    },
+    {
+      "id": "grade3_10",
+      "title": {
+        "ru": "Ровная серия",
+        "en": "Consistent results"
+      },
+      "desc": {
+        "ru": "Получить оценку 3 или выше в 10 главах.",
+        "en": "Earn a grade of 3 or higher in 10 chapters."
+      },
+      "hidden": false,
+      "icon": "star",
+      "rule": {
+        "op": "count",
+        "path": [
+          "slot",
+          "ChapterDataHistory",
+          "myChapterData",
+          "*",
+          1
+        ],
+        "gte": 10,
+        "where": {
+          "op": "gte",
+          "path": [
+            "bestTier"
+          ],
+          "gte": 3
+        }
+      },
+      "progress": true
+    },
+    {
+      "id": "grade3_30",
+      "title": {
+        "ru": "Мастер записей",
+        "en": "An impressive record"
+      },
+      "desc": {
+        "ru": "Получить оценку 3 или выше в 30 главах.",
+        "en": "Earn a grade of 3 or higher in 30 chapters."
+      },
+      "hidden": false,
+      "icon": "star",
+      "rule": {
+        "op": "count",
+        "path": [
+          "slot",
+          "ChapterDataHistory",
+          "myChapterData",
+          "*",
+          1
+        ],
+        "gte": 30,
+        "where": {
+          "op": "gte",
+          "path": [
+            "bestTier"
+          ],
+          "gte": 3
+        }
+      },
+      "progress": true
+    },
+    {
+      "id": "skills_1",
+      "title": {
+        "ru": "Первые умения",
+        "en": "First skills"
+      },
+      "desc": {
+        "ru": "Выбрать первый навык команды в одном файле.",
+        "en": "Pick your first team skill in one save slot."
+      },
+      "hidden": false,
+      "icon": "sparkles",
+      "rule": {
+        "op": "count",
+        "path": [
+          "slot",
+          "GPM",
+          "myChoices",
+          "*",
+          "mySkills",
+          "*"
+        ],
+        "gte": 1
+      },
+      "progress": true
+    },
+    {
+      "id": "skills_4",
+      "title": {
+        "ru": "План развития",
+        "en": "A growth plan"
+      },
+      "desc": {
+        "ru": "Выбрать 4 навыка команды в одном файле.",
+        "en": "Pick 4 team skills in one save slot."
+      },
+      "hidden": false,
+      "icon": "sparkles",
+      "rule": {
+        "op": "count",
+        "path": [
+          "slot",
+          "GPM",
+          "myChoices",
+          "*",
+          "mySkills",
+          "*"
+        ],
+        "gte": 4
+      },
+      "progress": true
+    },
+    {
+      "id": "skills_12",
+      "title": {
+        "ru": "Набор приёмов",
+        "en": "A versatile toolkit"
+      },
+      "desc": {
+        "ru": "Выбрать 12 навыков команды в одном файле.",
+        "en": "Pick 12 team skills in one save slot."
+      },
+      "hidden": false,
+      "icon": "sparkles",
+      "rule": {
+        "op": "count",
+        "path": [
+          "slot",
+          "GPM",
+          "myChoices",
+          "*",
+          "mySkills",
+          "*"
+        ],
+        "gte": 12
+      },
+      "progress": true
+    },
+    {
+      "id": "challenge_1",
+      "title": {
+        "ru": "Проверка сил",
+        "en": "Testing your skills"
+      },
+      "desc": {
+        "ru": "Завершить одно испытание.",
+        "en": "Complete one challenge."
+      },
+      "hidden": false,
+      "icon": "target",
+      "rule": {
+        "op": "gte",
+        "path": [
+          "summaries",
+          "*",
+          "myChallengesCompletedCount"
+        ],
+        "gte": 1
+      },
+      "progress": true
+    },
+    {
+      "id": "collectible_1",
+      "title": {
+        "ru": "Внимательный взгляд",
+        "en": "A keen eye"
+      },
+      "desc": {
+        "ru": "Найти один коллекционный предмет.",
+        "en": "Find one collectible."
+      },
+      "hidden": false,
+      "icon": "magnifyingglass",
+      "rule": {
+        "op": "gte",
+        "path": [
+          "summaries",
+          "*",
+          "myCollectiblesCount"
+        ],
+        "gte": 1
+      },
+      "progress": true
+    },
+    {
+      "id": "dlc_records_1",
+      "title": {
+        "ru": "Другой берег",
+        "en": "Another shore"
+      },
+      "desc": {
+        "ru": "Завершить первую главу дополнительного приключения.",
+        "en": "Complete your first chapter of the bonus adventure."
+      },
+      "hidden": true,
+      "icon": "leaf",
+      "rule": {
+        "op": "count",
+        "path": [
+          "dlc",
+          "ChapterDataHistory",
+          "myChapterData",
+          "*",
+          1
+        ],
+        "gte": 1
+      },
+      "progress": true
+    },
+    {
+      "id": "dlc_records_10",
+      "title": {
+        "ru": "Островной журнал",
+        "en": "An island journal"
+      },
+      "desc": {
+        "ru": "Завершить 10 глав дополнительного приключения.",
+        "en": "Complete 10 chapters of the bonus adventure."
+      },
+      "hidden": true,
+      "icon": "leaf",
+      "rule": {
+        "op": "count",
+        "path": [
+          "dlc",
+          "ChapterDataHistory",
+          "myChapterData",
+          "*",
+          1
+        ],
+        "gte": 10
+      },
+      "progress": true
+    },
+    {
+      "id": "dlc_records_19",
+      "title": {
+        "ru": "Дальний горизонт",
+        "en": "A distant horizon"
+      },
+      "desc": {
+        "ru": "Завершить 19 глав дополнительного приключения.",
+        "en": "Complete 19 chapters of the bonus adventure."
+      },
+      "hidden": true,
+      "icon": "leaf",
+      "rule": {
+        "op": "count",
+        "path": [
+          "dlc",
+          "ChapterDataHistory",
+          "myChapterData",
+          "*",
+          1
+        ],
+        "gte": 19
+      },
+      "progress": true
+    }
+  ]
+}

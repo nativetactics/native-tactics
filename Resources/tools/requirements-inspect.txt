@@ -1,0 +1,2 @@
+# Python for the wizard's read-only inspection (tools/inspect_game.py); same pin as the engine's requirements.txt
+cryptography==50.0.2

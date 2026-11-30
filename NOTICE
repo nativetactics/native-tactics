@@ -1,0 +1,25 @@
+Native Tactics is an independent project. It is not affiliated with, endorsed by,
+or sponsored by Nintendo, nor by the authors of seedds/nxnative,
+ly05010419/MacNativeGames, or fxgl/steamac.
+
+This repository includes a macOS wizard/launcher (Swift) and optional engine
+overlay sources:
+
+- Primary engine integration targets seedds/nxnative (MIT License).
+  The nxnative keyboard patch under Resources/tools/nxnative contains code based
+  on seedds/nxnative; its MIT license is included alongside the patch.
+
+- Parts of Resources/profiles/*/engine-overlay are derived from
+  ly05010419/MacNativeGames, which is licensed under the MIT License.
+  See LICENSE.
+
+- Build receipt (.inputs.json), localization catalog validation, performance
+  summary, and offline diagnostic report designs were inspired by engineering
+  practices in fxgl/steamac and implemented from scratch in Swift/Python.
+
+- Replacement controller/keyboard glyphs under
+  Resources/profiles/*/glyph-sets/extra/ are from Kenney. See Kenney-License.txt
+  in that folder.
+
+This repository does not include games, encryption keys, firmware, ROM dumps,
+or save data. You must supply those from hardware and purchases you own.

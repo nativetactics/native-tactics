@@ -1,0 +1,134 @@
+import Foundation
+
+/// Small subprocess helper: streams merged stdout/stderr line by line, returns the exit status.
+enum Sh {
+    @discardableResult
+    static func run(_ argv: [String], env: [String: String]? = nil, cwd: String? = nil, onLine: ((String) -> Void)? = nil) -> Int32 {
+        let p = Process(); p.executableURL = URL(fileURLWithPath: argv[0]); p.arguments = Array(argv.dropFirst())
+        if let env { p.environment = env }
+        if let cwd { p.currentDirectoryURL = URL(fileURLWithPath: cwd) }
+        let pipe = Pipe(); p.standardOutput = pipe; p.standardError = pipe
+        do { try p.run() } catch { onLine?("ERROR: \(argv[0]): \(error.localizedDescription)"); return 127 }
+        let d = pipe.fileHandleForReading.readDataToEndOfFile(); p.waitUntilExit()
+        for l in String(decoding: d, as: UTF8.self).split(separator: "\n") { onLine?(String(l)) }
+        return p.terminationStatus
+    }
+    static func ok(_ argv: [String]) -> Bool { FileManager.default.isExecutableFile(atPath: argv[0]) && run(argv) == 0 }
+}
+
+/// Python for the wizard itself (inspection, RomFS patches). The engine checkout's own .venv may point at a removed
+/// interpreter (Homebrew python3.14 → 3.15), so the wizard keeps a managed venv in Application Support and rebuilds it
+/// when it no longer starts. Never touches the engine checkout.
+enum PythonEnv {
+    static let dirs = ["/opt/homebrew/bin", "/usr/local/bin", "/Library/Frameworks/Python.framework/Versions/Current/bin"]
+    /// python3.15 / python3.14 with compression.zstd (the SDF/RomFS tools read zstd with the standard library).
+    static var base: String? {
+        if let c = cachedBase { return c }
+        for v in ["python3.15", "python3.14"] { for d in dirs {
+            let p = (d as NSString).appendingPathComponent(v)
+            if Sh.ok([p, "-c", "import compression.zstd"]) { cachedBase = p; return p }
+        } }
+        return nil
+    }
+    private static var cachedBase: String?
+    private static var cachedInspector: String?
+    static var venv: URL { Paths.sub("python").appendingPathComponent("venv") }
+    static func healthy(_ py: String, imports: String = "cryptography, compression.zstd") -> Bool { Sh.ok([py, "-c", "import \(imports)"]) }
+
+    /// Managed venv with cryptography (pinned in tools/requirements-inspect.txt); created or rebuilt on demand.
+    static func inspector(onLine: ((String) -> Void)? = nil) -> String? {
+        if let c = cachedInspector { return c }
+        let py = venv.appendingPathComponent("bin/python").path
+        if healthy(py) { cachedInspector = py; return py }
+        guard let b = base else { onLine?("python: no python3.15/3.14 with compression.zstd (brew install python@3.15)"); return nil }
+        onLine?("python: (re)creating \(venv.path) from \(b)")
+        guard Sh.run([b, "-m", "venv", "--clear", venv.path], onLine: onLine) == 0 else { return nil }
+        let req = Paths.resources.appendingPathComponent("tools/requirements-inspect.txt").path
+        guard Sh.run([py, "-m", "pip", "install", "--disable-pip-version-check", "-q", "-r", req], onLine: onLine) == 0, healthy(py) else { return nil }
+        cachedInspector = py; return py
+    }
+
+    /// The engine creates <work>/venv only when venv/bin/python is missing; a venv whose interpreter was removed
+    /// (dangling symlink, or one that no longer starts) must go so the engine rebuilds it with an existing Python.
+    @discardableResult
+    static func repairWorkVenv(_ work: String, onLine: ((String) -> Void)? = nil) -> Bool {
+        let fm = FileManager.default
+        let v = (work as NSString).appendingPathComponent("venv")
+        guard (try? fm.attributesOfItem(atPath: v)) != nil else { return false }
+        let py = (v as NSString).appendingPathComponent("bin/python")
+        if Sh.ok([py, "-c", "import sys"]) { return false }
+        let target = (try? fm.destinationOfSymbolicLink(atPath: py)) ?? "?"
+        onLine?(L.t("work venv is broken (bin/python → \(target)); removing it so the engine recreates it",
+                    "venv рабочей папки сломан (bin/python → \(target)); удаляю, движок создаст заново"))
+        try? fm.removeItem(atPath: v)
+        let link = (work as NSString).appendingPathComponent("totk/.venv")   // engine links tree/.venv → ../venv
+        if (try? fm.destinationOfSymbolicLink(atPath: link)) != nil, !fm.fileExists(atPath: link) { try? fm.removeItem(atPath: link) }
+        return true
+    }
+}
+
+/// Profile app_overlay: title-specific runtime/engine files and RomFS patches on top of the generic engine build.
+enum ProfileOverlay {
+    static let heavy = ["extracted", "rewritten", "build", "analysis", ".venv", "tooling", "user-data"]
+
+    /// Copy of the engine checkout without game data/build output, with the profile's engine_overlay on top.
+    static func derivedEngine(_ e: EngineManifest, profile: GameProfile, profileDir: URL, onLine: @escaping (String) -> Void) throws -> String? {
+        guard let rel = profile.app_overlay?.engine_overlay else { return nil }
+        let overlay = profileDir.appendingPathComponent(rel)
+        guard FileManager.default.fileExists(atPath: overlay.path) else { throw BuildError.message("engine overlay missing: \(overlay.path)") }
+        let dst = Paths.sub("engines-src").appendingPathComponent("\(e.id)-\(profile.title_id.uppercased())")
+        var args = ["/usr/bin/rsync", "-a", "--delete", "--exclude=.git", "--exclude=__pycache__", "--exclude=.DS_Store"]
+        for h in heavy { args.append("--exclude=/games/*/\(h)") }
+        args += [e.path + "/", dst.path + "/"]
+        onLine(L.t("derived engine: \(e.path) + \(overlay.path) → \(dst.path)", "производный движок: \(e.path) + \(overlay.path) → \(dst.path)"))
+        guard Sh.run(args, onLine: onLine) == 0 else { throw BuildError.message("rsync engine → \(dst.path) failed") }
+        guard Sh.run(["/usr/bin/rsync", "-a", "--exclude=.DS_Store", overlay.path + "/", dst.path + "/"], onLine: onLine) == 0 else {
+            throw BuildError.message("rsync overlay → \(dst.path) failed")
+        }
+        var head = ""
+        Sh.run(["/usr/bin/git", "-C", e.path, "rev-parse", "HEAD"]) { head = $0 }
+        if let want = profile.app_overlay?.engine_base_commit, !head.isEmpty, head != want {
+            onLine(L.t("WARNING: engine is at \(head.prefix(12)), the profile overlay was made for \(want.prefix(12))",
+                       "ВНИМАНИЕ: движок на \(head.prefix(12)), оверлей профиля сделан для \(want.prefix(12))"))
+        }
+        let stamp: [String: String] = ["engine": e.path, "engine_head": head, "overlay": overlay.path, "made": ISO8601DateFormatter().string(from: Date())]
+        if let d = try? JSONSerialization.data(withJSONObject: stamp, options: [.prettyPrinted, .sortedKeys]) {
+            try? d.write(to: dst.appendingPathComponent(".switchtomac-derived.json"))
+        }
+        return dst.path
+    }
+
+    /// After the engine built and signed the staging app: apply RomFS patches and Info.plist keys, re-sign, verify,
+    /// and run the app's own --check. Returns an error message, nil on success.
+    static func postBuild(app: String, profile: GameProfile, profileDir: URL, onLine: @escaping (String) -> Void) -> String? {
+        guard let ov = profile.app_overlay, ov.romfs_patches?.isEmpty == false || ov.info_plist?.isEmpty == false else { return nil }
+        let res = (app as NSString).appendingPathComponent("Contents/Resources/totk")
+        let fm = FileManager.default
+        for p in ov.romfs_patches ?? [] {
+            guard let py = PythonEnv.base ?? (Sh.ok(["/usr/bin/python3", "-V"]) ? "/usr/bin/python3" : nil) else { return "no python for romfs_patch.py" }
+            let out = (res as NSString).appendingPathComponent(p.into)
+            try? fm.removeItem(atPath: out)
+            onLine(L.t("RomFS patch \(p.patch) → \(p.into)", "RomFS-патч \(p.patch) → \(p.into)"))
+            let tool = Paths.resources.appendingPathComponent("tools/romfs_patch.py").path
+            if Sh.run([py, tool, "apply", "--patch", profileDir.appendingPathComponent(p.patch).path,
+                       "--romfs", (res as NSString).appendingPathComponent(p.romfs), "--out", out], onLine: onLine) != 0 {
+                return L.t("RomFS patch \(p.patch) failed (is this the same game version?)", "RomFS-патч \(p.patch) не применился (та же версия игры?)")
+            }
+        }
+        let plistURL = URL(fileURLWithPath: app).appendingPathComponent("Contents/Info.plist")
+        if let keys = ov.info_plist, !keys.isEmpty {
+            guard let d = try? Data(contentsOf: plistURL),
+                  var info = (try? PropertyListSerialization.propertyList(from: d, format: nil)) as? [String: Any] else { return "Info.plist unreadable" }
+            for (k, v) in keys { info[k] = v }
+            guard let out = try? PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0), (try? out.write(to: plistURL)) != nil else { return "Info.plist write failed" }
+            onLine("Info.plist: " + keys.keys.sorted().joined(separator: ", "))
+        }
+        if Sh.run(["/usr/bin/codesign", "--force", "--sign", "-", app], onLine: onLine) != 0 { return "codesign failed" }
+        if Sh.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", app], onLine: onLine) != 0 { return "codesign --verify failed" }
+        onLine("codesign: re-signed and verified (deep, strict)")
+        let exe = (try? PropertyListSerialization.propertyList(from: Data(contentsOf: plistURL), format: nil) as? [String: Any])?["CFBundleExecutable"] as? String ?? "TOTK"
+        let launcher = (app as NSString).appendingPathComponent("Contents/MacOS/\(exe)")
+        if Sh.run([launcher, "--check"], onLine: onLine) != 0 { return "\(exe) --check failed after the profile overlay" }
+        return nil
+    }
+}
