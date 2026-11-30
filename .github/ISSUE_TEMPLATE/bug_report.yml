@@ -50,6 +50,6 @@ body:
     attributes:
       label: Diagnostic report / Диагностический отчёт (optional / опционально)
       description: |
-        In Native Tactics, open **Settings → General → Collect Diagnostic Report…** (100% offline, PII-scrubbed ZIP) and drag-and-drop it here, or paste relevant log lines.
+        In Native Tactics, open **Settings → General → Diagnostics → Collect Diagnostic Report…** (100% offline, PII-scrubbed ZIP) and drag-and-drop it here, or paste relevant log lines.
         В Native Tactics откройте **Настройки → Общие → Собрать диагностический отчёт…** (100% офлайн, без личных путей и ключей) и перетащите ZIP сюда.
       placeholder: Drag-and-drop diagnostic ZIP or paste log excerpt...

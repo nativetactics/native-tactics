@@ -1,6 +1,6 @@
 # Native Tactics
 
-[English](README.md) · **Русский** · [Сайт](https://nativetactics.github.io/native-tactics/) · [Обсуждения](https://github.com/nativetactics/native-tactics/discussions)
+[English](README.md) · **Русский** · [Сайт](https://nativetactics.github.io/native-tactics/) · [Обсуждения](https://github.com/nativetactics/native-tactics/discussions) · [X](https://x.com/NativeTactics) · [YouTube](https://www.youtube.com/@nativetacticsapp) · [Reddit](https://www.reddit.com/user/NativeTactics)
 
 ![Native Tactics](docs/social-preview.png)
 
@@ -13,9 +13,16 @@ Native Tactics — мастер и лаунчер для macOS, который �
 В репозитории **нет** игр, ключей шифрования, прошивки и сохранений. Их нужно взять со своей консоли и из своих покупок.
 Поддержать: [Boosty](https://boosty.to/nativetactics)
 
+### Текущая сборка: v0.4.4
+- **60 fps в 1080p** в Mario + Rabbids Kingdom Battle.
+- Управление **мышью и клавиатурой**, плюс поддержка **DualSense**.
+- **Импорт сейва в один клик** (`Saves ▸`): JKSV, Checkpoint, папка сохранений Ryujinx или `.zip`, с автоматическим бэкапом текущего сейва.
+
+**Ищем тестеров!** Если у вас Mac на Apple Silicon и своя копия игры, присоединяйтесь к [теме для тестеров в r/macgaming](https://www.reddit.com/r/macgaming/comments/1y90sky/looking_for_testers_mario_rabbids_kingdom_battle/).
+
 ### Статус и обратная связь
 - Профиль и ПК-управление для **Mario + Rabbids Kingdom Battle всё ещё находятся в активном тестировании** (редкие экраны, отдельные места DLC, второй игрок на DualSense). Сетевая игра по LAN скоро появится, пока она не готова.
-- Если вы нашли баг или хотите предложить улучшение — пожалуйста, напишите в **[GitHub Issues](https://github.com/nativetactics/native-tactics/issues)**! К сообщению удобно приложить очищенный офлайн-отчёт из **Настройки → Диагностика → «Собрать диагностический отчёт…»** (личные пути и ключи туда не попадают).
+- Если вы нашли баг или хотите предложить улучшение — пожалуйста, напишите в **[GitHub Issues](https://github.com/nativetactics/native-tactics/issues)**! К сообщению удобно приложить очищенный офлайн-отчёт из **Settings → General → Diagnostics → Collect Diagnostic Report…** (личные пути и ключи туда не попадают).
 
 ### Благодарности и используемые проекты
 - **[seedds/nxnative](https://github.com/seedds/nxnative)** (лицензия MIT) — основной нативный движок трансляции Switch / Switch 2 и Metal 4.

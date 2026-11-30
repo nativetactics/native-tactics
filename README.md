@@ -1,6 +1,6 @@
 # Native Tactics
 
-**English** · [Русский](README.ru.md) · [Website](https://nativetactics.github.io/native-tactics/) · [Discussions](https://github.com/nativetactics/native-tactics/discussions)
+**English** · [Русский](README.ru.md) · [Website](https://nativetactics.github.io/native-tactics/) · [Discussions](https://github.com/nativetactics/native-tactics/discussions) · [X](https://x.com/NativeTactics) · [YouTube](https://www.youtube.com/@nativetacticsapp) · [Reddit](https://www.reddit.com/user/NativeTactics)
 
 ![Native Tactics](docs/social-preview.png)
 
@@ -14,9 +14,16 @@ This repository does **not** include games, encryption keys, firmware, or save d
 
 Support / Поддержать: [Boosty](https://boosty.to/nativetactics)
 
+### Current build: v0.4.4
+- **60 fps at 1080p** in Mario + Rabbids Kingdom Battle.
+- **Mouse & keyboard** controls plus **DualSense** support.
+- **One-click save import** (`Saves ▸`): JKSV, Checkpoint, a Ryujinx save folder or a `.zip`, with an automatic backup of your current save.
+
+**Testers wanted!** If you have an Apple Silicon Mac and your own copy of the game, join the [r/macgaming testers thread](https://www.reddit.com/r/macgaming/comments/1y90sky/looking_for_testers_mario_rabbids_kingdom_battle/).
+
 ### Status & Feedback
 - **Mario + Rabbids Kingdom Battle** profile & custom PC controls are **still under active testing** (especially rare screens, DLC edge cases, P2 DualSense). LAN Remote Play is coming soon and not ready yet.
-- Found a bug or have an idea/feature request? Please open an issue at **[GitHub Issues](https://github.com/nativetactics/native-tactics/issues)**! You can attach a scrubbed offline report from **Settings → Diagnostics → Collect Diagnostic Report…** (no personal paths or keys are included).
+- Found a bug or have an idea/feature request? Please open an issue at **[GitHub Issues](https://github.com/nativetactics/native-tactics/issues)**! You can attach a scrubbed offline report from **Settings → General → Diagnostics → Collect Diagnostic Report…** (no personal paths or keys are included).
 
 ### Credits & Upstream Projects
 - **[seedds/nxnative](https://github.com/seedds/nxnative)** (MIT License) — primary native Switch / Switch 2 runtime & Metal 4 translation engine.
