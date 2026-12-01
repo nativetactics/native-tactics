@@ -964,6 +964,7 @@ struct SettingsView: View {
     var isSheet: Bool = false
     @EnvironmentObject var locale: LocaleState
     @ObservedObject private var updater = AppUpdater.shared
+    @AppStorage(LaunchIntroPrefs.showKey) private var showLaunchIntro = true
     var paths: [String: String] { get { s.paths } nonmutating set { s.paths = newValue } }
     private var selectedTab: Binding<WizardModel.SettingsTab> {
         Binding(
@@ -1010,6 +1011,9 @@ struct SettingsView: View {
             Section(L.t("Language", "Язык")) {
                 Picker("", selection: $s.lang) { Text(L.t("System", "Системный")).tag("system"); Text("Русский").tag("ru"); Text("English").tag("en") }
                     .onChange(of: s.lang) { _, v in locale.setLanguage(v) }
+            }
+            Section(L.t("Startup", "Запуск")) {
+                Toggle(L.t("Show intro animation on launch", "Показывать заставку при запуске"), isOn: $showLaunchIntro)
             }
             if let wizard {
                 Section(L.t("Build", "Сборка")) { WorkFolderRow(m: wizard) }

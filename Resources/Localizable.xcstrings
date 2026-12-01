@@ -2265,10 +2265,16 @@
     "Enter the master passphrase. It never leaves this Mac unencrypted.": {
       "comment": "Views.swift",
       "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter the master passphrase. It never leaves this Mac unencrypted."
+          }
+        },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Введите мастер-пароль. Он никогда не покидает этот Mac в незашифрованном виде."
+            "value": "Введите мастер-фразу. Она не покидает этот Mac в открытом виде."
           }
         }
       }
@@ -5401,6 +5407,23 @@
         }
       }
     },
+    "Show intro animation on launch": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show intro animation on launch"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Показывать заставку при запуске"
+          }
+        }
+      }
+    },
     "Show log in Finder": {
       "comment": "Views.swift",
       "localizations": {
@@ -5448,6 +5471,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Начало загрузки…"
+          }
+        }
+      }
+    },
+    "Startup": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Startup"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Запуск"
           }
         }
       }

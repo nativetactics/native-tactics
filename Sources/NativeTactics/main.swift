@@ -7,10 +7,13 @@ struct NativeTacticsApp: App {
     init() { NSApplication.shared.setActivationPolicy(.regular); CloudSync.automatic() }
     var body: some Scene {
         WindowGroup("Native Tactics") {
-            ContentView(m: model)
-                .environmentObject(locale)
-                .id(locale.revision)
-                .onAppear { NSApp.activate(ignoringOtherApps: true) }
+            ZStack {
+                ContentView(m: model)
+                    .environmentObject(locale)
+                    .id(locale.revision)
+                LaunchIntroOverlay()
+            }
+            .onAppear { NSApp.activate(ignoringOtherApps: true) }
         }
         .defaultSize(width: 960, height: 640)
         .commands {

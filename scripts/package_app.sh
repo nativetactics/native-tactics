@@ -20,9 +20,13 @@ if [ "${NATIVETACTICS_RELEASE_BUILD:-0}" = 1 ]; then
   if git cat-file -e HEAD:Resources/Localizable.xcstrings 2>/dev/null; then
     git show HEAD:Resources/Localizable.xcstrings > "$APP/Contents/Resources/Localizable.xcstrings"
   fi
+  if git cat-file -e HEAD:Resources/nt-intro-glow.mp4 2>/dev/null; then
+    git show HEAD:Resources/nt-intro-glow.mp4 > "$APP/Contents/Resources/nt-intro-glow.mp4"
+  fi
 else
   cp -R Resources/engines Resources/tools Resources/profiles "$APP/Contents/Resources/"
   [ -f Resources/Localizable.xcstrings ] && cp Resources/Localizable.xcstrings "$APP/Contents/Resources/"
+  [ -f Resources/nt-intro-glow.mp4 ] && cp Resources/nt-intro-glow.mp4 "$APP/Contents/Resources/"
 fi
 # Always strip excluded game assets (never ship RomFS literals.bin or extra/ dumps in app bundles)
 rm -rf "$APP"/Contents/Resources/profiles/*/romfs-*/literals.bin \
