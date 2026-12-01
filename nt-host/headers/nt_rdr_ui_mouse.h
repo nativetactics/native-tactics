@@ -12,6 +12,7 @@ typedef enum { NT_RDR_UI_MOVE, NT_RDR_UI_DOWN, NT_RDR_UI_UP } nt_rdr_ui_mouse_ev
 bool nt_rdr_ui_mouse_active(void);
 bool nt_rdr_ui_mouse_menu_active(uint64_t now);
 void nt_rdr_ui_mouse_feed(nt_rdr_ui_mouse_event event, float x, float y, uint64_t now);
+/* Drop queued pointer input independently of the guest's menu observation. */
 void nt_rdr_ui_mouse_clear(void);
 
 #ifdef NT_RDR_UI_MOUSE_OWNER
@@ -104,7 +105,8 @@ static bool nt_swf_recent(uint64_t now, uint64_t time) {
 bool nt_rdr_ui_mouse_active(void) { return atomic_load(&nt_swf_enabled); }
 
 bool nt_rdr_ui_mouse_menu_active(uint64_t now) {
-    return nt_swf_recent(now, atomic_load(&nt_swf_last_menu));
+    uint64_t seen = atomic_load(&nt_swf_last_menu);
+    return seen && (now <= seen || now - seen <= NT_RDR_UI_FRESH_NS);
 }
 
 static void nt_swf_clear_locked(void) {
@@ -115,7 +117,6 @@ static void nt_swf_clear_locked(void) {
 }
 
 void nt_rdr_ui_mouse_clear(void) {
-    atomic_store(&nt_swf_last_menu, 0);
     if (!nt_rdr_ui_mouse_active()) return;
     pthread_mutex_lock(&nt_swf_input_lock);
     nt_swf_clear_locked();
@@ -347,7 +348,14 @@ static void nt_swf_update(NtSwfInstance *root, NtSwfContext *ctx, uint64_t now, 
     if (!nt_swf_mapped(&walk, file, sizeof *file, _Alignof(void *), VM_PROT_READ) || !file->interactive) return;
     float w = file->width, h = file->height;
     if (!(w >= 1 && w <= 16384 && h >= 1 && h <= 16384)) return;
-    if (nt_swf_member(&walk, ctx->focus, root)) atomic_store(&nt_swf_last_menu, now);
+    bool menu = nt_swf_member(&walk, ctx->focus, root);
+    if (!menu) {
+        /* Keyboard focus can be empty on the first update of an interactive movie. */
+        nt_swf_walk(&walk, root, NULL, 0);
+        menu = walk.count != 0;
+        walk.count = walk.nodes = 0;
+    }
+    if (menu) atomic_store(&nt_swf_last_menu, now);
     if (!nt_rdr_ui_mouse_active()) return;
 
     bool same = ctx == nt_swf_guest.ctx && root == nt_swf_guest.root && file == nt_swf_guest.file &&
@@ -389,7 +397,7 @@ static void nt_swf_update(NtSwfInstance *root, NtSwfContext *ctx, uint64_t now, 
     if (click || hover || nt_swf_log) {
         walk.cursor = (NtSwfPoint){point.x * w, point.y * h};
         nt_swf_walk(&walk, root, NULL, 0);
-        if (walk.top[0].hit) best = walk.top[0];
+        if (walk.count && walk.top[0].hit) best = walk.top[0];
         if (nt_swf_log) nt_swf_log_walk(&walk, best, now);
     }
     if (best.node || (edge.time && (!click || ctx->focus || edge.event == NT_RDR_UI_UP))) {

@@ -1,0 +1,198 @@
+{
+  "file": "dm/host/front_mac.m",
+  "replacements": [
+    {
+      "old": "static uint64_t g_rdr_wheel_button;\n",
+      "new": "static uint64_t g_rdr_wheel_button;\nstatic NSTimer *g_rdr_pause_timer;\n"
+    },
+    {
+      "old": "    uint64_t buttons = nt_key_mask(&g_keys) | g_mouse_look_buttons | g_rdr_wheel_button;",
+      "new": "    uint64_t buttons = nt_key_mask(&g_keys) | g_mouse_look_buttons | g_rdr_wheel_button;\n    if (g_rdr_pause_timer) buttons |= DM_BTN_PLUS;"
+    },
+    {
+      "old": "static void nt_mouse_look_release(void) {\n    nt_rdr_wheel_map_clear();\n    g_rdr_map_buttons = 0;\n    nt_rdr_ui_mouse_clear();\n    g_rdr_ui_left = 0;\n    if (!g_mouse_look_captured) return;",
+      "new": "static void nt_mouse_look_release(void) {\n    if (!g_mouse_look_captured) return;"
+    },
+    {
+      "old": "void nt_rdr_miniui_release_cursor(void *unused) {\n    (void)unused;\n    if (nt_rdr_miniui_blocks_capture(nt_rdr_miniui_mode()) && g_mouse_look_captured)\n        nt_mouse_look_release();\n}\n\nstatic void nt_mouse_look_move(NSEvent *e) {\n    if (!g_mouse_look_captured) return;\n    if (nt_rdr_miniui_blocks_capture(nt_rdr_miniui_mode())) {\n        nt_mouse_look_release();\n        return;\n    }",
+      "new": "static NtRdrMenu nt_rdr_menu(uint64_t now) {\n    NtRdrMenu fui = nt_rdr_fui_mode();\n    if (fui != NT_RDR_MENU_NONE) return fui;\n    if (nt_rdr_wheel_map_context(now) == NT_RDR_MOUSE_MAP) return NT_RDR_MENU_FUI;\n    return nt_rdr_ui_mouse_menu_active(now) ? NT_RDR_MENU_SWF : NT_RDR_MENU_NONE;\n}\n\nstatic bool nt_rdr_prepare_pointer(void) {\n    if (strcmp(DM_GAME_ID, NT_RDR_TITLE_ID)) return false;\n    uint64_t now = now_ns();\n    bool menu = nt_rdr_miniui_blocks_capture(nt_rdr_miniui_mode()) ||\n                nt_rdr_menu(now) != NT_RDR_MENU_NONE ||\n                nt_rdr_wheel_map_context(now) == NT_RDR_MOUSE_WHEEL;\n    if (menu && g_mouse_look_captured) nt_mouse_look_release();\n    return menu;\n}\n\n/* The guest observes the menu as it opens. Cursor operations stay on AppKit's thread. */\nvoid nt_rdr_menu_opened(void *unused) {\n    (void)unused;\n    uint64_t now = now_ns();\n    if (nt_rdr_pc_keys_active() && (nt_rdr_miniui_blocks_capture(nt_rdr_miniui_mode()) ||\n                                   nt_rdr_menu(now) != NT_RDR_MENU_NONE)) {\n        uint64_t before = nt_key_mask(&g_keys);\n        nt_key_set(&g_keys, 56, 0);\n        nt_key_set(&g_keys, 60, 0);\n        if (before != nt_key_mask(&g_keys)) push();\n    }\n    nt_rdr_prepare_pointer();\n}\n\nstatic void nt_rdr_pause_pulse(void) {\n    if (g_rdr_pause_timer) return;\n    g_rdr_pause_timer = [NSTimer timerWithTimeInterval:0.1 repeats:NO block:^(NSTimer *timer) {\n        (void)timer;\n        g_rdr_pause_timer = nil;\n        push();\n    }];\n    [NSRunLoop.mainRunLoop addTimer:g_rdr_pause_timer forMode:NSRunLoopCommonModes];\n    push();\n}\n\nstatic void nt_mouse_look_move(NSEvent *e) {\n    if (!g_mouse_look_captured) return;"
+    },
+    {
+      "old": "static void kbd_reset(void) {\n    if (g_rdr_menu_wheel_timer",
+      "new": "static void kbd_reset(void) {\n    [g_rdr_pause_timer invalidate];\n    g_rdr_pause_timer = nil;\n    if (g_rdr_menu_wheel_timer"
+    },
+    {
+      "old": "static void nt_rdr_prompts_keyboard(void);\nstatic void on_key",
+      "new": "static void nt_rdr_prompts_keyboard(void);\nstatic int s2pad_blocked(void);\nstatic void on_key"
+    },
+    {
+      "old": "    int b = mario_kbd ? nt_mario_key_bit(c) : key_bit(c);\n    uint64_t m = nt_rdr_pc_keys_active() ? nt_rdr_pc_key(c) :\n                 b >= 0 ? 1ull << b : (!mario_kbd && c == 49) ? DM_BTN_SHAKE : 0;\n    nt_key_set(&g_keys, c, down ? m : 0);\n    if (down && (m || c == 13 || c == 0 || c == 1 || c == 2)) {\n        nt_rdr_prompts_keyboard();\n        cursor_hide_for_input();\n    }",
+      "new": "    bool rdr_pc = nt_rdr_pc_keys_active();\n    NtRdrMiniUI mini = rdr_pc ? nt_rdr_miniui_mode() : NT_RDR_MINIUI_NONE;\n    NtRdrMenu menu = rdr_pc ? nt_rdr_menu(now_ns()) : NT_RDR_MENU_NONE;\n    int b = mario_kbd ? nt_mario_key_bit(c) : key_bit(c);\n    uint64_t m = rdr_pc ? nt_rdr_pc_key(c, mini, menu) :\n                 b >= 0 ? 1ull << b : (!mario_kbd && c == 49) ? DM_BTN_SHAKE : 0;\n    if (rdr_pc && c == 53 && down) {\n        if (s2pad_blocked()) return;\n        if (g_mouse_look_captured) nt_mouse_look_release();\n        if (m == DM_BTN_PLUS) {\n            nt_rdr_prompts_keyboard();\n            nt_rdr_pause_pulse();\n            return;\n        }\n    }\n    nt_key_set(&g_keys, c, down ? m : 0);\n    if (down && (m || c == 13 || c == 0 || c == 1 || c == 2)) {\n        nt_rdr_prompts_keyboard();\n        if (menu == NT_RDR_MENU_NONE && !nt_rdr_miniui_blocks_capture(mini)) cursor_hide_for_input();\n    }"
+    },
+    {
+      "old": "static int s2pad_blocked(void);\n/* AppKit emits flagsChanged",
+      "new": "/* AppKit emits flagsChanged"
+    },
+    {
+      "old": "    bool menu = nt_rdr_miniui_blocks_capture(mini) || nt_rdr_ui_mouse_menu_active(now_ns());\n    for (unsigned i = 0; i < sizeof keys / sizeof keys[0]; i++)\n        nt_key_set(&g_keys, keys[i], !shortcut && (i >= 2 || !menu) && (flags & masks[i]) ?\n                   nt_rdr_pc_key(keys[i]) : 0);",
+      "new": "    NtRdrMenu menu = nt_rdr_menu(now_ns());\n    for (unsigned i = 0; i < sizeof keys / sizeof keys[0]; i++)\n        nt_key_set(&g_keys, keys[i], !shortcut && (flags & masks[i]) ?\n                   nt_rdr_pc_key(keys[i], mini, menu) : 0);"
+    },
+    {
+      "old": "    return nt_rdr_ui_mouse_menu_active(now) && nt_rdr_wheel_map_context(now) == NT_RDR_MOUSE_NONE;",
+      "new": "    return nt_rdr_menu(now) != NT_RDR_MENU_NONE && nt_rdr_wheel_map_context(now) == NT_RDR_MOUSE_NONE;"
+    },
+    {
+      "old": "    if (!nt_rdr_wheel_map_active() || !g_input_on || s2pad_blocked() ||\n        nt_overlay_input_blocked() || !self.window.isKeyWindow || !NSApp.isActive) return NO;",
+      "new": "    if (!nt_rdr_wheel_map_active() || !g_input_on || s2pad_blocked() ||\n        nt_rdr_miniui_blocks_capture(nt_rdr_miniui_mode()) ||\n        nt_overlay_input_blocked() || !self.window.isKeyWindow || !NSApp.isActive) return NO;"
+    },
+    {
+      "old": "nt_rdr_wheel_map_event(kind, button, 0, 0, g_mouse_look_captured, 0, 0, 0, now_ns());",
+      "new": "nt_rdr_wheel_map_event(kind, button, 0, 0, 0, 0, 0, now_ns());"
+    },
+    {
+      "old": "    const bool captured = g_mouse_look_captured;\n    const float x = captured ? e.deltaX / half : (p.x - NSMidX(bounds)) / half;\n    const float y = captured ? -e.deltaY / half : (p.y - NSMidY(bounds)) / half;\n    if (!captured && !g_rdr_map_buttons && !NSPointInRect(p, bounds)) return NO;",
+      "new": "    const float x = (p.x - NSMidX(bounds)) / half;\n    const float y = (p.y - NSMidY(bounds)) / half;\n    if (!g_rdr_map_buttons && !NSPointInRect(p, bounds)) return NO;"
+    },
+    {
+      "old": "nt_rdr_wheel_map_event(kind, button, x, y, captured, e.deltaX, e.deltaY, scroll, now)",
+      "new": "nt_rdr_wheel_map_event(kind, button, x, y, e.deltaX, e.deltaY, scroll, now)"
+    },
+    {
+      "old": "    if (nt_rdr_mouse_active()) nt_rdr_mouse_clear();\n    if ((context == NT_RDR_MOUSE_MAP && g_mouse_look_buttons) ||\n        g_mouse_look_motion.x || g_mouse_look_motion.y) {\n        if (context == NT_RDR_MOUSE_MAP) g_mouse_look_buttons = 0;\n        g_mouse_look_motion = (nt_mouse_look_vector){0};\n        push();\n    }\n    display_sleep_touch();",
+      "new": "    display_sleep_touch();"
+    },
+    {
+      "old": "    if (!nt_rdr_ui_mouse_active() || g_mouse_look_captured || !g_input_on ||\n        s2pad_blocked()",
+      "new": "    if (!nt_rdr_ui_mouse_active() || g_mouse_look_captured || !g_input_on ||\n        nt_rdr_miniui_blocks_capture(nt_rdr_miniui_mode()) || s2pad_blocked()"
+    },
+    {
+      "old": "- (void)mouseDown:(NSEvent *)e {\n    if (nt_rdr_miniui_blocks_capture(nt_rdr_miniui_mode())) {\n        if (g_mouse_look_captured) nt_mouse_look_release();\n        return;\n    }",
+      "new": "- (void)mouseDown:(NSEvent *)e {\n    bool menu = nt_rdr_prepare_pointer();"
+    },
+    {
+      "old": "    NSRect bounds = self.bounds;\n    NSPoint p = [self convertPoint:e.locationInWindow fromView:nil];\n    const double half",
+      "new": "    if (g_mouse_look_captured) nt_mouse_look_release();\n    NSRect bounds = self.bounds;\n    NSPoint p = [self convertPoint:e.locationInWindow fromView:nil];\n    const double half"
+    },
+    {
+      "old": "    if (e.type == NSEventTypeLeftMouseDown && [self nt_rdr_ui_mouse_event:e edge:NT_RDR_UI_DOWN]) return;\n    if (g_mouse_look_enabled)",
+      "new": "    if (e.type == NSEventTypeLeftMouseDown && [self nt_rdr_ui_mouse_event:e edge:NT_RDR_UI_DOWN]) return;\n    if (menu) return;\n    if (g_mouse_look_enabled)"
+    },
+    {
+      "old": "        if (!g_mouse_look_captured) {\n            if (CGAssociateMouseAndMouseCursorPosition(false)",
+      "new": "        if (!g_mouse_look_captured) {\n            if (!strcmp(DM_GAME_ID, NT_RDR_TITLE_ID) && e.type != NSEventTypeLeftMouseDown) return;\n            if (CGAssociateMouseAndMouseCursorPosition(false)"
+    },
+    {
+      "old": "            nt_rdr_ui_mouse_clear();\n            g_mouse_look_captured = 1;",
+      "new": "            nt_rdr_ui_mouse_clear();\n            g_rdr_ui_left = 0;\n            g_rdr_map_buttons = 0;\n            g_mouse_look_captured = 1;"
+    },
+    {
+      "old": "- (void)mouseDragged:(NSEvent *)e {\n    if ([self nt_rdr_wheel_map_event:e kind:NT_RDR_POINTER_MOVE]) return;\n    if (e.type == NSEventTypeLeftMouseDragged && [self nt_rdr_ui_mouse_event:e edge:NT_RDR_UI_MOVE]) return;",
+      "new": "- (void)mouseDragged:(NSEvent *)e {\n    bool menu = nt_rdr_prepare_pointer();\n    if ([self nt_rdr_wheel_map_event:e kind:NT_RDR_POINTER_MOVE]) return;\n    if (e.type == NSEventTypeLeftMouseDragged && [self nt_rdr_ui_mouse_event:e edge:NT_RDR_UI_MOVE]) return;\n    if (menu) return;"
+    },
+    {
+      "old": "- (void)mouseUp:(NSEvent *)e {\n    if ([self nt_rdr_wheel_map_event:e kind:NT_RDR_POINTER_UP]) return;\n    if (e.type == NSEventTypeLeftMouseUp && [self nt_rdr_ui_mouse_event:e edge:NT_RDR_UI_UP]) return;",
+      "new": "- (void)mouseUp:(NSEvent *)e {\n    bool menu = nt_rdr_prepare_pointer();\n    if ([self nt_rdr_wheel_map_event:e kind:NT_RDR_POINTER_UP]) return;\n    if (e.type == NSEventTypeLeftMouseUp && [self nt_rdr_ui_mouse_event:e edge:NT_RDR_UI_UP]) return;\n    if (menu) return;"
+    },
+    {
+      "old": "- (void)mouseMoved:(NSEvent *)e {\n    if ([self nt_rdr_wheel_map_event:e kind:NT_RDR_POINTER_MOVE]) return;\n    [self nt_rdr_ui_mouse_event:e edge:NT_RDR_UI_MOVE];",
+      "new": "- (void)mouseMoved:(NSEvent *)e {\n    bool menu = nt_rdr_prepare_pointer();\n    if ([self nt_rdr_wheel_map_event:e kind:NT_RDR_POINTER_MOVE]) return;\n    [self nt_rdr_ui_mouse_event:e edge:NT_RDR_UI_MOVE];\n    if (menu) return;"
+    },
+    {
+      "old": "        nt_rdr_miniui_mode() == NT_RDR_MINIUI_NONE) {\n        g_mouse_look_buttons |= DM_BTN_RS;",
+      "new": "        !nt_rdr_prepare_pointer()) {\n        g_mouse_look_buttons |= DM_BTN_RS;"
+    },
+    {
+      "old": "- (void)scrollWheel:(NSEvent *)e {\n    NtRdrMiniUI mini",
+      "new": "- (void)scrollWheel:(NSEvent *)e {\n    nt_rdr_prepare_pointer();\n    NtRdrMiniUI mini"
+    },
+    {
+      "old": "    if (!g_mouse_look_captured) nt_rdr_wheel_map_clear();",
+      "new": "    if (!g_mouse_look_captured && !g_rdr_map_buttons) nt_rdr_wheel_map_clear();"
+    },
+    {
+      "old": "        if (g_mouse_look_enabled || nt_sparks_mouse_enabled() || nt_rdr_wheel_map_active()) win.acceptsMouseMovedEvents = YES;",
+      "new": "        if (g_mouse_look_enabled || nt_sparks_mouse_enabled() || nt_rdr_ui_mouse_active() ||\n            nt_rdr_wheel_map_active()) win.acceptsMouseMovedEvents = YES;"
+    },
+    {
+      "old": "            if (g_mouse_look_captured && e.type == NSEventTypeKeyDown && e.keyCode == 53) {",
+      "new": "            if (!nt_rdr_pc_keys_active() &&\n                g_mouse_look_captured && e.type == NSEventTypeKeyDown && e.keyCode == 53) {"
+    }
+  ],
+  "additional_files": [
+    {
+      "file": "dm/host/loader.c",
+      "replacements": [
+        {
+          "old": "static const uint8_t *g_rdr_swf_input_disabled;\nint nt_rdr_ui_mouse_pad_active(void);\n\nstatic void nt_rdr_swf_root_update(NtSwfInstance *root, NtSwfContext *ctx) {\n    if ((*g_rdr_swf_input_disabled & 1) || nt_rdr_wheel_map_context(now_ns()) == NT_RDR_MOUSE_MAP) {\n        nt_rdr_ui_mouse_clear();\n        return;\n    }\n    nt_rdr_ui_mouse_update(root, ctx, now_ns(), nt_rdr_ui_mouse_pad_active());\n}",
+          "new": "static const uint8_t *g_rdr_swf_input_disabled;\nint nt_rdr_ui_mouse_pad_active(void);\nvoid nt_rdr_menu_opened(void *unused);\n\nstatic bool nt_rdr_menu_tracking_requested(void) {\n    const char *look = getenv(\"DM_MOUSE_LOOK\");\n    return nt_rdr_pc_keys_active() || (look && !strcmp(look, \"1\"));\n}\n\nstatic void nt_rdr_swf_root_update(NtSwfInstance *root, NtSwfContext *ctx) {\n    uint64_t now = now_ns();\n    if ((*g_rdr_swf_input_disabled & 1) || nt_rdr_wheel_map_context(now) == NT_RDR_MOUSE_MAP) {\n        nt_rdr_ui_mouse_clear();\n        return;\n    }\n    bool was_open = nt_rdr_ui_mouse_menu_active(now);\n    nt_rdr_ui_mouse_update(root, ctx, now, nt_rdr_ui_mouse_pad_active());\n    if (!was_open && nt_rdr_ui_mouse_menu_active(now))\n        dispatch_async_f(dispatch_get_main_queue(), NULL, nt_rdr_menu_opened);\n}"
+        },
+        {
+          "old": "    bool track_menu = nt_rdr_pc_keys_active();",
+          "new": "    bool track_menu = nt_rdr_menu_tracking_requested();"
+        },
+        {
+          "old": "    if (nt_rdr_read_version(dm_module_dir(), version)) return;\n    bool pointer",
+          "new": "    if (nt_rdr_read_version(dm_module_dir(), version) || strcmp(version, \"1.0.7\")) return;\n    bool pointer"
+        },
+        {
+          "old": "    nt_rdr_wheel_sample(now_ns(), stick);",
+          "new": "    if (nt_rdr_wheel_sample(now_ns(), stick))\n        dispatch_async_f(dispatch_get_main_queue(), NULL, nt_rdr_menu_opened);"
+        },
+        {
+          "old": "    nt_rdr_map_sample(now_ns(), sticks, input);",
+          "new": "    if (nt_rdr_map_sample(now_ns(), sticks, input))\n        dispatch_async_f(dispatch_get_main_queue(), NULL, nt_rdr_menu_opened);"
+        },
+        {
+          "old": "    if (!nt_rdr_wheel_map_enabled(getenv(\"DM_RDR_WHEEL_MAP_MOUSE\"), getenv(\"DM_RDR_UI_MOUSE\")) ||\n        !nt_rdr_is_107()) return;",
+          "new": "    bool pointer = nt_rdr_wheel_map_enabled(getenv(\"DM_RDR_WHEEL_MAP_MOUSE\"), getenv(\"DM_RDR_UI_MOUSE\"));\n    if ((!pointer && !nt_rdr_menu_tracking_requested()) || !nt_rdr_is_107()) return;"
+        },
+        {
+          "old": "    atomic_store(&g_nt_rdr_wheel_map_active, true);",
+          "new": "    atomic_store(&g_nt_rdr_wheel_map_active, pointer);"
+        },
+        {
+          "old": "void nt_rdr_miniui_release_cursor(void *unused);\n\n",
+          "new": ""
+        },
+        {
+          "old": "dispatch_async_f(dispatch_get_main_queue(), NULL, nt_rdr_miniui_release_cursor);",
+          "new": "dispatch_async_f(dispatch_get_main_queue(), NULL, nt_rdr_menu_opened);"
+        },
+        {
+          "old": "static void nt_rdr_miniui_run(unsigned enter, uintptr_t caller) {",
+          "new": "/* The FUI update holds its manager lock at main+0x412920. Use the same\n * lookup and IsActive(1) calls as its native StartScreen and PauseMenu queries. */\nstatic bool nt_rdr_fui_active(NtSwfWalk *walk, void *manager, const char *name) {\n    void *(*lookup)(void *, const char *) = (void *)(nt_swf_text_begin + 0x4111e8);\n    void *scene = lookup(manager, name);\n    const uintptr_t *table = nt_swf_vtable(walk, scene);\n    if (!table || nt_swf_data_end - (uintptr_t)table < 0xe8 ||\n        !nt_swf_mapped(walk, table, 0xe8, _Alignof(uintptr_t), VM_PROT_READ))\n        return false;\n    unsigned (*active)(void *, unsigned) = (void *)nt_swf_method(table, 0xe0);\n    return active && (active(scene, 1) & 1);\n}\n\nstatic void nt_rdr_fui_tick(void *manager) {\n    NtSwfWalk walk = {0};\n    NtRdrMenu mode = NT_RDR_MENU_NONE;\n    if (nt_rdr_fui_active(&walk, manager, \"StartScreen2\") ||\n        nt_rdr_fui_active(&walk, manager, \"PauseMenuScene\") ||\n        nt_rdr_fui_active(&walk, manager, \"MapLayer\") ||\n        nt_rdr_fui_active(&walk, manager, \"MissionFailedMenu\") ||\n        nt_rdr_fui_active(&walk, manager, \"SatchelMenu\"))\n        mode = NT_RDR_MENU_FUI;\n    else if (nt_rdr_fui_active(&walk, manager, \"StartScreen1\"))\n        mode = NT_RDR_MENU_START;\n\n    NtRdrMenu previous = atomic_exchange(&g_nt_rdr_fui, mode);\n    if (previous != NT_RDR_MENU_NONE && mode == NT_RDR_MENU_NONE) {\n        atomic_store(&nt_swf_last_menu, 0);\n        nt_rdr_ui_mouse_clear();\n    }\n    if (previous == NT_RDR_MENU_NONE && mode != NT_RDR_MENU_NONE)\n        dispatch_async_f(dispatch_get_main_queue(), NULL, nt_rdr_menu_opened);\n}\n\nstatic void nt_rdr_fui_post_load(void) {\n    if (!nt_swf_text_begin) return;\n    const NtRdrHostHook hook = {\"NTRDRFUI\", (uintptr_t)nt_rdr_fui_tick};\n    uint8_t *slot = NULL;\n    if (!nt_rdr_bind(&hook, 1, &slot))\n        LOG(\"rdr FUI: menu callback slot unavailable\");\n}\n\nstatic void nt_rdr_miniui_run(unsigned enter, uintptr_t caller) {"
+        },
+        {
+          "old": "    nt_rdr_ui_mouse_post_load();\n    nt_rdr_prompts_post_load();",
+          "new": "    nt_rdr_ui_mouse_post_load();\n    nt_rdr_fui_post_load();\n    nt_rdr_prompts_post_load();"
+        }
+      ]
+    },
+    {
+      "file": "dm/games/01007820196A6000/patches.py",
+      "replacements": [
+        {
+          "old": "def rdr_stubs(ctx):\n",
+          "new": "_rdr_fui_sites = ((0x412920, '743640f9'),)  # locked FUI tick, after ioMapper Update\n\n\ndef rdr_fui_stubs(ctx):\n    slot = _rdr_host_slot(ctx, b'NTRDRFUI')\n    site, expected = _rdr_fui_sites[0]\n    stub = _RdrStub(ctx.here())\n\n    def observe(stub):\n        stub.emit(MOVX(0, 19), BLR(16))  # x19 is the active FUI manager\n\n    _rdr_host_hook(stub, slot, _rdr_frame, observe)\n    stub.emit(int.from_bytes(bytes.fromhex(expected), 'little'))\n    stub.emit(B(stub.here(), site + 4))\n    _rdr_emit(ctx, stub)\n    ctx.put(site, [B(site, stub.start)], 'Native Tactics: RDR FUI menu state')\n\n\ndef rdr_stubs(ctx):\n"
+        },
+        {
+          "old": "_rdr_wheel_map_sites + _rdr_miniui_sites:",
+          "new": "_rdr_wheel_map_sites + _rdr_miniui_sites + _rdr_fui_sites:"
+        },
+        {
+          "old": "    rdr_miniui_stubs(ctx)\n",
+          "new": "    rdr_miniui_stubs(ctx)\n    rdr_fui_stubs(ctx)\n"
+        }
+      ]
+    },
+    {
+      "file": "dm/host/hle_hid.c",
+      "replacements": [
+        {
+          "old": "    if ((atomic_load(&g_btn) | atomic_load(&g_sc_btn)) & menu_buttons) return 1;",
+          "new": "    // A keyboard pause/map press can still be down when the first mouse click arrives.\n    const uint64_t keyboard_nav = menu_buttons & ~((uint64_t)DM_BTN_PLUS | DM_BTN_MINUS);\n    if ((atomic_load(&g_btn) & keyboard_nav) || (atomic_load(&g_sc_btn) & menu_buttons)) return 1;"
+        }
+      ]
+    }
+  ]
+}

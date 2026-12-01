@@ -61,7 +61,11 @@ int main(void) {
     NtSwfInstance second = {.object = &b, .flags = flags, .parent = &root, .world = {1, 0, 0, 1, 0, 100}};
     root.child = &first;
     first.next = &second;
-    NtSwfContext ctx = {.file = &file, .root = &root, .focus = &first};
+    NtSwfContext ctx = {.file = &file, .root = &root};
+    tick(&ctx, false);
+    assert(nt_rdr_ui_mouse_menu_active(time_ns)); // The first visible button is known before focus.
+    ctx.focus = &first;
+    time_ns += NT_RDR_UI_FRESH_NS;
     tick(&ctx, false);
     assert(nt_rdr_ui_mouse_menu_active(time_ns));
 
@@ -90,7 +94,9 @@ int main(void) {
     feed(NT_RDR_UI_DOWN, .25f, .75f);
     tick(&ctx, false);
     nt_rdr_ui_mouse_clear();
-    assert(!nt_rdr_ui_mouse_menu_active(time_ns));
+    assert(nt_rdr_ui_mouse_menu_active(time_ns - 1));
+    assert(nt_rdr_ui_mouse_menu_active(time_ns));
+    assert(!nt_rdr_ui_mouse_menu_active(time_ns + NT_RDR_UI_FRESH_NS + 1));
     feed(NT_RDR_UI_UP, .25f, .75f);
     tick(&ctx, false);
     assert(call_count == 6 && !nt_swf_guest.pressed);

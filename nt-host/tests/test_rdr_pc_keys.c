@@ -12,21 +12,38 @@ int main(void) {
     assert(!nt_rdr_pc_keys_requested("010067300059A000", "1", "1"));
 
     // Core PC bindings
-    assert(nt_rdr_pc_key(36) == DM_BTN_A);     // Return
-    assert(nt_rdr_pc_key(15) == DM_BTN_A);     // R
-    assert(nt_rdr_pc_key(51) == DM_BTN_B);     // Backspace
-    assert(nt_rdr_pc_key(53) == DM_BTN_B);     // Esc
-    assert(nt_rdr_pc_key(56) == DM_BTN_B);     // Left Shift
-    assert(nt_rdr_pc_key(14) == DM_BTN_X);     // E
-    assert(nt_rdr_pc_key(49) == DM_BTN_Y);     // Space
-    assert(nt_rdr_pc_key(12) == DM_BTN_R);     // Q
-    assert(nt_rdr_pc_key(48) == DM_BTN_L);     // Tab
-    assert(nt_rdr_pc_key(35) == DM_BTN_PLUS);  // P
-    assert(nt_rdr_pc_key(122) == DM_BTN_PLUS); // F1
-    assert(nt_rdr_pc_key(46) == DM_BTN_MINUS); // M
-    assert(nt_rdr_pc_key(59) == DM_BTN_LS);    // Left Ctrl
-    assert(nt_rdr_pc_key(8) == DM_BTN_RS);     // C
-    assert(nt_rdr_pc_key(4) == DM_BTN_UP);     // H
+    const struct { unsigned short key; uint64_t button; } gameplay[] = {
+        {36, 0}, {76, 0}, {51, 0}, {53, DM_BTN_PLUS},
+        {15, DM_BTN_A}, {38, DM_BTN_A}, {40, DM_BTN_B},
+        {56, DM_BTN_B}, {60, DM_BTN_B}, {14, DM_BTN_X}, {49, DM_BTN_Y},
+        {12, DM_BTN_R}, {48, DM_BTN_L}, {35, DM_BTN_PLUS}, {122, DM_BTN_PLUS},
+        {46, DM_BTN_MINUS}, {59, DM_BTN_LS}, {8, DM_BTN_RS}, {4, DM_BTN_UP},
+    };
+    for (size_t i = 0; i < sizeof gameplay / sizeof gameplay[0]; i++)
+        assert(nt_rdr_pc_key(gameplay[i].key, NT_RDR_MINIUI_NONE, NT_RDR_MENU_NONE) == gameplay[i].button);
+    const struct { NtRdrMenu menu; uint64_t confirm, back; } menus[] = {
+        {NT_RDR_MENU_START, DM_BTN_PLUS, DM_BTN_B},
+        {NT_RDR_MENU_FUI, DM_BTN_A, DM_BTN_B},
+        {NT_RDR_MENU_SWF, DM_BTN_B, DM_BTN_A},
+    };
+    for (size_t i = 0; i < sizeof menus / sizeof menus[0]; i++) {
+        NtRdrMenu menu = menus[i].menu;
+        assert(nt_rdr_pc_key(36, NT_RDR_MINIUI_NONE, menu) == menus[i].confirm);
+        assert(nt_rdr_pc_key(76, NT_RDR_MINIUI_NONE, menu) == menus[i].confirm);
+        assert(nt_rdr_pc_key(51, NT_RDR_MINIUI_NONE, menu) == menus[i].back);
+        assert(nt_rdr_pc_key(53, NT_RDR_MINIUI_NONE, menu) == menus[i].back);
+        assert(nt_rdr_pc_key(56, NT_RDR_MINIUI_NONE, menu) == 0);
+        assert(nt_rdr_pc_key(60, NT_RDR_MINIUI_NONE, menu) == 0);
+    }
+    for (NtRdrMiniUI mini = NT_RDR_MINIUI_MENU; mini <= NT_RDR_MINIUI_EULA; mini++) {
+        for (NtRdrMenu menu = NT_RDR_MENU_NONE; menu <= NT_RDR_MENU_SWF; menu++) {
+            assert(nt_rdr_pc_key(36, mini, menu) == DM_BTN_A);
+            assert(nt_rdr_pc_key(76, mini, menu) == DM_BTN_A);
+            assert(nt_rdr_pc_key(51, mini, menu) == DM_BTN_B);
+            assert(nt_rdr_pc_key(53, mini, menu) == DM_BTN_B);
+            assert(nt_rdr_pc_key(56, mini, menu) == 0);
+        }
+    }
 
     // MiniUI state transitions & capture block
     assert(!nt_rdr_miniui_blocks_capture(NT_RDR_MINIUI_NONE));

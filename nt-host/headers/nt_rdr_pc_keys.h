@@ -1,4 +1,4 @@
-/* RDR Switch 1.0.7. The window publishes scroll events, the guest consumes them. */
+/* Keyboard and MiniUI input for RDR Switch 1.0.7. */
 #pragma once
 
 #include "dm_input.h"
@@ -6,18 +6,29 @@
 #include <stdbool.h>
 
 typedef enum { NT_RDR_MINIUI_NONE, NT_RDR_MINIUI_MENU, NT_RDR_MINIUI_EULA } NtRdrMiniUI;
+typedef enum { NT_RDR_MENU_NONE, NT_RDR_MENU_START, NT_RDR_MENU_FUI, NT_RDR_MENU_SWF } NtRdrMenu;
 
 static inline bool nt_rdr_pc_keys_requested(const char *title, const char *pc, const char *look) {
     const char *enabled = pc ? pc : look;
     return title && !strcmp(title, NT_RDR_TITLE_ID) && enabled && !strcmp(enabled, "1");
 }
 
-static inline uint64_t nt_rdr_pc_key(unsigned short code) {
-    /* RAGE uses face-button positions: RDOWN=B, RLEFT=Y, RUP=X, RRIGHT=A.
-     * MiniUI uses the Nintendo labels directly for confirm/cancel. */
+static inline uint64_t nt_rdr_pc_key(unsigned short code, NtRdrMiniUI mini, NtRdrMenu menu) {
+    /* FUI swaps event indices 4 and 5 on Switch (main+0x412cc4), unlike the
+     * low-level SWF focus action (main+0x1d6c34). MiniUI reads Nintendo A. */
+    bool miniui = mini != NT_RDR_MINIUI_NONE;
+    uint64_t back = miniui || menu == NT_RDR_MENU_FUI || menu == NT_RDR_MENU_START ? DM_BTN_B :
+                    menu == NT_RDR_MENU_SWF ? DM_BTN_A : 0;
     switch (code) {
-        case 36: case 76: case 38: case 15: return DM_BTN_A;      // Return, keypad Enter, J, R
-        case 51: case 53: case 40: case 56: case 60: return DM_BTN_B; // Backspace, Esc, K, Shift
+        case 36: case 76:                                     // Return, keypad Enter
+            if (miniui || menu == NT_RDR_MENU_FUI) return DM_BTN_A;
+            if (menu == NT_RDR_MENU_START) return DM_BTN_PLUS;
+            return menu == NT_RDR_MENU_SWF ? DM_BTN_B : 0;
+        case 51: return back;                                  // Backspace
+        case 53: return back ? back : DM_BTN_PLUS;              // Esc
+        case 38: case 15: return DM_BTN_A;                       // J, R
+        case 40: return DM_BTN_B;                                // K
+        case 56: case 60: return miniui || menu != NT_RDR_MENU_NONE ? 0 : DM_BTN_B; // Shift
         case 14: case 32: return DM_BTN_X;                       // E, U
         case 49: case 34: return DM_BTN_Y;                       // Space, I
         case 12: return DM_BTN_R;                                // Q
@@ -57,6 +68,7 @@ static inline float nt_rdr_wheel_units(double delta, bool precise) {
 bool nt_rdr_pc_keys_active(void);
 bool nt_rdr_physical_active(void);
 NtRdrMiniUI nt_rdr_miniui_mode(void);
+NtRdrMenu nt_rdr_fui_mode(void);
 void nt_rdr_eula_wheel(float units);
 void nt_rdr_eula_wheel_clear(void);
 
@@ -65,11 +77,13 @@ void nt_rdr_eula_wheel_clear(void);
 
 static atomic_bool g_nt_rdr_pc_keys;
 static _Atomic NtRdrMiniUI g_nt_rdr_miniui;
+static _Atomic NtRdrMenu g_nt_rdr_fui;
 static pthread_mutex_t g_nt_rdr_eula_lock = PTHREAD_MUTEX_INITIALIZER;
 static float g_nt_rdr_eula_units;
 
 bool nt_rdr_pc_keys_active(void) { return atomic_load(&g_nt_rdr_pc_keys); }
 NtRdrMiniUI nt_rdr_miniui_mode(void) { return atomic_load(&g_nt_rdr_miniui); }
+NtRdrMenu nt_rdr_fui_mode(void) { return atomic_load(&g_nt_rdr_fui); }
 
 /* Return addresses of the EULA, terms of service and privacy-policy callers
  * of MiniUI::Run. The language selector and subtitle prompt use the menu mode. */

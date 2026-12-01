@@ -17,7 +17,7 @@ static inline bool nt_rdr_wheel_map_enabled(const char *value, const char *ui_mo
 bool nt_rdr_wheel_map_active(void);
 NtRdrMouseContext nt_rdr_wheel_map_context(uint64_t now);
 NtRdrMouseContext nt_rdr_wheel_map_event(NtRdrPointerEvent event, unsigned button, float x, float y,
-                                        bool captured, float dx, float dy, float scroll, uint64_t now);
+                                        float dx, float dy, float scroll, uint64_t now);
 void nt_rdr_wheel_map_clear(void);
 
 #ifdef NT_RDR_WHEEL_MAP_OWNER
@@ -39,7 +39,7 @@ static struct {
 } g_nt_rdr_pointer;
 
 static bool nt_rdr_mouse_recent(uint64_t now, uint64_t event) {
-    return event && now >= event && now - event <= NT_RDR_CONTEXT_NS;
+    return event && (now <= event || now - event <= NT_RDR_CONTEXT_NS);
 }
 
 static void nt_rdr_pointer_reset(void) {
@@ -51,17 +51,17 @@ static void nt_rdr_pointer_reset(void) {
     g_nt_rdr_pointer.map_input_time = 0;
 }
 
-static void nt_rdr_pointer_seen(NtRdrMouseContext context, uint64_t now) {
-    if (context != g_nt_rdr_pointer.context || !nt_rdr_mouse_recent(now, g_nt_rdr_pointer.seen))
-        nt_rdr_pointer_reset();
+static bool nt_rdr_pointer_seen(NtRdrMouseContext context, uint64_t now) {
+    bool opened = context != g_nt_rdr_pointer.context || !nt_rdr_mouse_recent(now, g_nt_rdr_pointer.seen);
+    if (opened) nt_rdr_pointer_reset();
     g_nt_rdr_pointer.context = context;
     g_nt_rdr_pointer.seen = now;
+    return opened;
 }
 
 bool nt_rdr_wheel_map_active(void) { return atomic_load(&g_nt_rdr_wheel_map_active); }
 
 NtRdrMouseContext nt_rdr_wheel_map_context(uint64_t now) {
-    if (!nt_rdr_wheel_map_active()) return NT_RDR_MOUSE_NONE;
     pthread_mutex_lock(&g_nt_rdr_wheel_map_lock);
     NtRdrMouseContext context = nt_rdr_mouse_recent(now, g_nt_rdr_pointer.seen)
         ? g_nt_rdr_pointer.context : NT_RDR_MOUSE_NONE;
@@ -73,17 +73,15 @@ void nt_rdr_wheel_map_clear(void) {
     if (!nt_rdr_wheel_map_active()) return;
     pthread_mutex_lock(&g_nt_rdr_wheel_map_lock);
     nt_rdr_pointer_reset();
-    g_nt_rdr_pointer.seen = 0;
     pthread_mutex_unlock(&g_nt_rdr_wheel_map_lock);
 }
 
 static float nt_rdr_pointer_limit(float value) { return fmaxf(-1.f, fminf(1.f, value)); }
 
 /* x/y are measured from the picture center in half-picture heights, positive up.
- * AppKit deltas dx/dy are in view points, positive right/down. For a captured
- * mouse the caller supplies scaled deltas as x/y. */
+ * AppKit deltas dx/dy are in view points, positive right/down. */
 NtRdrMouseContext nt_rdr_wheel_map_event(NtRdrPointerEvent event, unsigned button, float x, float y,
-                                        bool captured, float dx, float dy, float scroll, uint64_t now) {
+                                        float dx, float dy, float scroll, uint64_t now) {
     if (!nt_rdr_wheel_map_active() || !isfinite(x) || !isfinite(y) ||
         !isfinite(dx) || !isfinite(dy) || !isfinite(scroll)) return NT_RDR_MOUSE_NONE;
     pthread_mutex_lock(&g_nt_rdr_wheel_map_lock);
@@ -91,12 +89,6 @@ NtRdrMouseContext nt_rdr_wheel_map_event(NtRdrPointerEvent event, unsigned butto
     if (nt_rdr_mouse_recent(now, g_nt_rdr_pointer.seen)) {
         if (g_nt_rdr_pointer.context == NT_RDR_MOUSE_WHEEL) {
             if (event == NT_RDR_POINTER_MOVE) {
-                if (captured) {
-                    x += g_nt_rdr_pointer.cursor.x;
-                    y += g_nt_rdr_pointer.cursor.y;
-                    const float length = hypotf(x, y);
-                    if (length > 1.f) { x /= length; y /= length; }
-                }
                 g_nt_rdr_pointer.cursor = (NtRdrStick){x, y};
                 g_nt_rdr_pointer.wheel_moved = true;
                 used = NT_RDR_MOUSE_WHEEL;
@@ -122,9 +114,9 @@ NtRdrMouseContext nt_rdr_wheel_map_event(NtRdrPointerEvent event, unsigned butto
     return used;
 }
 
-static void nt_rdr_wheel_sample(uint64_t now, NtRdrStick *stick) {
+static bool nt_rdr_wheel_sample(uint64_t now, NtRdrStick *stick) {
     pthread_mutex_lock(&g_nt_rdr_wheel_map_lock);
-    nt_rdr_pointer_seen(NT_RDR_MOUSE_WHEEL, now);
+    bool opened = nt_rdr_pointer_seen(NT_RDR_MOUSE_WHEEL, now);
     if (hypotf(stick->x, stick->y) >= 0.2f) {
         g_nt_rdr_pointer.wheel_moved = false;
         g_nt_rdr_pointer.cursor = (NtRdrStick){0};
@@ -135,6 +127,7 @@ static void nt_rdr_wheel_sample(uint64_t now, NtRdrStick *stick) {
         *stick = length >= 0.16f ? (NtRdrStick){cursor.x / length, cursor.y / length} : (NtRdrStick){0};
     }
     pthread_mutex_unlock(&g_nt_rdr_wheel_map_lock);
+    return opened;
 }
 
 static bool nt_rdr_map_pad(const uint8_t sticks[4], const NtRdrMapInput *input) {
@@ -147,9 +140,9 @@ static bool nt_rdr_map_pad(const uint8_t sticks[4], const NtRdrMapInput *input) 
     return false;
 }
 
-static void nt_rdr_map_sample(uint64_t now, const uint8_t sticks[4], NtRdrMapInput *input) {
+static bool nt_rdr_map_sample(uint64_t now, const uint8_t sticks[4], NtRdrMapInput *input) {
     pthread_mutex_lock(&g_nt_rdr_wheel_map_lock);
-    nt_rdr_pointer_seen(NT_RDR_MOUSE_MAP, now);
+    bool opened = nt_rdr_pointer_seen(NT_RDR_MOUSE_MAP, now);
     if (!nt_rdr_map_pad(sticks, input) && nt_rdr_mouse_recent(now, g_nt_rdr_pointer.map_input_time)) {
         if (g_nt_rdr_pointer.drag.x || g_nt_rdr_pointer.drag.y) input->pan = g_nt_rdr_pointer.drag;
         float scroll = g_nt_rdr_pointer.scroll;
@@ -164,5 +157,6 @@ static void nt_rdr_map_sample(uint64_t now, const uint8_t sticks[4], NtRdrMapInp
     }
     g_nt_rdr_pointer.drag = (NtRdrStick){0};
     pthread_mutex_unlock(&g_nt_rdr_wheel_map_lock);
+    return opened;
 }
 #endif

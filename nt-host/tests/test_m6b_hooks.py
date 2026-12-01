@@ -143,7 +143,13 @@ def check_rdr_stubs(derived, ok):
         (0x12FD8FC, "1b000014", b"NTRDRMAP"),
         (0x12FD964, "4091800f0103231e", b"NTRDRMAP"),
     )
-    all_sites = sites + ui_sites + prompts_sites + wheel_map_sites
+    keyboard_ui_sites = (
+        (0x52784, "ff4302d1e81300fd", b"NTRDRMUI"),
+        (0x52960, "c0035fd6", b"NTRDRMUI"),
+        (0x53EBC, "6128201e606e40bd", b"NTRDREUL"),
+        (0x412920, "743640f9", b"NTRDRFUI"),
+    )
+    all_sites = sites + ui_sites + prompts_sites + wheel_map_sites + keyboard_ui_sites
     image = bytearray(max(site + len(expected) // 2 for site, expected, _ in all_sites))
     for site, expected, _ in all_sites:
         image[site:site + len(expected) // 2] = bytes.fromhex(expected)
@@ -214,7 +220,7 @@ def check_rdr_stubs(derived, ok):
 
     ctx = rewrite(f"/profiles/{RED_DEAD_REDEMPTION}/", RDR_BUILD)
     ok([off for off, _, _, _ in cuts] == [site for site, _, _ in all_sites] and ctx.words[0] == 0xD503201F,
-       "RDR patches camera, root SWF Update, prompts, weapon wheel and map sites in order")
+       "RDR patches camera, SWF, prompts, weapon wheel, map, MiniUI and FUI sites in order")
     code = struct.pack(f"<{len(ctx.words)}I", *ctx.words)
     cs = Cs(CS_ARCH_ARM64, CS_MODE_LITTLE_ENDIAN)
     base = 0x100000000  # disassemble signed patch offsets at their synthetic runtime VAs
@@ -319,7 +325,7 @@ def check_rdr_stubs(derived, ok):
        ("mov", "x0, x20") in inner and ("mov", "x1, x19") in inner,
        "Target inner applies scoped pitch before the guest limits and restores q2")
 
-    for marker in (b"NTRDRPRM", b"NTRDRWHL", b"NTRDRMAP"):
+    for marker in (b"NTRDRPRM", b"NTRDRWHL", b"NTRDRMAP", b"NTRDRMUI", b"NTRDREUL", b"NTRDRFUI"):
         end = code.index(marker)
         slot = code_va + end + 8
         ok(slot % 8 == 0 and code.count(marker) == 1 and code[end + 8:end + 16] == bytes(8),
@@ -342,17 +348,18 @@ def check_rdr_stubs(derived, ok):
         fail(f"RDR stub at {site:#x} does not return to {resume:#x}")
 
     preload = rdr_body(0x13198D0, 0x13198D4)
-    ok(b"ps4prompts\0" in code and [target(i) for i in preload if i.mnemonic == "bl"] ==
-       [base + 0x1326F34, base + 0x1311534] and
+    ok(b"ps4prompts\0" in code and b"ps3prompts\0" in code and
+       [target(i) for i in preload if i.mnemonic == "bl"] ==
+       [base + 0x1326F34, base + 0x1311534] * 2 and
        ("adrp", "x20, #0x14d9de000") in ops(preload),
-       "prompt preload uses the native RPF font loader and releases the previous reference")
+       "prompt preload uses the native RPF font loader and releases the previous references")
     for site, _, _ in prompts_sites[1:]:
         trace = rdr_body(site, site + 4)
         ok(("blr", "x16") in ops(trace) and ("msr", "nzcv, x16") in ops(trace),
            f"prompt selection/release at {site:#x} preserves guest flags and resumes its caller")
     wheel = ops(rdr_body(0xE4452C, 0xE44530))
-    ok(("stp", "s3, s4, [x0]") in wheel and wheel[-3:-1] ==
-       [("fmul", "s7, s3, s3"), ("fmul", "s1, s4, s4")],
+    ok(("stp", "s3, s4, [x0]") in wheel and ("fmul", "s7, s3, s3") in wheel and
+       wheel[-2] == ("fmul", "s1, s4, s4"),
        "weapon wheel supplies both axes before the native magnitude/dead-zone check")
     zoom = ops(rdr_body(0x12FD964, 0x12FD968))
     ok(zoom[0] == ("fmul", "v0.2s, v10.2s, v0.s[0]") and
@@ -360,6 +367,10 @@ def check_rdr_stubs(derived, ok):
        ("add", "x0, x20, #0x19") in zoom and ("str", "d0, [sp, #0x2b0]") in zoom and
        ("ldr", "w24, [sp, #0x2b8]") in zoom and ("ldr", "w25, [sp, #0x2bc]") in zoom,
        "map preserves both native pan branches and injects zoom before trigger normalization")
+    fui = ops(rdr_body(0x412920, 0x412924))
+    ok(("mov", "x0, x19") in fui and ("blr", "x16") in fui and
+       ("msr", "nzcv, x16") in fui and fui[-2] == ("ldr", "x20, [x19, #0x68]"),
+       "FUI observation receives the locked manager and resumes with the original load")
 
 
 def check_dlc_scanner(derived, ok):
@@ -646,6 +657,15 @@ def main() -> int:
        "if (g_mouse_look_captured) nt_mouse_look_release();" in front and
        "NSWindowDidResignKeyNotification object:win queue:nil usingBlock:^(NSNotification *n) { (void)n; input_release();" in front,
        "Esc and window focus loss release capture")
+    key = front.split("static void on_key(NSEvent *e, int down) {", 1)[1].split("/* AppKit emits", 1)[0]
+    down = front.split("- (void)mouseDown:(NSEvent *)e {", 1)[1].split("- (void)mouseDragged:", 1)[0]
+    ok("if (!nt_rdr_pc_keys_active() &&" in front and
+       key.index("nt_mouse_look_release();") < key.index("nt_rdr_pause_pulse();") and
+       "if (g_rdr_pause_timer) buttons |= DM_BTN_PLUS;" in front,
+       "RDR Escape reaches the keyboard handler and pulses Plus after releasing capture")
+    ok(down.index("nt_rdr_prepare_pointer()") < down.index("nt_rdr_ui_mouse_event:") <
+       down.index("if (menu) return;") < down.index("CGAssociateMouseAndMouseCursorPosition(false)"),
+       "mouseDown offers the click to the game menu before allowing camera capture")
     ok("nt_mouse_look_release();" in overlay.split("- (void)open {", 1)[1].split("- (void)close {", 1)[0] and
        "Клик — захват мыши · Esc — отпустить" in overlay and "ЛКМ — ZR · ПКМ — ZL" in overlay,
        "opening the overlay releases capture and shows the Mouse Look shortcuts")
