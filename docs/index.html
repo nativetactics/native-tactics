@@ -4,10 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Native Tactics — Native macOS Game Launcher &amp; Wizard</title>
-  <meta name="description" content="Native macOS wizard and game launcher for Switch / Switch 2 dumps powered by seedds/nxnative (Metal 4).">
+  <meta name="description" content="Native macOS wizard and game launcher that builds Mac apps from game dumps you own, powered by seedds/nxnative (Metal 4). Public testing build with one tested profile.">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Native Tactics — Native macOS Game Launcher &amp; Wizard">
-  <meta property="og:description" content="Turn your own game dumps into standalone Mac apps on Apple Silicon (Metal 4) — with iCloud &amp; Google Drive sync, Homebrew updates, and LAN Remote Play coming soon.">
+  <meta property="og:description" content="Turn your own game dumps into standalone Mac apps on Apple Silicon (Metal 4) — with iCloud &amp; Google Drive save sync, Homebrew updates, and LAN Remote Play coming soon.">
   <meta property="og:url" content="https://nativetactics.github.io/native-tactics/">
   <meta property="og:image" content="https://nativetactics.github.io/native-tactics/social-preview.png">
   <meta name="twitter:card" content="summary_large_image">
@@ -182,11 +182,11 @@
 
     <div class="hero">
       <img class="hero-icon" src="icon.png" alt="Native Tactics icon">
-      <div><span class="badge">v0.4.8 · macOS 14+ · Apple Silicon</span></div>
+      <div><span class="badge"><span data-lang="en">v0.4.8 · Apple Silicon · Launcher: macOS 14+ · Games: macOS 26+ (Metal 4)</span><span data-lang="ru">v0.4.8 · Apple Silicon · Лаунчер: macOS 14+ · Игры: macOS 26+ (Metal 4)</span></span></div>
       <h1>Native Tactics</h1>
       <p class="subtitle">
-        <span data-lang="en">A native macOS wizard &amp; game launcher that builds standalone Mac apps from Switch / Switch 2 dumps you already own — powered by <strong>seedds/nxnative</strong> (Metal 4).</span>
-        <span data-lang="ru">Нативный мастер и лаунчер для macOS, который собирает автономные приложения Mac из ваших собственных дампов игр Switch / Switch 2 — на базе <strong>seedds/nxnative</strong> (Metal 4).</span>
+        <span data-lang="en">A native macOS wizard &amp; game launcher that builds standalone Mac apps from game dumps you already own — powered by <strong>seedds/nxnative</strong> (Metal 4), with optional MacNativeGames support. Public testing build: one profile is tested so far.</span>
+        <span data-lang="ru">Нативный мастер и лаунчер для macOS, который собирает автономные приложения Mac из ваших собственных дампов игр — на базе <strong>seedds/nxnative</strong> (Metal 4), с дополнительной поддержкой MacNativeGames. Тестовая сборка: пока проверен один профиль.</span>
       </p>
       <div class="cta">
         <a class="btn btn-primary" href="https://github.com/nativetactics/native-tactics/releases/download/v0.4.8/Native-Tactics-0.4.8.dmg">
@@ -208,6 +208,8 @@
       <div class="hint">
         <span data-lang="en">Ad-hoc signed app: if macOS blocks first launch, run <code>xattr -cr "/Applications/Native Tactics.app"</code></span>
         <span data-lang="ru">Подпись локальная (ad-hoc): если macOS заблокирует первый запуск, выполните <code>xattr -cr "/Applications/Native Tactics.app"</code></span>
+        <br><span data-lang="en">The launcher runs on macOS 14 or later (Apple Silicon). Building and playing game apps needs macOS 26 or later (Metal 4). The nxnative engine needs macOS 26.6+ and Xcode 27.2.</span>
+        <span data-lang="ru">Лаунчер запускается на macOS 14 или новее (Apple Silicon). Сборка и запуск игровых .app требуют macOS 26 или новее (Metal 4). Движку nxnative нужны macOS 26.6+ и Xcode 27.2.</span>
       </div>
     </div>
 
@@ -230,15 +232,15 @@
       <div class="card">
         <h3><span data-lang="en">Metal 4 Native Apps</span><span data-lang="ru">Нативные .app на Metal 4</span></h3>
         <p>
-          <span data-lang="en">Built on seedds/nxnative for Switch 1 &amp; Switch 2 dumps (optional legacy MacNativeGames support) with precompiled shaders and fast launch.</span>
-          <span data-lang="ru">На базе seedds/nxnative для дампов Switch 1 и Switch 2 (плюс поддержка прежнего MacNativeGames) с предкомпилированными шейдерами.</span>
+          <span data-lang="en">Built on seedds/nxnative (optional MacNativeGames support) with precompiled shaders and fast launch. Upstream covers Switch and Switch 2 dumps; our public testing so far covers one profile.</span>
+          <span data-lang="ru">На базе seedds/nxnative (плюс поддержка MacNativeGames) с предкомпилированными шейдерами. Апстрим поддерживает дампы Switch и Switch 2, а мы пока публично проверили один профиль.</span>
         </p>
       </div>
       <div class="card">
         <h3><span data-lang="en">Multi-Mac Cloud &amp; E2E Vault</span><span data-lang="ru">Облако и E2E-сейф между Mac</span></h3>
         <p>
-          <span data-lang="en">Sync saves, achievements, and built game apps via iCloud Drive and Google Drive. Keys stay local by default or in an opt-in AES-256-GCM vault.</span>
-          <span data-lang="ru">Синхронизация сохранений, достижений и собранных игр через iCloud Drive и Google Диск. Ключи локально или в опциональном E2E-сейфе.</span>
+          <span data-lang="en">Optional sync for saves and achievements via iCloud Drive and Google Drive. Keys stay on your Mac by default, or in an opt-in encrypted vault for multi-Mac setups.</span>
+          <span data-lang="ru">Опциональная синхронизация сохранений и достижений через iCloud Drive и Google Диск. Ключи по умолчанию остаются на вашем Mac, либо в подключаемом зашифрованном сейфе для нескольких Mac.</span>
         </p>
       </div>
       <div class="card">

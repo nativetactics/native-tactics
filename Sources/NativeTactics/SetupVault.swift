@@ -13,6 +13,10 @@ enum SetupVault {
     static let productionIterations = 600_000
     static let minIterations = 200_000
     static let maxIterations = 5_000_000
+    /// Floor for creating or re-sealing a vault.
+    static let minNewPassphraseLength = 12
+    /// Older vaults were sealed with an 8-character floor; they must still open.
+    static let minLegacyPassphraseLength = 8
     static let maxVaultFileBytes = 128 * 1024 * 1024
     static let maxVaultBytes = maxVaultFileBytes
     static let maxFileBytes = 64 * 1024 * 1024
@@ -39,7 +43,7 @@ enum SetupVault {
         var errorDescription: String? {
             switch self {
             case .passphraseTooShort:
-                return L.t("Master passphrase must be at least 8 characters.", "Мастер-фраза должна быть не короче 8 символов.")
+                return L.t("Master passphrase must be at least \(SetupVault.minNewPassphraseLength) characters.", "Мастер-фраза должна быть не короче \(SetupVault.minNewPassphraseLength) символов.")
             case .missingKeys:
                 return L.t("Local prod.keys are not set up; nothing to export.", "Локальные prod.keys не настроены; экспортировать нечего.")
             case .unavailable:
@@ -172,7 +176,7 @@ enum SetupVault {
     }
 
     static func export(passphrase: String, in directory: URL? = nil, expectedPath: String? = nil) throws -> VaultInfo {
-        guard passphrase.count >= 8 else { throw VaultError.passphraseTooShort }
+        guard passphrase.count >= minNewPassphraseLength else { throw VaultError.passphraseTooShort }
         guard Setup.keysProblem() == nil else { throw VaultError.missingKeys }
         let dir: URL
         if let directory {
@@ -196,7 +200,7 @@ enum SetupVault {
 
     @discardableResult
     static func restore(passphrase: String, in directory: URL? = nil, expectedPath: String? = nil) throws -> SetupSnapshot {
-        guard passphrase.count >= 8 else { throw VaultError.passphraseTooShort }
+        guard passphrase.count >= minLegacyPassphraseLength else { throw VaultError.passphraseTooShort }
         let opened = try openVaultRead(in: directory, expectedPath: expectedPath)
         defer { close(opened.fd); close(opened.dirfd) }
         let size = opened.size
@@ -565,7 +569,7 @@ enum SetupVault {
 
     /// Build sealed vault file bytes (encrypt once for multi-target write).
     private static func buildSealedVaultFile(passphrase: String) throws -> Data {
-        guard passphrase.count >= 8 else { throw VaultError.passphraseTooShort }
+        guard passphrase.count >= minNewPassphraseLength else { throw VaultError.passphraseTooShort }
         guard Setup.keysProblem() == nil else { throw VaultError.missingKeys }
 
         let prod = try readBoundedSecure(URL(fileURLWithPath: Setup.keysPath))
@@ -789,7 +793,7 @@ enum SetupVault {
     /// Only active when `Paths.envSupport` is set (self-test sandbox).
     static func testing_writeSealedPayload(passphrase: String, payload: Data, iterations: Int? = nil) throws {
         guard Paths.envSupport != nil else { throw VaultError.io }
-        guard passphrase.count >= 8 else { throw VaultError.passphraseTooShort }
+        guard passphrase.count >= minLegacyPassphraseLength else { throw VaultError.passphraseTooShort }
         guard let dir = CloudSync.vaultDirectory() else { throw VaultError.unavailable }
         try SecureStore.privateDir(dir)
         let dest = dir.appendingPathComponent(fileName)

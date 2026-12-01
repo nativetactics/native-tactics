@@ -4,7 +4,9 @@
 
 ![Native Tactics](docs/social-preview.png)
 
-Native Tactics — мастер и лаунчер для macOS, который собирает нативное приложение Mac из вашего собственного дампа игры Switch / Switch 2, используя в качестве основного движка [seedds/nxnative](https://github.com/seedds/nxnative) (лицензия MIT, Metal 4, Switch 1 и Switch 2) с дополнительной поддержкой [ly05010419/MacNativeGames](https://github.com/ly05010419/MacNativeGames) (лицензия MIT). Включает локальную и облачную библиотеку игр с ярлыками, достижения, удалённую игру по локальной сети для второго игрока (скоро), офлайн-отчёты диагностики и синхронизацию сохранений и игр через iCloud Drive и Google Диск для Mac. Ключи и прошивка по умолчанию хранятся только на этом Маке в зашифрованном хранилище; при желании их можно синхронизировать между своими Mac через клиентский E2E-сейф (`PBKDF2-HMAC-SHA256` + `AES-256-GCM`).
+Native Tactics — мастер и лаунчер для macOS, который собирает нативное приложение Mac из вашего собственного дампа игры. Основной движок — [seedds/nxnative](https://github.com/seedds/nxnative) (лицензия MIT, Metal 4), плюс дополнительная поддержка [ly05010419/MacNativeGames](https://github.com/ly05010419/MacNativeGames) (лицензия MIT). Это тестовая сборка: **пока проверен один профиль**, и сейчас он работает на движке MacNativeGames. У nxnative есть поддержка дампов Switch 2, но мы такой тайтл в Native Tactics ещё не тестировали.
+
+Включает локальную библиотеку игр с ярлыками, достижения, удалённую игру по локальной сети для второго игрока (скоро), офлайн-отчёты диагностики и опциональную синхронизацию сохранений и достижений через iCloud Drive и Google Диск для Mac. Ключи и прошивка по умолчанию хранятся только на этом Mac в зашифрованном хранилище со связкой ключей (AES-256-GCM). Для нескольких Mac есть опциональный клиентский сейф: PBKDF2-HMAC-SHA256 (600 000 итераций) + AES-256-GCM, мастер-фраза не короче 12 символов.
 
 ![Библиотека Native Tactics](docs/library-preview.png)
 
@@ -38,9 +40,16 @@ brew install --cask nativetactics/tap/native-tactics
 
 *(Поскольку подпись локальная ad-hoc, если macOS заблокирует первый запуск — выполните `xattr -cr "/Applications/Native Tactics.app"`.)*
 
+### Требования
+
+- **Лаунчер** (Native Tactics.app): Apple Silicon, macOS 14 или новее. Для сборки лаунчера из исходников также нужен Swift 5.9+.
+- **Сборка и запуск игровых .app:** оба движка используют Metal 4 и требуют macOS 26 или новее на Apple Silicon. На macOS 14 или 15 лаунчер ставится и открывается, но собрать или запустить игру нельзя.
+  - [seedds/nxnative](https://github.com/seedds/nxnative): macOS 26.6 или новее и Xcode 27.2.
+  - [MacNativeGames](https://github.com/ly05010419/MacNativeGames) (дополнительно): macOS 26 или новее.
+
 ### Сборка из исходников
 
-Нужны macOS 14+ и Swift 5.9+.
+Нужны macOS 14+ и Swift 5.9+ (собирается только лаунчер).
 
 ```sh
 git clone https://github.com/nativetactics/native-tactics.git

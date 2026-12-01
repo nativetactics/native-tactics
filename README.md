@@ -4,7 +4,9 @@
 
 ![Native Tactics](docs/social-preview.png)
 
-Native Tactics is a macOS wizard and game launcher that builds a native Mac app from a Switch / Switch 2 game dump you already own, powered primarily by [seedds/nxnative](https://github.com/seedds/nxnative) (MIT License, Metal 4, Switch 1 & 2) with optional support for [ly05010419/MacNativeGames](https://github.com/ly05010419/MacNativeGames) (MIT License). It provides a local & cloud game library with shortcuts, custom achievements, LAN remote play for a second player (coming soon), offline diagnostic reports, and save/app sync through iCloud Drive and Google Drive for Desktop. Keys and firmware stay on your Mac by default in a private encrypted store, with an optional client-side E2E encrypted vault (`PBKDF2-HMAC-SHA256` + `AES-256-GCM`) for multi-Mac setups.
+Native Tactics is a macOS wizard and game launcher that builds a native Mac app from a game dump you already own. It uses [seedds/nxnative](https://github.com/seedds/nxnative) (MIT License, Metal 4) and has optional support for [ly05010419/MacNativeGames](https://github.com/ly05010419/MacNativeGames) (MIT License). This is a public testing build: **one profile** is tested so far, and it currently uses the MacNativeGames engine. nxnative also targets Switch 2 dumps, but we have not tested a Switch 2 title in Native Tactics yet.
+
+It provides a local game library with shortcuts, custom achievements, LAN remote play for a second player (coming soon), offline diagnostic reports, and optional save and achievement sync through iCloud Drive and Google Drive for Desktop. Keys and firmware stay on your Mac by default in a Keychain-backed encrypted store (AES-256-GCM). For multi-Mac setups there is an optional client-side vault: PBKDF2-HMAC-SHA256 (600,000 iterations) + AES-256-GCM, with a master passphrase of at least 12 characters.
 
 ![Native Tactics Library](docs/library-preview.png)
 
@@ -39,9 +41,16 @@ brew install --cask nativetactics/tap/native-tactics
 
 *(Because the app uses ad-hoc signing, if macOS blocks the first launch run `xattr -cr "/Applications/Native Tactics.app"`.)*
 
+### Requirements
+
+- **Launcher** (Native Tactics.app): Apple Silicon, macOS 14 or later. Building the launcher from source also needs Swift 5.9+.
+- **Building and playing game apps:** both engines use Metal 4 and need macOS 26 or later on Apple Silicon. A Mac on macOS 14 or 15 can install and open the launcher, but cannot build or play game apps.
+  - [seedds/nxnative](https://github.com/seedds/nxnative): macOS 26.6 or later and Xcode 27.2.
+  - [MacNativeGames](https://github.com/ly05010419/MacNativeGames) (optional): macOS 26 or later.
+
 ### Build from source
 
-Requires macOS 14+ and Swift 5.9+.
+Requires macOS 14+ and Swift 5.9+ (this builds the launcher only).
 
 ```sh
 git clone https://github.com/nativetactics/native-tactics.git

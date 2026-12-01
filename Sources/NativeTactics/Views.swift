@@ -589,8 +589,11 @@ struct VaultPassphraseSheet: View {
             Text(mode == .export
                  ? L.t("Save to cloud vault", "Сохранить в облачный сейф")
                  : L.t("Restore from cloud vault", "Восстановить из облачного сейфа")).font(.headline)
-            Text(L.t("Enter the master passphrase (min. 8 characters). It never leaves this Mac unencrypted.",
-                     "Введите мастер-фразу (мин. 8 символов). Она не покидает этот Mac в открытом виде.")).font(.caption).foregroundStyle(.secondary)
+            Text(mode == .export
+                 ? L.t("Enter the master passphrase (min. \(SetupVault.minNewPassphraseLength) characters). It never leaves this Mac unencrypted. The vault uses PBKDF2-HMAC-SHA256 (600,000 iterations) + AES-256-GCM.",
+                       "Введите мастер-фразу (мин. \(SetupVault.minNewPassphraseLength) символов). Она не покидает этот Mac в открытом виде. Сейф шифруется PBKDF2-HMAC-SHA256 (600 000 итераций) + AES-256-GCM.")
+                 : L.t("Enter the master passphrase. It never leaves this Mac unencrypted.",
+                       "Введите мастер-фразу. Она не покидает этот Mac в открытом виде.")).font(.caption).foregroundStyle(.secondary)
             SecureField(L.t("Master passphrase", "Мастер-фраза"), text: $m.vaultPassphrase)
                 .textFieldStyle(.roundedBorder)
             if let err = m.vaultError { Text(err).foregroundStyle(.red).font(.caption) }
@@ -605,7 +608,7 @@ struct VaultPassphraseSheet: View {
                     if mode == .export { m.exportVault(passphrase: p) } else { m.restoreVault(passphrase: p) }
                 }
                 .keyboardShortcut(.defaultAction)
-                .disabled(m.vaultBusy || m.vaultPassphrase.count < 8)
+                .disabled(m.vaultBusy || m.vaultPassphrase.count < (mode == .export ? SetupVault.minNewPassphraseLength : SetupVault.minLegacyPassphraseLength))
                 if m.vaultBusy { ProgressView().controlSize(.small) }
             }
         }
@@ -879,6 +882,12 @@ struct BuildView: View {
                             .controlSize(.small)
                     }
                 }
+            }
+            if ProcessInfo.processInfo.operatingSystemVersion.majorVersion < 26 {
+                Label(L.t("This Mac runs macOS \(ProcessInfo.processInfo.operatingSystemVersion.majorVersion). The launcher works here, but building and playing game apps needs macOS 26 or later (Metal 4). The nxnative engine also needs macOS 26.6+ and Xcode 27.2.",
+                          "На этом Mac macOS \(ProcessInfo.processInfo.operatingSystemVersion.majorVersion). Лаунчер здесь работает, но для сборки и запуска игр нужна macOS 26 или новее (Metal 4). Движку nxnative также нужны macOS 26.6+ и Xcode 27.2."),
+                      systemImage: "exclamationmark.triangle.fill")
+                    .font(.callout).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
             }
             if m.building || m.progress > 0 {
                 ProgressView(value: m.progress).progressViewStyle(.linear)

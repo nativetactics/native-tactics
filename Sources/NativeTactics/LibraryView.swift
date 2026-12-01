@@ -184,8 +184,8 @@ struct LibraryShelf: View {
             }
             Button(L.t("Cancel", "Отмена"), role: .cancel) { store.confirmUploadEntry = nil }
         } message: {
-            Text(L.t("\(store.confirmUploadSizeText) will be copied to \(store.confirmUploadProviderName) (Native Tactics/Apps).",
-                     "\(store.confirmUploadSizeText) будет скопировано в \(store.confirmUploadProviderName) (Native Tactics/Apps)."))
+            Text(L.t("\(store.confirmUploadSizeText) will be copied to \(store.confirmUploadProviderName) (Native Tactics/Apps).\n\nA built app contains copyrighted game files. Cloud providers may scan uploads, and storing them can put your cloud account at risk. Save sync does not need this.",
+                     "\(store.confirmUploadSizeText) будет скопировано в \(store.confirmUploadProviderName) (Native Tactics/Apps).\n\nСобранное приложение содержит файлы игры, защищённые авторским правом. Облачные сервисы могут проверять загрузки, и хранение таких файлов может поставить под угрозу ваш облачный аккаунт. Для синхронизации сейвов это не нужно."))
         }
         .confirmationDialog(
             L.t("Remove «\(store.confirmDeleteCloudAppEntry?.title ?? "")» from \(store.confirmDeleteCloudAppProviderName)?",
@@ -225,8 +225,8 @@ struct LibraryShelf: View {
         } message: {
             let names = store.confirmBatchEntries.prefix(5).map(\.title).joined(separator: ", ")
             let extra = store.confirmBatchEntries.count > 5 ? " +\(store.confirmBatchEntries.count - 5)" : ""
-            Text(L.t("Games will be archived and uploaded one by one: \(names)\(extra). You can keep playing while they upload.",
-                     "Игры будут архивироваться и выгружаться по очереди: \(names)\(extra). Во время выгрузки можно играть."))
+            Text(L.t("Games will be archived and uploaded one by one: \(names)\(extra). You can keep playing while they upload.\n\nBuilt apps contain copyrighted game files. Cloud providers may scan uploads, and storing them can put your cloud account at risk. Save sync does not need this.",
+                     "Игры будут архивироваться и выгружаться по очереди: \(names)\(extra). Во время выгрузки можно играть.\n\nСобранные приложения содержат файлы игр, защищённые авторским правом. Облачные сервисы могут проверять загрузки, и хранение таких файлов может поставить под угрозу ваш облачный аккаунт. Для синхронизации сейвов это не нужно."))
         }
         .confirmationDialog(
             L.t("Uninstall from this Mac?", "Удалить игру с этого Mac?"),

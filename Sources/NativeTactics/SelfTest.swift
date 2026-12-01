@@ -601,6 +601,9 @@ enum SelfTest {
             check("C35 short passphrase rejected", {
                 do { _ = try SetupVault.export(passphrase: "short"); return false } catch let e as SetupVault.VaultError { return e == .passphraseTooShort } catch { return false }
             }())
+            check("C35b 11-char passphrase rejected for new vault", {
+                do { _ = try SetupVault.export(passphrase: "elevenchars"); return false } catch let e as SetupVault.VaultError { return e == .passphraseTooShort } catch { return false }
+            }())
 
             check("C35 wrong passphrase keeps local set", {
                 do { _ = try SetupVault.restore(passphrase: "wrong-phrase-xx"); return false }
