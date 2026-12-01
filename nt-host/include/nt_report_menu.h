@@ -151,6 +151,12 @@ static inline int nt_report_resolve_app_bundle(const char *exe, char *out, size_
     return 1;
 }
 
+static inline int nt_report_is_program_handoff(void) {
+    const char *lp = getenv("DM_LAUNCH_PARAM");
+    const char *rl = getenv("DM_RELAUNCH");
+    return (lp && *lp) || (rl && *rl);
+}
+
 static inline const char *nt_report_marker_default_suffix(void) {
     return "Library/Application Support/Native Tactics/last-run.marker";
 }
@@ -304,7 +310,8 @@ static void nt_crash_offer_check(void) {
                             withIntermediateDirectories:YES
                                              attributes:nil
                                                   error:nil];
-    BOOL previous = [NSFileManager.defaultManager fileExistsAtPath:path];
+    BOOL handoff = nt_report_is_program_handoff() != 0;
+    BOOL previous = !handoff && [NSFileManager.defaultManager fileExistsAtPath:path];
     if (!nt_marker_write_owned(&ntMarker, path.fileSystemRepresentation)) {
         fprintf(stderr, "[nt-report] run marker NOT remembered (write failed)\n");
         return;
