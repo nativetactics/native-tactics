@@ -56,7 +56,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <key>CFBundleExecutable</key><string>NativeTactics</string>
 <key>CFBundleIdentifier</key><string>local.nativetactics</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.4.7</string>
+<key>CFBundleShortVersionString</key><string>0.4.8</string>
 <key>CFBundleVersion</key><string>$VER</string>
 <key>NSHumanReadableCopyright</key><string>© 2026 Native Tactics · MIT License</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
