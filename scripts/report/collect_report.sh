@@ -175,7 +175,18 @@ collect)
     log_part "$HOME/Library/Logs/NativeTactics/launcher.log" "$work/logs/nt-launcher.log"
   fi
   { print "== error lines (first 300) =="
-    cat $work/logs/*.log(N) 2>/dev/null | grep -n -i -E '\[[a-z-]+\] signal=|FAIL:|host abort|runtime_fail|fatal|panic|assert|crash|exception' | grep -v 'crash observer initialized' | head -300
+    for f in $work/logs/*.log(N); do
+      hits=$(grep -n -i -E '\[[a-z-]+\] signal=|FAIL:|host abort|runtime_fail|fatal|panic|assert|crash|exception|exited with [1-9]' "$f" 2>/dev/null | grep -v 'crash observer initialized' | head -150)
+      if [[ -n $hits ]]; then
+        print -r -- "-- ${f:t} --"
+        print -r -- "$hits"
+      fi
+      crash_ctx=$(grep -n -A 25 'CRASH sig=' "$f" 2>/dev/null | head -60)
+      if [[ -n $crash_ctx ]]; then
+        print -r -- "-- ${f:t} CRASH context --"
+        print -r -- "$crash_ctx"
+      fi
+    done | head -300
   } > $work/errors.txt
   { print "== input lines, last 400 (mouse / keyboard / pad / click-walk) =="
     for f in $work/logs/*.log(N); do
@@ -212,7 +223,7 @@ collect)
         print "romfs-overlay files:"; (cd "$app/Contents/Resources/romfs-overlay" && find . -type f | sed 's/^/  /')
       fi
       print "launcher flags (from log):"
-      grep -m 40 '^launcher: ' $work/logs/*.log(N) 2>/dev/null | sed 's/^/  /' || true
+      grep -h -m 40 '^launcher: ' $work/logs/*.log(N) 2>/dev/null | sed 's/^/  /' || true
       if [[ -n $tid ]]; then
         print "saved launcher overrides (defaults):"
         defaults read "org.nxnative.${tid:l}" 2>/dev/null | head -40 | sed 's/^/  /' || true
@@ -228,7 +239,7 @@ collect)
     print "not included: saves/profile, game slot, keys, shader cache, personal paths, screen capture of other windows"
   } | redact > $work/report.txt
   out=${STM_REPORT_OUT:-$HOME/Desktop}/$name.zip   # STM_REPORT_OUT: another folder (tests)
-  ditto -c -k --keepParent $work $out && rm -rf ${work:h}
+  ditto -c -k --norsrc --keepParent $work $out && rm -rf ${work:h}
   [[ -n $snapdir && -d $snapdir && $snapdir == ${TMPDIR:-/tmp}*stm-report.* ]] && rm -rf $snapdir
   print -r -- $out ;;
 *)

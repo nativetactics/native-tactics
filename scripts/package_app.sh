@@ -24,6 +24,14 @@ else
   cp -R Resources/engines Resources/tools Resources/profiles "$APP/Contents/Resources/"
   [ -f Resources/Localizable.xcstrings ] && cp Resources/Localizable.xcstrings "$APP/Contents/Resources/"
 fi
+# Always strip excluded game assets (never ship RomFS literals.bin or extra/ dumps in app bundles)
+rm -rf "$APP"/Contents/Resources/profiles/*/romfs-*/literals.bin \
+       "$APP"/Contents/Resources/profiles/*/romfs-*/extra \
+       "$APP"/Contents/Resources/profiles/*/glyph-sets/literals.bin 2>/dev/null || true
+if find "$APP" -name 'literals.bin' -size +0c | grep -q .; then
+  echo "package_app.sh: ERROR — non-empty literals.bin found in $APP; aborting build" >&2
+  exit 1
+fi
 if [ -d "scripts/report/build/Сообщить о проблеме.app" ]; then
   mkdir -p "$APP/Contents/Resources/report"
   cp -R "scripts/report/build/Сообщить о проблеме.app" "$APP/Contents/Resources/report/"

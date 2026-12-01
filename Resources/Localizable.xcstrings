@@ -2262,19 +2262,13 @@
         }
       }
     },
-    "Enter the master passphrase (min. 8 characters). It never leaves this Mac unencrypted.": {
+    "Enter the master passphrase. It never leaves this Mac unencrypted.": {
       "comment": "Views.swift",
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Enter the master passphrase (min. 8 characters). It never leaves this Mac unencrypted."
-          }
-        },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Введите мастер-фразу (мин. 8 символов). Она не покидает этот Mac в открытом виде."
+            "value": "Введите мастер-пароль. Он никогда не покидает этот Mac в незашифрованном виде."
           }
         }
       }
@@ -3380,23 +3374,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Мастер-фраза"
-          }
-        }
-      }
-    },
-    "Master passphrase must be at least 8 characters.": {
-      "comment": "SetupVault.swift",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Master passphrase must be at least 8 characters."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Мастер-фраза должна быть не короче 8 символов."
           }
         }
       }
