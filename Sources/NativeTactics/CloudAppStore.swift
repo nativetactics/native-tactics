@@ -1079,7 +1079,7 @@ enum CloudAppStore {
             try writeArchivePart(sourceFD: sourceFD, dirFD: partsDirFD, name: name, start: start, end: end, replacingExisting: true, buffer: &buffer)
         }
         try RcloneCloudBackend.uploadFiles(
-            binaryPath: binaryPath, sourceDir: partsStage, fileNames: archiveNames, remote: remote
+            binaryPath: binaryPath, sourceDir: partsStage, fileNames: archiveNames, remote: remote, totalBytes: size
         ) { frac, status in
             let done = Int64(Double(size) * (frac ?? 0))
             progress(done, status)
@@ -1090,7 +1090,7 @@ enum CloudAppStore {
             try metaData.withUnsafeBytes { try writeAll($0, to: fd) }
         }
         try RcloneCloudBackend.uploadFiles(
-            binaryPath: binaryPath, sourceDir: partsStage, fileNames: [manifestName], remote: remote
+            binaryPath: binaryPath, sourceDir: partsStage, fileNames: [manifestName], remote: remote, totalBytes: Int64(metaData.count)
         ) { _, status in
             progress(size, status)
         }
@@ -1249,12 +1249,7 @@ enum CloudAppStore {
 
         for (index, target) in openTargets.enumerated() {
             let delivered: Bool
-            let useRclone: Bool = {
-                guard rcloneBin != nil, let rem = rcloneRemote else { return false }
-                let isICloudRemote = rem.lowercased().hasPrefix("icloud:")
-                return (target.provider == .googleDrive && !isICloudRemote)
-                    || (target.provider == .icloud && isICloudRemote)
-            }()
+            let useRclone = RcloneCloudBackend.shouldUseRclone(for: target.provider, remote: rcloneRemote, binaryPath: rcloneBin)
             if useRclone, let rcloneBin, let rcloneRemote {
                 delivered = try publishArchiveViaRclone(
                     binaryPath: rcloneBin, remote: rcloneRemote, stageDir: stageDir, stageZip: stageZip,
@@ -1332,6 +1327,7 @@ enum CloudAppStore {
 
     private static func downloadAppSync(entry: LibraryEntry, destinationDir: URL, provider: CloudProvider?, replaceExisting: Bool,
                                         approveUnverified: (() -> Bool)?, progress: ((Double?, String) -> Void)?) throws -> URL {
+        resetUploadCancel()
         let activity = ProcessInfo.processInfo.beginActivity(
             options: [.idleSystemSleepDisabled, .suddenTerminationDisabled, .automaticTerminationDisabled],
             reason: "Native Tactics cloud archive download"
@@ -1375,7 +1371,29 @@ enum CloudAppStore {
 
         progress?(0.02, L.t("Copying and verifying from \(found.info.providerName)…", "Чтение и проверка SHA-256 из \(found.info.providerName)…"))
         let privateZip = archiveDir.appendingPathComponent("archive.zip")
-        let sha = try copyAndHashFromPinned(dirFD: found.dirFD, dirURL: found.dir, info: found.info, progress: progress, to: privateZip)
+        let sha: String
+        if let rcloneBin = RcloneCloudBackend.findBinary(),
+           let rcloneRemote = RcloneCloudBackend.configuredRemote(),
+           RcloneCloudBackend.shouldUseRclone(for: found.info.provider, remote: rcloneRemote, binaryPath: rcloneBin) {
+            let rcloneParts = archiveDir.appendingPathComponent("rclone-parts", isDirectory: true)
+            try SecureStore.privateDir(rcloneParts)
+            try RcloneCloudBackend.downloadFiles(
+                binaryPath: rcloneBin,
+                remote: rcloneRemote,
+                fileNames: found.info.archiveFileNames,
+                destinationDir: rcloneParts,
+                totalBytes: found.info.sizeBytes
+            ) { frac, status in
+                let scaled = 0.02 + 0.72 * (frac ?? 0)
+                progress?(scaled, status)
+            }
+            progress?(0.76, L.t("Verifying integrity (SHA-256)…", "Проверка целостности (SHA-256)…"))
+            let rcloneFD = try openDirPinned(rcloneParts)
+            defer { close(rcloneFD) }
+            sha = try copyAndHashFromPinned(dirFD: rcloneFD, dirURL: rcloneParts, info: found.info, progress: nil, to: privateZip)
+        } else {
+            sha = try copyAndHashFromPinned(dirFD: found.dirFD, dirURL: found.dir, info: found.info, progress: progress, to: privateZip)
+        }
         guard sha == found.info.sha256 else { throw StoreError.hashMismatch }
 
         // Validate archive entries BEFORE extraction.

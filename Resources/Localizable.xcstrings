@@ -103,6 +103,23 @@
         }
       }
     },
+    "32 MB (recommended)": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "32 MB (recommended)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "32 МБ (рекомендуется)"
+          }
+        }
+      }
+    },
     "6-digit code": {
       "comment": "RemoteView.swift",
       "localizations": {
@@ -528,6 +545,23 @@
         }
       }
     },
+    "Auto (recommended)": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auto (recommended)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Авто (рекомендуется)"
+          }
+        }
+      }
+    },
     "Back": {
       "comment": "Achievements.swift, Views.swift",
       "localizations": {
@@ -698,19 +732,19 @@
         }
       }
     },
-    "Bypasses macOS FileProvider for faster resumable Google Drive uploads (4 parallel streams, 128 MB chunks).": {
+    "Bypasses macOS FileProvider for fast resumable uploads and downloads. Auto mode tunes chunk size, streams, and rate limits per cloud provider (Google Drive: 32 MB, 4 streams).": {
       "comment": "Views.swift",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bypasses macOS FileProvider for faster resumable Google Drive uploads (4 parallel streams, 128 MB chunks)."
+            "value": "Bypasses macOS FileProvider for fast resumable uploads and downloads. Auto mode tunes chunk size, streams, and rate limits per cloud provider (Google Drive: 32 MB, 4 streams)."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Обходит macOS FileProvider для быстрой докачиваемой выгрузки в Google Диск (4 потока, части по 128 МБ)."
+            "value": "Обходит macOS FileProvider для быстрой выгрузки и загрузки с докачкой. Авторежим сам подбирает чанк, потоки и лимиты под ваше облако (Google Диск: 32 МБ, 4 потока)."
           }
         }
       }
@@ -1102,6 +1136,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Выбрать…"
+          }
+        }
+      }
+    },
+    "Chunk size:": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chunk size:"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Размер чанка:"
           }
         }
       }
@@ -2449,19 +2500,19 @@
         }
       }
     },
-    "Fast upload via rclone (optional)": {
+    "Fast transfer via rclone (optional)": {
       "comment": "Views.swift",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Fast upload via rclone (optional)"
+            "value": "Fast transfer via rclone (optional)"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Быстрая выгрузка через rclone (опционально)"
+            "value": "Быстрая передача через rclone (опционально)"
           }
         }
       }

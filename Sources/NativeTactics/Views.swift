@@ -180,6 +180,7 @@ struct SetupSettingsView: View {
     var showDoneBar: Bool = true
     @StateObject var cloud = CloudModel()
     @AppStorage(RcloneCloudBackend.remoteKey) private var rcloneRemote = ""
+    @AppStorage(RcloneCloudBackend.chunkSizeKey) private var rcloneChunkSize = "auto"
     @State private var rcloneInstalled = RcloneCloudBackend.findBinary() != nil
     @State private var rcloneInstalling = false
     @State private var rcloneStatus = ""
@@ -332,7 +333,7 @@ struct SetupSettingsView: View {
                     Divider().padding(.vertical, 2)
                     VStack(alignment: .leading, spacing: 6) {
                         HStack(spacing: 8) {
-                            Text(L.t("Fast upload via rclone (optional)", "Быстрая выгрузка через rclone (опционально)")).font(.callout.bold())
+                            Text(L.t("Fast transfer via rclone (optional)", "Быстрая передача через rclone (опционально)")).font(.callout.bold())
                             Spacer()
                             if rcloneInstalled {
                                 Label(L.t("Installed", "Установлен"), systemImage: "checkmark.circle.fill")
@@ -366,6 +367,23 @@ struct SetupSettingsView: View {
                                           "Экспериментально в rclone (требует Apple ID + 2FA; штатный iCloud Drive macOS обычно проще)."))
                             }
                         }
+                        HStack(spacing: 8) {
+                            Text(L.t("Chunk size:", "Размер чанка:"))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Picker("", selection: $rcloneChunkSize) {
+                                Text(L.t("Auto (recommended)", "Авто (рекомендуется)")).tag("auto")
+                                Text("8 MB").tag("8M")
+                                Text("16 MB").tag("16M")
+                                Text(L.t("32 MB (recommended)", "32 МБ (рекомендуется)")).tag("32M")
+                                Text("64 MB").tag("64M")
+                                Text("128 MB").tag("128M")
+                            }
+                            .labelsHidden()
+                            .controlSize(.small)
+                            .frame(maxWidth: 210)
+                            Spacer()
+                        }
                         if !rcloneStatus.isEmpty {
                             Text(rcloneStatus).font(.caption2).foregroundStyle(.secondary)
                         }
@@ -373,8 +391,8 @@ struct SetupSettingsView: View {
                             Text(L.t("Invalid rclone remote format (expected remote:path).", "Неверный формат rclone remote (ожидается remote:путь)."))
                                 .font(.caption2).foregroundStyle(.red)
                         } else {
-                            Text(L.t("Bypasses macOS FileProvider for faster resumable Google Drive uploads (4 parallel streams, 128 MB chunks).",
-                                     "Обходит macOS FileProvider для быстрой докачиваемой выгрузки в Google Диск (4 потока, части по 128 МБ)."))
+                            Text(L.t("Bypasses macOS FileProvider for fast resumable uploads and downloads. Auto mode tunes chunk size, streams, and rate limits per cloud provider (Google Drive: 32 MB, 4 streams).",
+                                     "Обходит macOS FileProvider для быстрой выгрузки и загрузки с докачкой. Авторежим сам подбирает чанк, потоки и лимиты под ваше облако (Google Диск: 32 МБ, 4 потока)."))
                                 .font(.caption2).foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
                         }

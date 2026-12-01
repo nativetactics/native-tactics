@@ -1,11 +1,23 @@
 import Foundation
 
-/// Optional direct Google Drive upload backend via `rclone` (bypasses macOS FileProvider).
-/// Uses fixed trusted binary paths and strict remote validation (no shell invocation).
+/// Optional direct cloud transfer backend via `rclone` (bypasses macOS FileProvider).
+/// Uses fixed trusted binary paths, strict remote validation (no shell invocation),
+/// and automatic per-provider tuning (`drive`, `onedrive`, `dropbox`, `s3`, `b2`, `yandex`, `iclouddrive`, etc.).
 enum RcloneCloudBackend {
     static let remoteKey = "ntRcloneAppsRemote"
-    static let defaultChunkSize = "128M"
+    static let chunkSizeKey = "ntRcloneChunkSize"
+    static let defaultChunkSize = "32M"
     static let defaultTransfers = 4
+    static let chunkSizeOptions = ["auto", "8M", "16M", "32M", "64M", "128M"]
+
+    struct TransferProfile: Equatable {
+        let backendType: String
+        let chunkFlag: String?
+        let recommendedChunk: String?
+        let transfers: Int
+        let tpsLimit: Int?
+        let extraArgs: [String]
+    }
 
     static let trustedBinaryPaths = [
         "/opt/homebrew/bin/rclone",
@@ -49,25 +61,198 @@ enum RcloneCloudBackend {
         return validateRemote(raw)
     }
 
-    static func buildCopyArgs(sourceDir: URL, remote: String, filesFrom: URL) -> [String] {
-        [
+    static func validateChunkSize(_ raw: String?) -> String {
+        guard let raw else { return "auto" }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        return chunkSizeOptions.contains(trimmed) ? trimmed : "auto"
+    }
+
+    static func configuredChunkSize() -> String {
+        validateChunkSize(UserDefaults.standard.string(forKey: chunkSizeKey))
+    }
+
+    static func shouldUseRclone(for provider: CloudProvider, remote: String? = configuredRemote(), binaryPath: String? = findBinary()) -> Bool {
+        guard binaryPath != nil, let rem = remote else { return false }
+        let isICloudRemote = rem.lowercased().hasPrefix("icloud:")
+        return (provider == .googleDrive && !isICloudRemote)
+            || (provider == .icloud && isICloudRemote)
+    }
+
+    /// Parses `rclone listremotes --long` output (e.g. `gdrive: drive`) to find the backend type for `remoteName`.
+    static func parseBackendType(from output: String, remoteName: String) -> String? {
+        let target = remoteName.lowercased() + ":"
+        for rawLine in output.components(separatedBy: .newlines) {
+            let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !line.isEmpty else { continue }
+            let parts = line.split(whereSeparator: { $0 == " " || $0 == "\t" })
+            guard parts.count >= 2 else { continue }
+            if parts[0].lowercased() == target {
+                return parts[1].lowercased()
+            }
+        }
+        return nil
+    }
+
+    /// Queries `rclone listremotes --long` to identify the provider type for `remote` (no secrets exposed).
+    static func detectBackendType(binaryPath: String, remote: String) -> String? {
+        guard let colon = remote.firstIndex(of: ":") else { return nil }
+        let remoteName = String(remote[..<colon])
+        let proc = Process()
+        let pipe = Pipe()
+        proc.executableURL = URL(fileURLWithPath: binaryPath)
+        proc.arguments = ["listremotes", "--long"]
+        proc.standardOutput = pipe
+        proc.standardError = FileHandle.nullDevice
+        do {
+            try proc.run()
+            let data = pipe.fileHandleForReading.readDataToEndOfFile()
+            proc.waitUntilExit()
+            guard proc.terminationStatus == 0 else { return nil }
+            let text = String(decoding: data, as: UTF8.self)
+            return parseBackendType(from: text, remoteName: remoteName)
+        } catch {
+            return nil
+        }
+    }
+
+    /// Recommended transfer tuning profile per rclone backend for 64 MiB archive parts.
+    static func profile(forBackendType rawType: String?) -> TransferProfile {
+        let type = (rawType ?? "generic").lowercased()
+        switch type {
+        case "drive":
+            return TransferProfile(
+                backendType: "drive",
+                chunkFlag: "--drive-chunk-size",
+                recommendedChunk: "32M",
+                transfers: 4,
+                tpsLimit: nil,
+                extraArgs: []
+            )
+        case "onedrive":
+            // OneDrive requires chunks to be a multiple of 320 KiB (20M = 64 * 320 KiB).
+            return TransferProfile(
+                backendType: "onedrive",
+                chunkFlag: "--onedrive-chunk-size",
+                recommendedChunk: "20M",
+                transfers: 3,
+                tpsLimit: 5,
+                extraArgs: []
+            )
+        case "dropbox":
+            return TransferProfile(
+                backendType: "dropbox",
+                chunkFlag: "--dropbox-chunk-size",
+                recommendedChunk: "32M",
+                transfers: 4,
+                tpsLimit: nil,
+                extraArgs: []
+            )
+        case "s3":
+            return TransferProfile(
+                backendType: "s3",
+                chunkFlag: "--s3-chunk-size",
+                recommendedChunk: "16M",
+                transfers: 8,
+                tpsLimit: nil,
+                extraArgs: ["--s3-upload-concurrency", "4"]
+            )
+        case "b2":
+            return TransferProfile(
+                backendType: "b2",
+                chunkFlag: "--b2-chunk-size",
+                recommendedChunk: "32M",
+                transfers: 8,
+                tpsLimit: nil,
+                extraArgs: []
+            )
+        case "yandex", "mailru", "protondrive", "mega", "pcloud":
+            return TransferProfile(
+                backendType: type,
+                chunkFlag: nil,
+                recommendedChunk: nil,
+                transfers: 2,
+                tpsLimit: 4,
+                extraArgs: []
+            )
+        case "iclouddrive":
+            return TransferProfile(
+                backendType: "iclouddrive",
+                chunkFlag: nil,
+                recommendedChunk: nil,
+                transfers: 2,
+                tpsLimit: 3,
+                extraArgs: []
+            )
+        case "sftp", "smb", "webdav", "local":
+            return TransferProfile(
+                backendType: type,
+                chunkFlag: nil,
+                recommendedChunk: nil,
+                transfers: 6,
+                tpsLimit: nil,
+                extraArgs: []
+            )
+        default:
+            return TransferProfile(
+                backendType: type,
+                chunkFlag: nil,
+                recommendedChunk: nil,
+                transfers: defaultTransfers,
+                tpsLimit: nil,
+                extraArgs: []
+            )
+        }
+    }
+
+    static func buildCopyArgs(
+        source: String,
+        destination: String,
+        filesFrom: URL,
+        backendType: String? = "drive",
+        chunkSizeOverride: String? = nil
+    ) -> [String] {
+        let prof = profile(forBackendType: backendType)
+        var args = [
             "copy",
-            sourceDir.path,
-            remote,
+            source,
+            destination,
             "--files-from", filesFrom.path,
-            "--drive-chunk-size", defaultChunkSize,
-            "--transfers", "\(defaultTransfers)",
+            "--transfers", "\(prof.transfers)",
+        ]
+        if let chunkFlag = prof.chunkFlag {
+            let chosen = validateChunkSize(chunkSizeOverride)
+            let effective = (chosen != "auto") ? chosen : (prof.recommendedChunk ?? defaultChunkSize)
+            args.append(contentsOf: [chunkFlag, effective])
+        }
+        if let tps = prof.tpsLimit {
+            args.append(contentsOf: ["--tpslimit", "\(tps)"])
+        }
+        args.append(contentsOf: prof.extraArgs)
+        args.append(contentsOf: [
             "--retries", "10",
             "--retries-sleep", "15s",
             "--stats", "2s",
             "--stats-one-line",
             "-v",
-        ]
+        ])
+        return args
+    }
+
+    /// Backwards-compatible wrapper for upload callers/tests.
+    static func buildCopyArgs(sourceDir: URL, remote: String, filesFrom: URL, backendType: String? = "drive", chunkSizeOverride: String? = nil) -> [String] {
+        buildCopyArgs(source: sourceDir.path, destination: remote, filesFrom: filesFrom, backendType: backendType, chunkSizeOverride: chunkSizeOverride)
+    }
+
+    struct ParsedProgress: Equatable {
+        let fraction: Double?
+        let completedFiles: Int?
+        let totalFiles: Int?
+        let rawSummary: String
     }
 
     /// Parses an rclone `--stats-one-line` line like:
-    /// `1.234 GiB / 9.876 GiB, 12%, 14.5 MiB/s, ETA 10m12s`
-    static func parseProgressLine(_ line: String) -> (fraction: Double?, summary: String)? {
+    /// `320 MiB / 9.451 GiB, 3%, 177 B/s, ETA 1y39w8h (xfr#1/152)`
+    static func parseProgressLine(_ line: String) -> ParsedProgress? {
         let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, trimmed.contains("%"), trimmed.contains("/") else { return nil }
         var fraction: Double?
@@ -77,35 +262,103 @@ enum RcloneCloudBackend {
                 fraction = min(1.0, max(0.0, Double(pct) / 100.0))
             }
         }
-        // Strip leading timestamp if present (e.g. `2026/12/01 22:10:00 INFO  : `)
+        var doneFiles: Int?
+        var totalFiles: Int?
+        if let xfrRange = trimmed.range(of: #"xfr#(\d+)/(\d+)"#, options: .regularExpression) {
+            let sub = trimmed[xfrRange].dropFirst(4) // drop "xfr#"
+            let parts = sub.split(separator: "/")
+            if parts.count == 2, let d = Int(parts[0]), let t = Int(parts[1]), t > 0 {
+                doneFiles = d
+                totalFiles = t
+            }
+        }
         let clean: String
         if let sep = trimmed.range(of: " : ") {
             clean = String(trimmed[sep.upperBound...]).trimmingCharacters(in: .whitespaces)
         } else {
             clean = trimmed
         }
-        return (fraction, clean)
+        return ParsedProgress(fraction: fraction, completedFiles: doneFiles, totalFiles: totalFiles, rawSummary: clean)
     }
 
-    /// Uploads a specific list of files from `sourceDir` directly to `remote` via `rclone`.
-    static func uploadFiles(
-        binaryPath: String,
-        sourceDir: URL,
-        fileNames: [String],
-        remote: String,
-        progress: ((Double?, String) -> Void)? = nil
-    ) throws {
-        guard let validRemote = validateRemote(remote) else {
-            throw CloudAppStore.StoreError.invalid
+    /// Formats a smooth, human-readable progress string without rclone's erratic instantaneous ETA spikes.
+    static func formatSmoothedProgress(
+        parsed: ParsedProgress,
+        backendLabel: String,
+        elapsedSeconds: Double,
+        totalBytes: Int64,
+        totalFileCount: Int
+    ) -> (fraction: Double?, status: String) {
+        let effectiveTotal = parsed.totalFiles ?? totalFileCount
+        let done = parsed.completedFiles ?? 0
+        let fileFraction: Double? = (effectiveTotal > 0 && done > 0) ? min(1.0, Double(done) / Double(effectiveTotal)) : nil
+        let fraction = fileFraction ?? parsed.fraction
+        let pct = Int(((fraction ?? 0) * 100.0).rounded())
+
+        var parts: [String] = []
+        if effectiveTotal > 1 {
+            parts.append("\(done)/\(effectiveTotal) (\(pct)%)")
+        } else {
+            parts.append("\(pct)%")
         }
-        let listURL = sourceDir.appendingPathComponent(".rclone-files-\(UUID().uuidString).txt")
+
+        // Compute honest average speed & ETA from completed files (avoids buffer pre-read spikes).
+        if done > 0, effectiveTotal > 0, totalBytes > 0, elapsedSeconds >= 3.0 {
+            let avgBytesDone = Double(totalBytes) * Double(done) / Double(effectiveTotal)
+            let bytesPerSec = avgBytesDone / elapsedSeconds
+            if bytesPerSec >= 10_240 { // >= 10 KB/s
+                let speedStr = ByteCountFormatter.string(fromByteCount: Int64(bytesPerSec), countStyle: .file) + "/s"
+                parts.append(speedStr)
+                let remainingBytes = max(0.0, Double(totalBytes) - avgBytesDone)
+                let etaSec = remainingBytes / bytesPerSec
+                if etaSec >= 1, etaSec <= 48 * 3600 {
+                    parts.append("~\(formatDuration(etaSec))")
+                }
+            }
+        }
+
+        let label = backendLabel.isEmpty ? "rclone" : "rclone (\(backendLabel))"
+        return (fraction, "\(label): " + parts.joined(separator: " · "))
+    }
+
+    private static func formatDuration(_ seconds: Double) -> String {
+        let total = max(1, Int(seconds.rounded()))
+        let h = total / 3600
+        let m = (total % 3600) / 60
+        let s = total % 60
+        if h > 0 { return "\(h)h \(m)m" }
+        if m > 0 { return "\(m)m \(s)s" }
+        return "\(s)s"
+    }
+
+    private static func runCopy(
+        binaryPath: String,
+        source: String,
+        destination: String,
+        fileNames: [String],
+        listDirectory: URL,
+        remoteForProfile: String,
+        totalBytes: Int64,
+        progress: ((Double?, String) -> Void)?
+    ) throws {
+        let listURL = listDirectory.appendingPathComponent(".rclone-files-\(UUID().uuidString).txt")
         let listBody = fileNames.joined(separator: "\n") + "\n"
         try listBody.write(to: listURL, atomically: true, encoding: .utf8)
         defer { try? FileManager.default.removeItem(at: listURL) }
 
+        let backendType = detectBackendType(binaryPath: binaryPath, remote: remoteForProfile)
+        let chunkOverride = configuredChunkSize()
+        let args = buildCopyArgs(
+            source: source,
+            destination: destination,
+            filesFrom: listURL,
+            backendType: backendType,
+            chunkSizeOverride: chunkOverride
+        )
+
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: binaryPath)
-        proc.arguments = buildCopyArgs(sourceDir: sourceDir, remote: validRemote, filesFrom: listURL)
+        proc.arguments = args
         let errPipe = Pipe()
         proc.standardError = errPipe
         proc.standardOutput = FileHandle.nullDevice
@@ -113,6 +366,8 @@ enum RcloneCloudBackend {
         var lastErrorLine = ""
         let lock = NSLock()
         var pendingBuffer = ""
+        let startedAt = Date()
+        let backendLabel = backendType ?? ""
         errPipe.fileHandleForReading.readabilityHandler = { handle in
             let data = handle.availableData
             guard !data.isEmpty, let chunk = String(data: data, encoding: .utf8) else { return }
@@ -124,7 +379,14 @@ enum RcloneCloudBackend {
             lock.unlock()
             for line in lines {
                 if let parsed = parseProgressLine(line) {
-                    progress?(parsed.fraction, "rclone: \(parsed.summary)")
+                    let smoothed = formatSmoothedProgress(
+                        parsed: parsed,
+                        backendLabel: backendLabel,
+                        elapsedSeconds: Date().timeIntervalSince(startedAt),
+                        totalBytes: totalBytes,
+                        totalFileCount: fileNames.count
+                    )
+                    progress?(smoothed.fraction, smoothed.status)
                 } else if line.contains("ERROR") || line.contains("Failed") {
                     lock.lock(); lastErrorLine = line.trimmingCharacters(in: .whitespaces); lock.unlock()
                 }
@@ -150,5 +412,53 @@ enum RcloneCloudBackend {
                 err.isEmpty ? "rclone exited with status \(proc.terminationStatus)" : "rclone: \(err)"
             )
         }
+    }
+
+    /// Uploads a specific list of files from `sourceDir` directly to `remote` via `rclone`.
+    static func uploadFiles(
+        binaryPath: String,
+        sourceDir: URL,
+        fileNames: [String],
+        remote: String,
+        totalBytes: Int64 = 0,
+        progress: ((Double?, String) -> Void)? = nil
+    ) throws {
+        guard let validRemote = validateRemote(remote) else {
+            throw CloudAppStore.StoreError.invalid
+        }
+        try runCopy(
+            binaryPath: binaryPath,
+            source: sourceDir.path,
+            destination: validRemote,
+            fileNames: fileNames,
+            listDirectory: sourceDir,
+            remoteForProfile: validRemote,
+            totalBytes: totalBytes,
+            progress: progress
+        )
+    }
+
+    /// Downloads a specific list of files from `remote` directly into `destinationDir` via `rclone`.
+    static func downloadFiles(
+        binaryPath: String,
+        remote: String,
+        fileNames: [String],
+        destinationDir: URL,
+        totalBytes: Int64 = 0,
+        progress: ((Double?, String) -> Void)? = nil
+    ) throws {
+        guard let validRemote = validateRemote(remote) else {
+            throw CloudAppStore.StoreError.invalid
+        }
+        try runCopy(
+            binaryPath: binaryPath,
+            source: validRemote,
+            destination: destinationDir.path,
+            fileNames: fileNames,
+            listDirectory: destinationDir,
+            remoteForProfile: validRemote,
+            totalBytes: totalBytes,
+            progress: progress
+        )
     }
 }

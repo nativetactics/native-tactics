@@ -2984,25 +2984,73 @@ enum SelfTest {
                   && resumedRun.confirmed && part1MtimeAfter == part1MtimeBefore
                   && (resumedManifest?.parts.first == firstRunPart1Name))
 
-            // RcloneCloudBackend validation, args, and progress parser
+            // RcloneCloudBackend validation, per-backend profiles, chunk override, and smoothed progress
             check("RcloneCloudBackend validates safe remotes and rejects injection",
                   RcloneCloudBackend.validateRemote("gdrive:Native Tactics/Apps") == "gdrive:Native Tactics/Apps"
                   && RcloneCloudBackend.validateRemote("--config=/etc/passwd") == nil
                   && RcloneCloudBackend.validateRemote("gdrive:../escape") == nil
                   && RcloneCloudBackend.validateRemote("gdrive:ok;rm -rf /") == nil
                   && RcloneCloudBackend.validateRemote("no_colon") == nil)
-            let sampleArgs = RcloneCloudBackend.buildCopyArgs(
+            let remotesOutput = "gdrive: drive\nya: yandex\nicloud: iclouddrive\nmybucket: s3\n"
+            check("RcloneCloudBackend parses listremotes --long backend types",
+                  RcloneCloudBackend.parseBackendType(from: remotesOutput, remoteName: "gdrive") == "drive"
+                  && RcloneCloudBackend.parseBackendType(from: remotesOutput, remoteName: "ya") == "yandex"
+                  && RcloneCloudBackend.parseBackendType(from: remotesOutput, remoteName: "icloud") == "iclouddrive"
+                  && RcloneCloudBackend.parseBackendType(from: remotesOutput, remoteName: "mybucket") == "s3"
+                  && RcloneCloudBackend.parseBackendType(from: remotesOutput, remoteName: "missing") == nil)
+            let driveAutoArgs = RcloneCloudBackend.buildCopyArgs(
                 sourceDir: URL(fileURLWithPath: "/tmp/src"),
                 remote: "gdrive:Apps",
-                filesFrom: URL(fileURLWithPath: "/tmp/list.txt")
+                filesFrom: URL(fileURLWithPath: "/tmp/list.txt"),
+                backendType: "drive",
+                chunkSizeOverride: "auto"
             )
-            check("RcloneCloudBackend uses 128M chunks and 4 transfers",
-                  sampleArgs.contains("--drive-chunk-size") && sampleArgs.contains("128M")
-                  && sampleArgs.contains("--transfers") && sampleArgs.contains("4"))
-            let parsedProg = RcloneCloudBackend.parseProgressLine("2026/12/01 22:10:00 INFO  : 1.234 GiB / 9.876 GiB, 12%, 14.5 MiB/s, ETA 10m12s")
-            check("RcloneCloudBackend parses --stats-one-line progress",
-                  parsedProg != nil && abs((parsedProg?.fraction ?? -1) - 0.12) < 0.001
-                  && (parsedProg?.summary.contains("14.5 MiB/s") ?? false))
+            check("RcloneCloudBackend drive auto profile uses 32M chunks and 4 transfers",
+                  driveAutoArgs.contains("--drive-chunk-size") && driveAutoArgs.contains("32M")
+                  && driveAutoArgs.contains("--transfers") && driveAutoArgs.contains("4"))
+            let driveCustomArgs = RcloneCloudBackend.buildCopyArgs(
+                sourceDir: URL(fileURLWithPath: "/tmp/src"),
+                remote: "gdrive:Apps",
+                filesFrom: URL(fileURLWithPath: "/tmp/list.txt"),
+                backendType: "drive",
+                chunkSizeOverride: "16M"
+            )
+            check("RcloneCloudBackend honors manual chunk size override",
+                  driveCustomArgs.contains("--drive-chunk-size") && driveCustomArgs.contains("16M"))
+            let onedriveArgs = RcloneCloudBackend.buildCopyArgs(
+                source: "/tmp/src", destination: "od:Apps", filesFrom: URL(fileURLWithPath: "/tmp/list.txt"),
+                backendType: "onedrive", chunkSizeOverride: "auto"
+            )
+            check("RcloneCloudBackend onedrive profile uses 20M chunks, 3 transfers, tpslimit 5",
+                  onedriveArgs.contains("--onedrive-chunk-size") && onedriveArgs.contains("20M")
+                  && onedriveArgs.contains("--tpslimit") && onedriveArgs.contains("5"))
+            let yandexArgs = RcloneCloudBackend.buildCopyArgs(
+                source: "/tmp/src", destination: "ya:Apps", filesFrom: URL(fileURLWithPath: "/tmp/list.txt"),
+                backendType: "yandex", chunkSizeOverride: "auto"
+            )
+            check("RcloneCloudBackend yandex profile omits --drive-chunk-size and throttles safely",
+                  !yandexArgs.contains("--drive-chunk-size")
+                  && yandexArgs.contains("--transfers") && yandexArgs.contains("2")
+                  && yandexArgs.contains("--tpslimit") && yandexArgs.contains("4"))
+            let s3Args = RcloneCloudBackend.buildCopyArgs(
+                source: "/tmp/src", destination: "mybucket:Apps", filesFrom: URL(fileURLWithPath: "/tmp/list.txt"),
+                backendType: "s3", chunkSizeOverride: "auto"
+            )
+            check("RcloneCloudBackend s3 profile uses 16M chunks and 8 transfers",
+                  s3Args.contains("--s3-chunk-size") && s3Args.contains("16M")
+                  && s3Args.contains("--transfers") && s3Args.contains("8"))
+            let parsedProg = RcloneCloudBackend.parseProgressLine("2026/12/01 22:10:00 INFO  : 320 MiB / 9.451 GiB, 3%, 177 B/s, ETA 1y39w8h (xfr#10/152)")
+            check("RcloneCloudBackend parses --stats-one-line progress and xfr counts",
+                  parsedProg != nil && abs((parsedProg?.fraction ?? -1) - 0.03) < 0.001
+                  && parsedProg?.completedFiles == 10 && parsedProg?.totalFiles == 152)
+            if let parsedProg {
+                let smoothed = RcloneCloudBackend.formatSmoothedProgress(
+                    parsed: parsedProg, backendLabel: "drive", elapsedSeconds: 100.0,
+                    totalBytes: 152 * 64 * 1024 * 1024, totalFileCount: 152
+                )
+                check("RcloneCloudBackend smoothed progress replaces erratic ETA with honest average",
+                      smoothed.status.contains("10/152") && !smoothed.status.contains("1y39w8h") && !smoothed.status.contains("177 B/s"))
+            }
         } catch {
             check("C39 suite threw: \(error.localizedDescription)", false)
         }
