@@ -1514,23 +1514,6 @@
         }
       }
     },
-    "Configure…": {
-      "comment": "Views.swift",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Configure…"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Настроить…"
-          }
-        }
-      }
-    },
     "Conflict copies were kept when both this Mac and the cloud had different saves. Pick which version to keep.": {
       "comment": "Views.swift",
       "localizations": {
@@ -1544,6 +1527,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Конфликтные копии появились, когда на этом Mac и в облаке были разные сохранения. Выберите, какую версию оставить."
+          }
+        }
+      }
+    },
+    "Connect Google Drive": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connect Google Drive"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подключить Google Диск"
           }
         }
       }

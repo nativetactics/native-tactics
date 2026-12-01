@@ -354,7 +354,7 @@ struct SetupSettingsView: View {
                                 .textFieldStyle(.roundedBorder)
                                 .font(.caption.monospaced())
                             if rcloneInstalled {
-                                Button(L.t("Configure…", "Настроить…")) {
+                                Button(L.t("Connect Google Drive", "Подключить Google Диск")) {
                                     openRcloneConfigInTerminal()
                                 }
                                 .controlSize(.small)
@@ -449,7 +449,8 @@ struct SetupSettingsView: View {
 
     private func openRcloneConfigInTerminal() {
         guard let bin = RcloneCloudBackend.findBinary() else { return }
-        let script = "tell application \"Terminal\" to do script \"'\(bin)' config\""
+        // Non-interactive 1-click Google Drive OAuth setup (skips the 10-step wizard).
+        let script = "tell application \"Terminal\" to do script \"'\(bin)' config create gdrive drive scope=drive\""
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
         p.arguments = ["-e", script]
