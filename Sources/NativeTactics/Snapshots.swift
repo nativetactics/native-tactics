@@ -36,6 +36,17 @@ enum Snapshots {
             let deadline = Date().addingTimeInterval(10)
             while !done && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
         }
+        if val("--flow") == "settings-ui" {
+            LocaleState.shared.setLanguage("ru")
+            waitSetup()
+            m.settingsTab = .setup
+            shot(SettingsView(wizard: m, isSheet: true).environmentObject(LocaleState.shared),
+                 "\(dir)/settings-sheet-cloud.png", size: NSSize(width: 780, height: 640))
+            m.settingsTab = .general
+            shot(SettingsView(wizard: m, isSheet: true).environmentObject(LocaleState.shared),
+                 "\(dir)/settings-sheet-general.png", size: NSSize(width: 780, height: 580))
+            return 0
+        }
         if val("--flow") == "settings-cloud" {
             guard ProcessInfo.processInfo.environment["SWITCHTOMAC_SUPPORT"] != nil,
                   ProcessInfo.processInfo.environment["SWITCHTOMAC_CLOUD_DIR"] != nil else { return 64 }

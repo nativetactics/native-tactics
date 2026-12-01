@@ -180,6 +180,9 @@ struct SetupSettingsView: View {
     var showDoneBar: Bool = true
     @StateObject var cloud = CloudModel()
     @AppStorage(RcloneCloudBackend.remoteKey) private var rcloneRemote = ""
+    @State private var rcloneInstalled = RcloneCloudBackend.findBinary() != nil
+    @State private var rcloneInstalling = false
+    @State private var rcloneStatus = ""
     var body: some View {
         let snap = m.setupSnapshot
         let s = snap.state
@@ -221,24 +224,30 @@ struct SetupSettingsView: View {
                     }
                     if let msg = m.vaultMessage { Text(msg).font(.caption).foregroundStyle(.green).fixedSize(horizontal: false, vertical: true) }
                     if let err = m.vaultError { Text(err).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
-                    HStack {
-                        Button(L.t("Save to vault…", "Сохранить в сейф…")) {
-                            m.vaultPassphrase = ""; m.vaultError = nil; m.showVaultExport = true
-                        }.disabled(m.vaultBusy || snap.loading || snap.keysProblem != nil)
-                        Button(L.t("Restore from vault…", "Восстановить из сейфа…")) {
-                            m.vaultPassphrase = ""; m.vaultError = nil; m.showVaultRestore = true
-                        }.disabled(m.vaultBusy || m.vaultInfo == nil)
-                        if let info = m.vaultInfo {
-                            Button(L.t("Show in Finder", "Показать в Finder")) {
-                                NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: info.path)])
-                            }.disabled(m.vaultBusy)
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 8) {
+                            Button(L.t("Save to vault…", "Сохранить в сейф…")) {
+                                m.vaultPassphrase = ""; m.vaultError = nil; m.showVaultExport = true
+                            }.disabled(m.vaultBusy || snap.loading || snap.keysProblem != nil)
+                            Button(L.t("Restore from vault…", "Восстановить из сейфа…")) {
+                                m.vaultPassphrase = ""; m.vaultError = nil; m.showVaultRestore = true
+                            }.disabled(m.vaultBusy || m.vaultInfo == nil)
+                            if m.vaultBusy { ProgressView().controlSize(.small) }
                         }
-                        Button(L.t("Delete vault", "Удалить сейф"), role: .destructive) {
-                            m.confirmVaultDelete = true
-                        }.disabled(m.vaultBusy || m.vaultInfo == nil)
-                        if m.vaultBusy { ProgressView().controlSize(.small) }
+                        HStack(spacing: 8) {
+                            if let info = m.vaultInfo {
+                                Button(L.t("Show in Finder", "Показать в Finder")) {
+                                    NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: info.path)])
+                                }.disabled(m.vaultBusy)
+                            }
+                            Button(L.t("Delete vault", "Удалить сейф"), role: .destructive) {
+                                m.confirmVaultDelete = true
+                            }.disabled(m.vaultBusy || m.vaultInfo == nil)
+                        }
                     }
-                }.padding(4)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(4)
             } label: {
                 let vaultHelpText = L.t(
                     "Optional encrypted copy of your keys and firmware for your other Macs. Encrypted on this device with your master passphrase; without the passphrase recovery is impossible. Off by default — Cloud sync never uploads keys or firmware.",
@@ -321,19 +330,39 @@ struct SetupSettingsView: View {
                         Text(L.t("Google Drive for Desktop not found in ~/Library/CloudStorage.", "Google Диск для Mac не найден в ~/Library/CloudStorage.")).font(.caption).foregroundStyle(.secondary)
                     }
                     Divider().padding(.vertical, 2)
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: 6) {
-                            Text(L.t("Fast upload via rclone (optional)", "Быстрая выгрузка через rclone (опционально)")).font(.caption.bold())
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 8) {
+                            Text(L.t("Fast upload via rclone (optional)", "Быстрая выгрузка через rclone (опционально)")).font(.callout.bold())
                             Spacer()
-                            if RcloneCloudBackend.findBinary() != nil {
-                                Text(L.t("rclone installed", "rclone найден")).font(.caption2).foregroundStyle(.green)
+                            if rcloneInstalled {
+                                Label(L.t("Installed", "Установлен"), systemImage: "checkmark.circle.fill")
+                                    .font(.caption).foregroundStyle(.green)
+                            } else if rcloneInstalling {
+                                HStack(spacing: 6) {
+                                    ProgressView().controlSize(.small)
+                                    Text(L.t("Installing…", "Установка…")).font(.caption).foregroundStyle(.secondary)
+                                }
                             } else {
-                                Text("brew install rclone").font(.caption2.monospaced()).foregroundStyle(.secondary)
+                                Button(L.t("Install rclone", "Установить rclone")) {
+                                    installRcloneViaBrew()
+                                }
+                                .controlSize(.small)
                             }
                         }
-                        TextField("gdrive:Native Tactics/Apps", text: $rcloneRemote)
-                            .textFieldStyle(.roundedBorder)
-                            .font(.caption.monospaced())
+                        HStack(spacing: 8) {
+                            TextField("gdrive:Native Tactics/Apps", text: $rcloneRemote)
+                                .textFieldStyle(.roundedBorder)
+                                .font(.caption.monospaced())
+                            if rcloneInstalled {
+                                Button(L.t("Configure…", "Настроить…")) {
+                                    openRcloneConfigInTerminal()
+                                }
+                                .controlSize(.small)
+                            }
+                        }
+                        if !rcloneStatus.isEmpty {
+                            Text(rcloneStatus).font(.caption2).foregroundStyle(.secondary)
+                        }
                         if !rcloneRemote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && RcloneCloudBackend.validateRemote(rcloneRemote) == nil {
                             Text(L.t("Invalid rclone remote format (expected remote:path).", "Неверный формат rclone remote (ожидается remote:путь)."))
                                 .font(.caption2).foregroundStyle(.red)
@@ -341,6 +370,7 @@ struct SetupSettingsView: View {
                             Text(L.t("Bypasses macOS FileProvider for faster resumable Google Drive uploads (4 parallel streams, 128 MB chunks).",
                                      "Обходит macOS FileProvider для быстрой докачиваемой выгрузки в Google Диск (4 потока, части по 128 МБ)."))
                                 .font(.caption2).foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                     }
                     Text(L.t("Saves, library and achievements only. Keys and firmware are never uploaded.", "Только сохранения, библиотека и достижения. Ключи и прошивка никогда не загружаются.")).font(.caption).foregroundStyle(.secondary)
@@ -379,6 +409,56 @@ struct SetupSettingsView: View {
             Button(L.t("Reset", "Сбросить"), role: .destructive) { m.showSettings = false; m.resetSetup() }
         } message: { Text(L.t("Only the copies in Application Support are removed; your original files stay where they are.", "Удаляются только копии в Application Support; ваши исходные файлы остаются на месте.")) }
     }
+    private func installRcloneViaBrew() {
+        let brewPaths = ["/opt/homebrew/bin/brew", "/usr/local/bin/brew"]
+        guard let brew = brewPaths.first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else {
+            rcloneStatus = L.t("Homebrew not found. Install Homebrew first, then run: brew install rclone",
+                               "Homebrew не найден. Сначала установите Homebrew, затем выполните: brew install rclone")
+            return
+        }
+        rcloneInstalling = true
+        rcloneStatus = L.t("Installing rclone via Homebrew…", "Установка rclone через Homebrew…")
+        DispatchQueue.global(qos: .userInitiated).async {
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: brew)
+            p.arguments = ["install", "rclone"]
+            let pipe = Pipe()
+            p.standardOutput = pipe
+            p.standardError = pipe
+            do {
+                try p.run()
+                p.waitUntilExit()
+                let ok = p.terminationStatus == 0 && RcloneCloudBackend.findBinary() != nil
+                DispatchQueue.main.async {
+                    rcloneInstalling = false
+                    rcloneInstalled = ok
+                    rcloneStatus = ok
+                        ? L.t("rclone installed. Click Configure… to sign in to Google Drive.",
+                              "rclone установлен. Нажмите «Настроить…», чтобы подключить Google Диск.")
+                        : L.t("brew install rclone failed (code \(p.terminationStatus)).",
+                              "Не удалось установить rclone (код \(p.terminationStatus)).")
+                }
+            } catch {
+                DispatchQueue.main.async {
+                    rcloneInstalling = false
+                    rcloneStatus = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    private func openRcloneConfigInTerminal() {
+        guard let bin = RcloneCloudBackend.findBinary() else { return }
+        let script = "tell application \"Terminal\" to do script \"'\(bin)' config\""
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+        p.arguments = ["-e", script]
+        try? p.run()
+        if rcloneRemote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            rcloneRemote = "gdrive:Native Tactics/Apps"
+        }
+    }
+
     func keysLine(_ snap: SetupSnapshot) -> String {
         if snap.loading { return L.t("Checking…", "Проверка…") }
         if let p = snap.keysProblem { return p }
@@ -990,32 +1070,73 @@ struct SettingsView: View {
     @ObservedObject private var updater = AppUpdater.shared
     @AppStorage(LaunchIntroPrefs.showKey) private var showLaunchIntro = true
     var paths: [String: String] { get { s.paths } nonmutating set { s.paths = newValue } }
-    private var selectedTab: Binding<WizardModel.SettingsTab> {
-        Binding(
-            get: { wizard?.settingsTab ?? .general },
-            set: { wizard?.settingsTab = $0 }
-        )
+    @State private var localTab: WizardModel.SettingsTab = .general
+    private var activeTab: WizardModel.SettingsTab { wizard?.settingsTab ?? localTab }
+    private func selectTab(_ tab: WizardModel.SettingsTab) {
+        if let wizard { wizard.settingsTab = tab } else { localTab = tab }
     }
+
+    private func sidebarRow(_ title: String, icon: String, tab: WizardModel.SettingsTab) -> some View {
+        let selected = activeTab == tab
+        return Button {
+            selectTab(tab)
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: icon)
+                    .frame(width: 18)
+                    .foregroundStyle(selected ? .white : .secondary)
+                Text(title)
+                    .lineLimit(1)
+                    .foregroundStyle(selected ? .white : .primary)
+                Spacer()
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background(RoundedRectangle(cornerRadius: 7).fill(selected ? Color.accentColor : Color.clear))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
     var body: some View {
         VStack(spacing: 0) {
-            TabView(selection: selectedTab) {
-                generalTab
-                    .tabItem { Label(L.t("General", "Общие"), systemImage: "gearshape") }
-                    .tag(WizardModel.SettingsTab.general)
-
-                if let wizard {
-                    ScrollView {
-                        SetupSettingsView(m: wizard, showDoneBar: false)
+            HStack(spacing: 0) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(L.t("Settings", "Настройки"))
+                        .font(.headline)
+                        .padding(.horizontal, 10)
+                        .padding(.bottom, 6)
+                    sidebarRow(L.t("General", "Общие"), icon: "gearshape", tab: .general)
+                    if wizard != nil {
+                        sidebarRow(L.t("Keys & Cloud", "Ключи и облако"), icon: "key.fill", tab: .setup)
                     }
-                    .tabItem { Label(L.t("Keys & Cloud", "Ключи и облако"), systemImage: "key.fill") }
-                    .tag(WizardModel.SettingsTab.setup)
+                    sidebarRow(L.t("Engines", "Движки"), icon: "hammer", tab: .engines)
+                    Spacer()
                 }
+                .padding(12)
+                .frame(width: 190)
+                .background(Color(nsColor: .controlBackgroundColor).opacity(0.45))
 
-                enginesTab
-                    .tabItem { Label(L.t("Engines", "Движки"), systemImage: "hammer") }
-                    .tag(WizardModel.SettingsTab.engines)
+                Divider()
+
+                Group {
+                    switch activeTab {
+                    case .general:
+                        ScrollView { generalTab.padding(20) }
+                    case .setup, .cloud:
+                        if let wizard {
+                            ScrollView { SetupSettingsView(m: wizard, showDoneBar: false) }
+                        } else {
+                            ScrollView { generalTab.padding(20) }
+                        }
+                    case .engines:
+                        ScrollView { enginesTab.padding(20) }
+                    case .diagnostics:
+                        ScrollView { generalTab.padding(20) }
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
-            .padding(16)
 
             if isSheet, let wizard {
                 Divider()
@@ -1027,7 +1148,7 @@ struct SettingsView: View {
                 .padding(.horizontal, 16).padding(.vertical, 10)
             }
         }
-        .frame(minWidth: 640, minHeight: 460)
+        .frame(minWidth: 780, minHeight: 580)
     }
 
     private var generalTab: some View {

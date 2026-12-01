@@ -977,14 +977,22 @@ final class LibraryStore: ObservableObject {
     }
 
     func cancelUploadQueue() {
-        guard !cloudUploadQueue.isEmpty else { return }
+        guard cloudAppBusyIsUpload || !cloudUploadQueue.isEmpty else { return }
         let dropped = cloudUploadQueue.count
         cloudUploadQueue.removeAll()
+        CloudAppStore.cancelActiveUpload()
         cloudBatchTotal = cloudBatchDone + cloudBatchPending + cloudBatchFailed + (cloudAppBusyIsUpload ? 1 : 0)
-        message = L.t(
-            "Cleared \(dropped) queued upload(s). The active upload will finish.",
-            "Отменено игр в очереди: \(dropped). Текущая выгрузка завершится."
-        )
+        if dropped > 0 {
+            message = L.t(
+                "Stopping active upload and cleared \(dropped) queued upload(s). Progress is saved for resume.",
+                "Останавливаем выгрузку и отменили игр в очереди: \(dropped). Прогресс сохранён для докачки."
+            )
+        } else {
+            message = L.t(
+                "Stopping active upload… Progress is saved for resume.",
+                "Останавливаем выгрузку… Прогресс сохранён для докачки."
+            )
+        }
     }
 
     func uploadToCloud(_ entry: LibraryEntry, provider: CloudProvider? = nil) {

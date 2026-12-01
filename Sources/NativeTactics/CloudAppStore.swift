@@ -83,6 +83,7 @@ enum CloudAppStore {
         case invalidOrigin
         case unverifiedOrigin
         case busy
+        case cancelled
         case io(String)
         var errorDescription: String? {
             switch self {
@@ -95,6 +96,7 @@ enum CloudAppStore {
             case .invalidOrigin: return L.t("Cloud app manifest failed authentication.", "Подлинность манифеста облачного приложения не подтверждена.")
             case .unverifiedOrigin: return L.t("Installation cancelled because the cloud app’s origin is unverified.", "Установка отменена: происхождение облачного приложения не подтверждено.")
             case .busy: return L.t("Another cloud app transfer is in progress.", "Уже идёт другая передача облачного приложения.")
+            case .cancelled: return L.t("Upload stopped. Progress is saved and will resume next time.", "Выгрузка остановлена. Прогресс сохранён и продолжится при следующем запуске.")
             case .io(let s): return s
             }
         }
@@ -113,6 +115,20 @@ enum CloudAppStore {
     static var uploadConfirmPollInterval: TimeInterval = 1.0
     static var uploadConfirmTimeoutPerPart: TimeInterval = 900.0
     static var uploadPipelineDepth: Int = 3
+    private static let cancelLock = NSLock()
+    private static var uploadCancelRequested = false
+
+    static func resetUploadCancel() {
+        cancelLock.withLock { uploadCancelRequested = false }
+    }
+
+    static func cancelActiveUpload() {
+        cancelLock.withLock { uploadCancelRequested = true }
+    }
+
+    static func isUploadCancelled() -> Bool {
+        cancelLock.withLock { uploadCancelRequested }
+    }
     static var uploadStageBaseURL: URL = {
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory
@@ -890,6 +906,10 @@ enum CloudAppStore {
 
         func enqueueNextParts() throws {
             while inFlight.count < maxPipeline && nextIndex < partCount {
+                if isUploadCancelled() {
+                    preserveOnExit = true
+                    throw StoreError.cancelled
+                }
                 let idx = nextIndex
                 nextIndex += 1
                 let name = archiveNames[idx]
@@ -932,6 +952,10 @@ enum CloudAppStore {
 
         try enqueueNextParts()
         while !inFlight.isEmpty {
+            if isUploadCancelled() {
+                preserveOnExit = true
+                throw StoreError.cancelled
+            }
             var remaining: [InFlightPart] = []
             var madeProgress = false
             for var part in inFlight {
@@ -1074,6 +1098,7 @@ enum CloudAppStore {
     }
 
     static func uploadAppSync(entry: LibraryEntry, preferredProviders: [CloudProvider]? = nil, chunkSizeBytes: Int64 = CloudAppStore.chunkSizeBytes, progress: ((Double?, String) -> Void)? = nil) throws -> UploadResult {
+        resetUploadCancel()
         let activity = ProcessInfo.processInfo.beginActivity(
             options: [.idleSystemSleepDisabled, .suddenTerminationDisabled, .automaticTerminationDisabled],
             reason: "Native Tactics cloud archive upload"
@@ -1152,6 +1177,11 @@ enum CloudAppStore {
             proc.arguments = ["-c", "-k", "--sequesterRsrc", "--keepParent", appURL.path, stageZip.path]
             try proc.run()
             while proc.isRunning {
+                if isUploadCancelled() {
+                    proc.terminate()
+                    proc.waitUntilExit()
+                    throw StoreError.cancelled
+                }
                 var st = stat()
                 if lstat(stageZip.path, &st) == 0, st.st_size > 0 {
                     let ratio = min(archiveCap, archiveCap * Double(st.st_size) / max(1.0, Double(estimatedSrcBytes) * 0.85))

@@ -132,6 +132,15 @@ enum RcloneCloudBackend {
         }
 
         try proc.run()
+        while proc.isRunning {
+            if CloudAppStore.isUploadCancelled() {
+                proc.terminate()
+                proc.waitUntilExit()
+                errPipe.fileHandleForReading.readabilityHandler = nil
+                throw CloudAppStore.StoreError.cancelled
+            }
+            Thread.sleep(forTimeInterval: 0.2)
+        }
         proc.waitUntilExit()
         errPipe.fileHandleForReading.readabilityHandler = nil
 

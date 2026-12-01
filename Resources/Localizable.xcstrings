@@ -749,23 +749,6 @@
         }
       }
     },
-    "Cancel queue": {
-      "comment": "LibraryView.swift",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cancel queue"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Отменить очередь"
-          }
-        }
-      }
-    },
     "Cancel upload queue": {
       "comment": "Views.swift",
       "localizations": {
@@ -1527,6 +1510,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Собираем отчёт…"
+          }
+        }
+      }
+    },
+    "Configure…": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Configure…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Настроить…"
           }
         }
       }
@@ -2806,6 +2806,23 @@
         }
       }
     },
+    "Homebrew not found. Install Homebrew first, then run: brew install rclone": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Homebrew not found. Install Homebrew first, then run: brew install rclone"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Homebrew не найден. Сначала установите Homebrew, затем выполните: brew install rclone"
+          }
+        }
+      }
+    },
     "Host": {
       "comment": "EngineUpdateChecker.swift, RemoteView.swift",
       "localizations": {
@@ -2925,6 +2942,23 @@
         }
       }
     },
+    "Install rclone": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Install rclone"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Установить rclone"
+          }
+        }
+      }
+    },
     "Installation cancelled because the cloud app’s origin is unverified.": {
       "comment": "CloudAppStore.swift",
       "localizations": {
@@ -2938,6 +2972,57 @@
           "stringUnit": {
             "state": "translated",
             "value": "Установка отменена: происхождение облачного приложения не подтверждено."
+          }
+        }
+      }
+    },
+    "Installed": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installed"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Установлен"
+          }
+        }
+      }
+    },
+    "Installing rclone via Homebrew…": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installing rclone via Homebrew…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Установка rclone через Homebrew…"
+          }
+        }
+      }
+    },
+    "Installing…": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installing…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Установка…"
           }
         }
       }
@@ -5628,6 +5713,57 @@
         }
       }
     },
+    "Stop": {
+      "comment": "LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Остановить"
+          }
+        }
+      }
+    },
+    "Stop & clear queue": {
+      "comment": "LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop & clear queue"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Остановить"
+          }
+        }
+      }
+    },
+    "Stopping active upload… Progress is saved for resume.": {
+      "comment": "Library.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stopping active upload… Progress is saved for resume."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Останавливаем выгрузку… Прогресс сохранён для докачки."
+          }
+        }
+      }
+    },
     "Storage key unavailable; keys need to be chosen again. Unlock the login keychain and retry, or reset setup.": {
       "comment": "SecureStore.swift",
       "localizations": {
@@ -6219,6 +6355,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Выгрузить игру в облако?"
+          }
+        }
+      }
+    },
+    "Upload stopped. Progress is saved and will resume next time.": {
+      "comment": "CloudAppStore.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Upload stopped. Progress is saved and will resume next time."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выгрузка остановлена. Прогресс сохранён и продолжится при следующем запуске."
           }
         }
       }
@@ -7396,19 +7549,19 @@
         }
       }
     },
-    "rclone installed": {
+    "rclone installed. Click Configure… to sign in to Google Drive.": {
       "comment": "Views.swift",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "rclone installed"
+            "value": "rclone installed. Click Configure… to sign in to Google Drive."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "rclone найден"
+            "value": "rclone установлен. Нажмите «Настроить…», чтобы подключить Google Диск."
           }
         }
       }

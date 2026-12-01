@@ -39,10 +39,14 @@ struct LibraryShelf: View {
                     ProgressView().controlSize(.small)
                     Text(status).font(.callout).lineLimit(1)
                     Spacer()
-                    if !store.cloudUploadQueue.isEmpty {
-                        Button(L.t("Cancel queue", "Отменить очередь")) { store.cancelUploadQueue() }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
+                    if store.cloudAppBusyIsUpload || !store.cloudUploadQueue.isEmpty {
+                        Button(store.cloudUploadQueue.isEmpty
+                               ? L.t("Stop", "Остановить")
+                               : L.t("Stop & clear queue", "Остановить")) {
+                            store.cancelUploadQueue()
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
                     }
                 }
                 .padding(.horizontal, 12).padding(.vertical, 8)
