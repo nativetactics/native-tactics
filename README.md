@@ -64,6 +64,13 @@ The app appears at `dist/Native Tactics.app`. Or build the binary only:
 swift build -c release
 ```
 
+### Fast Cloud Uploads (optional `rclone`)
+
+Large game archives (10–26 GB) upload much faster and more reliably via [rclone](https://github.com/rclone/rclone) (bypasses macOS FileProvider, uses 4 parallel streams, 128 MB resumable chunks, and supports 70+ cloud providers including Google Drive, OneDrive, Dropbox, S3, SFTP, Yandex Disk, and experimental iCloud Drive):
+
+- **Google Drive (recommended, 1-click):** `rclone config create gdrive drive scope=drive` → set `gdrive:Native Tactics/Apps` in *Settings → Keys & Cloud*.
+- **iCloud Drive (experimental in rclone, requires Apple ID + 2FA):** `rclone config create icloud iclouddrive` → set `icloud:Native Tactics/Apps`.
+
 ### nxnative keyboard fix
 
 The [source patch](Resources/tools/nxnative/key-aliases.patch) keeps a game action

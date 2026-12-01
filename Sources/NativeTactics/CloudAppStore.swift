@@ -1249,7 +1249,13 @@ enum CloudAppStore {
 
         for (index, target) in openTargets.enumerated() {
             let delivered: Bool
-            if target.provider == .googleDrive, let rcloneBin, let rcloneRemote {
+            let useRclone: Bool = {
+                guard rcloneBin != nil, let rem = rcloneRemote else { return false }
+                let isICloudRemote = rem.lowercased().hasPrefix("icloud:")
+                return (target.provider == .googleDrive && !isICloudRemote)
+                    || (target.provider == .icloud && isICloudRemote)
+            }()
+            if useRclone, let rcloneBin, let rcloneRemote {
                 delivered = try publishArchiveViaRclone(
                     binaryPath: rcloneBin, remote: rcloneRemote, stageDir: stageDir, stageZip: stageZip,
                     titleID: tid, archiveNames: archiveNames, size: size, chunkSizeBytes: chunkSizeBytes,

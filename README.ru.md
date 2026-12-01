@@ -63,6 +63,13 @@ cd native-tactics
 swift build -c release
 ```
 
+### Быстрая выгрузка игр в облако (опциональный `rclone`)
+
+Крупные архивы игр (10–26 ГБ) выгружаются значительно быстрее и надёжнее через [rclone](https://github.com/rclone/rclone) (в обход macOS FileProvider, 4 параллельных потока, докачиваемые части по 128 МБ; поддерживается 70+ сервисов: Google Диск, OneDrive, Dropbox, S3, SFTP, Яндекс.Диск и экспериментальный iCloud Drive):
+
+- **Google Диск (рекомендуется, 1 команда):** `rclone config create gdrive drive scope=drive` → укажите `gdrive:Native Tactics/Apps` в *Настройки → Ключи и облако*.
+- **iCloud Drive (экспериментально в rclone, нужен Apple ID + 2FA):** `rclone config create icloud iclouddrive` → укажите `icloud:Native Tactics/Apps`.
+
 ### Исправление клавиатуры в nxnative
 
 [Патч исходников](Resources/tools/nxnative/key-aliases.patch) сохраняет действие

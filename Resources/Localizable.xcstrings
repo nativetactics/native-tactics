@@ -2381,6 +2381,23 @@
         }
       }
     },
+    "Experimental in rclone (requires Apple ID + 2FA; native macOS iCloud Drive is usually simpler).": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Experimental in rclone (requires Apple ID + 2FA; native macOS iCloud Drive is usually simpler)."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Экспериментально в rclone (требует Apple ID + 2FA; штатный iCloud Drive macOS обычно проще)."
+          }
+        }
+      }
+    },
     "Export Save": {
       "comment": "Library.swift",
       "localizations": {
@@ -7001,6 +7018,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "iCloud Drive недоступен на этом Mac."
+          }
+        }
+      }
+    },
+    "iCloud…": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iCloud…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iCloud…"
           }
         }
       }

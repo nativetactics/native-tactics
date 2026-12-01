@@ -355,9 +355,15 @@ struct SetupSettingsView: View {
                                 .font(.caption.monospaced())
                             if rcloneInstalled {
                                 Button(L.t("Connect Google Drive", "Подключить Google Диск")) {
-                                    openRcloneConfigInTerminal()
+                                    openRcloneConfigInTerminal(provider: .googleDrive)
                                 }
                                 .controlSize(.small)
+                                Button(L.t("iCloud…", "iCloud…")) {
+                                    openRcloneConfigInTerminal(provider: .icloud)
+                                }
+                                .controlSize(.small)
+                                .help(L.t("Experimental in rclone (requires Apple ID + 2FA; native macOS iCloud Drive is usually simpler).",
+                                          "Экспериментально в rclone (требует Apple ID + 2FA; штатный iCloud Drive macOS обычно проще)."))
                             }
                         }
                         if !rcloneStatus.isEmpty {
@@ -447,16 +453,25 @@ struct SetupSettingsView: View {
         }
     }
 
-    private func openRcloneConfigInTerminal() {
+    private func openRcloneConfigInTerminal(provider: CloudProvider) {
         guard let bin = RcloneCloudBackend.findBinary() else { return }
-        // Non-interactive 1-click Google Drive OAuth setup (skips the 10-step wizard).
-        let script = "tell application \"Terminal\" to do script \"'\(bin)' config create gdrive drive scope=drive\""
+        let cmd: String
+        let defaultRemote: String
+        switch provider {
+        case .googleDrive:
+            cmd = "'\(bin)' config create gdrive drive scope=drive"
+            defaultRemote = "gdrive:Native Tactics/Apps"
+        case .icloud:
+            cmd = "'\(bin)' config create icloud iclouddrive"
+            defaultRemote = "icloud:Native Tactics/Apps"
+        }
+        let script = "tell application \"Terminal\" to do script \"\(cmd)\""
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
         p.arguments = ["-e", script]
         try? p.run()
-        if rcloneRemote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            rcloneRemote = "gdrive:Native Tactics/Apps"
+        if rcloneRemote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || provider == .icloud {
+            rcloneRemote = defaultRemote
         }
     }
 
