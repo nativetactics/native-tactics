@@ -1,0 +1,17 @@
+{
+  "file": "dm/ios/Sources/LauncherRow.swift",
+  "replacements": [
+    {
+      "old": "    private var note: String {\n        guard locked else { return s.note }\n        return (s.note.isEmpty ? \"\" : s.note + \" · \") + (m.fromLaunch.contains(s.env) ? \"Set at launch\" : \"Set by an env file\")\n    }",
+      "new": "    private var note: String {\n        let base = ntLauncherTr(s.note)\n        guard locked else { return base }\n        let suffix = ntLauncherTr(m.fromLaunch.contains(s.env) ? \"Set at launch\" : \"Set by an env file\")\n        return (base.isEmpty ? \"\" : base + \" · \") + suffix\n    }"
+    },
+    {
+      "old": "    private var settingLabel: some View {\n        VStack(alignment: .leading, spacing: 4) {\n            Text(s.label)\n            if !note.isEmpty { Text(note).font(.footnote).foregroundStyle(.secondary) }\n        }\n    }",
+      "new": "    private var settingLabel: some View {\n        VStack(alignment: .leading, spacing: 4) {\n            Text(ntLauncherTr(s.label))\n            if !note.isEmpty { Text(note).font(.footnote).foregroundStyle(.secondary) }\n        }\n    }"
+    },
+    {
+      "old": "                    ForEach(offeredOptions(s, current: m.values[s.env]), id: \\.[0]) { Text($0[1]).tag($0[0]) }",
+      "new": "                    ForEach(offeredOptions(s, current: m.values[s.env]), id: \\.[0]) { Text(ntLauncherTr($0[1])).tag($0[0]) }"
+    }
+  ]
+}

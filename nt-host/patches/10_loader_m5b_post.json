@@ -1,0 +1,13 @@
+{
+  "file": "dm/host/loader.c",
+  "replacements": [
+    {
+      "old": "#include \"dm.h\"\n#define NT_MARIO_M5A_OWNER 1\n#include \"nt_mario_m5a.h\"\n#include <TargetConditionals.h>\n",
+      "new": "#include \"dm.h\"\n#define NT_MARIO_M5A_OWNER 1\n#include \"nt_mario_m5a.h\"\n#define NT_MARIO_M5B_OWNER 1\n#include \"nt_mario_m5b.h\"\n#define NT_MARIO_TACTICAM_OWNER 1\n#include \"nt_mario_tacticam.h\"\n#include <TargetConditionals.h>\n"
+    },
+    {
+      "old": "    /* R46: after main is loaded — dm_main_build() valid; bind STUB + register OBS 27/28 here (not in SVC ctor). */\n    nt_mario_m5a_post_load();\n",
+      "new": "    /* R46: after main is loaded — dm_main_build() valid; bind STUB + register OBS 27/28 here (not in SVC ctor). */\n    nt_mario_m5a_post_load();\n    /* M5b Slice 2: bind NT5BMOUS/NT5BUITK/NT5BINVR only when DM_MARIO_MOUSE=1; else slots stay 0. */\n    nt_mario_m5b_post_load();\n    /* M5b Slice 3: HUD Space/Cached + TACTICAM when DM_UI_NATIVE_REQUEST/STM_UI_NATIVE_REQUEST=1. */\n    nt_mario_tacticam_post_load();\n"
+    }
+  ]
+}

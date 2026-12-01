@@ -1,0 +1,45 @@
+{
+  "file": "dm/host/front_mac.m",
+  "replacements": [
+    {
+      "old": "static void push(void) {\n",
+      "new": "static int32_t g_sparks_mouse_rx, g_sparks_mouse_ry;\nstatic NSTimer *g_sparks_mouse_timer;\nstatic void push(void) {\n"
+    },
+    {
+      "old": "    int32_t rx = (g_rr - g_rl) * 32767, ry = (g_ru - g_rd) * 32767;\n",
+      "new": "    int32_t rx = (g_rr - g_rl) * 32767, ry = (g_ru - g_rd) * 32767;\n    if (!rx && !ry) {\n        rx = g_sparks_mouse_rx;\n        ry = g_sparks_mouse_ry;\n    }\n"
+    },
+    {
+      "old": "static void kbd_reset(void) {\n",
+      "new": "static int nt_sparks_camera_clear(void) {\n    [g_sparks_mouse_timer invalidate];\n    g_sparks_mouse_timer = nil;\n    int active = g_sparks_mouse_rx || g_sparks_mouse_ry;\n    g_sparks_mouse_rx = g_sparks_mouse_ry = 0;\n    return active;\n}\nstatic void nt_sparks_camera_stop(void) {\n    if (nt_sparks_camera_clear()) push();\n}\nstatic void nt_sparks_camera_drag(NSEvent *e) {\n    /* AppKit's delta Y is down; the right stick's positive Y is up. */\n    const double gain = 2048.0;\n    g_sparks_mouse_rx = (int32_t)fmax(-32767.0, fmin(32767.0, e.deltaX * gain));\n    g_sparks_mouse_ry = (int32_t)fmax(-32767.0, fmin(32767.0, -e.deltaY * gain));\n    push();\n    /* Recenter when movement stops, even if RMB remains held. */\n    if (g_sparks_mouse_timer) {\n        g_sparks_mouse_timer.fireDate = [NSDate dateWithTimeIntervalSinceNow:0.05];\n    } else {\n        g_sparks_mouse_timer = [NSTimer timerWithTimeInterval:0.05 repeats:NO block:^(NSTimer *timer) {\n            (void)timer;\n            nt_sparks_camera_stop();\n        }];\n        [NSRunLoop.mainRunLoop addTimer:g_sparks_mouse_timer forMode:NSRunLoopCommonModes];\n    }\n}\nstatic void kbd_reset(void) {\n    nt_sparks_camera_clear();\n"
+    },
+    {
+      "old": "    int mario_kbd = nt_mario_mouse_mode();\n",
+      "new": "    int mario_kbd = nt_is_kingdom_battle(DM_GAME_ID) && nt_mario_mouse_mode();\n"
+    },
+    {
+      "old": "static int nt_mario_mouse_mode(void) {\n    if (!nt_is_kingdom_battle(DM_GAME_ID)) return 0;\n",
+      "new": "static int nt_mario_mouse_mode(void) {\n    if (!nt_is_kingdom_battle(DM_GAME_ID)) return nt_sparks_mouse_enabled();\n"
+    },
+    {
+      "old": "    nt_mario_mouse_clear();\n}\n@interface DmGameView",
+      "new": "    nt_mario_mouse_clear();\n    nt_sparks_camera_stop();\n}\n@interface DmGameView"
+    },
+    {
+      "old": "        nt_mario_mouse_leave_bounds();\n",
+      "new": "        nt_mario_mouse_leave_bounds();\n        nt_sparks_camera_stop();\n"
+    },
+    {
+      "old": "        [self nt_mario_mouse_publish:e buttons:mask require_inside:1];\n        return;\n",
+      "new": "        [self nt_mario_mouse_publish:e buttons:mask require_inside:1];\n        if (g_input_on && nt_sparks_mouse_enabled() && e.type == NSEventTypeRightMouseDragged &&\n            (g_mario_mouse_accepted_btns & 2) && !s2pad_blocked())\n            nt_sparks_camera_drag(e);\n        return;\n"
+    },
+    {
+      "old": "        g_mario_mouse_accepted_btns = nt_mario_mouse_on_up(g_mario_mouse_accepted_btns, bit);\n",
+      "new": "        g_mario_mouse_accepted_btns = nt_mario_mouse_on_up(g_mario_mouse_accepted_btns, bit);\n        if (bit == 2) nt_sparks_camera_stop();\n"
+    },
+    {
+      "old": "        [win makeKeyAndOrderFront:nil];\n",
+      "new": "        if (nt_sparks_mouse_enabled()) win.acceptsMouseMovedEvents = YES;\n        [win makeKeyAndOrderFront:nil];\n"
+    }
+  ]
+}

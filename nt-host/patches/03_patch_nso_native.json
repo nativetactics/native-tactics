@@ -1,0 +1,9 @@
+{
+  "file": "dm/tools/patch_nso.py",
+  "replacements": [
+    {
+      "old": "if sd_sites is not None:\n    sd_sizes, sd_from = snowdrop_pools.profile_sizes()\n    for off, ob, nb, why in snowdrop_pools.cuts(IMG, sd_sites, sd_sizes):\n        cuts.append((off, ob, nb, why))\n        IMG[off:off + 4] = bytes.fromhex(nb)\n    print(f'{NAME}: {sd_why}: large {sd_sizes[0]} MB, 512 KB pages {sd_sizes[1]} MB, 64 KB pages {sd_sizes[2]} MB ({sd_from})')\nelif sd_why.startswith('[RED] '): print(f'[RED] {NAME}: {sd_why[6:]}: its 12 GB reservation stays and fails on an iPhone')\n",
+      "new": "if sd_sites is not None:\n    sd_sizes, sd_from = snowdrop_pools.profile_sizes()\n    if sd_sizes is None:\n        print(f'{NAME}: {sd_why}: skipped compact Snowdrop cut ({sd_from})')\n    else:\n        for off, ob, nb, why in snowdrop_pools.cuts(IMG, sd_sites, sd_sizes):\n            cuts.append((off, ob, nb, why))\n            IMG[off:off + 4] = bytes.fromhex(nb)\n        print(f'{NAME}: {sd_why}: large {sd_sizes[0]} MB, 512 KB pages {sd_sizes[1]} MB, 64 KB pages {sd_sizes[2]} MB ({sd_from})')\nelif sd_why.startswith('[RED] '): print(f'[RED] {NAME}: {sd_why[6:]}: its 12 GB reservation stays and fails on an iPhone')\n"
+    }
+  ]
+}

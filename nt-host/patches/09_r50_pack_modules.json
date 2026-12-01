@@ -1,0 +1,25 @@
+{
+  "file": "dm/mac/pack_app.py",
+  "replacements": [
+    {
+      "old": "import vol_space   # the space a build may write, with what APFS frees on demand\n",
+      "new": "import vol_space   # the space a build may write, with what APFS frees on demand\nsys.path.insert(0, str(HERE.parent / \"games\"))\nfrom game import Game\n"
+    },
+    {
+      "old": "def selected_inputs(a):\n",
+      "new": "def required_profile_modules(tables, patched):\n    profile = Path(tables) / 'game.tsv'\n    if not profile.is_file():  # compatibility for callers supplying only auxiliary tables\n        return None\n    g = Game(profile.parent)\n    with (Path(patched) / 'main.fixups.tsv').open(encoding='utf-8') as fixups:\n        build_id = next((line.split(maxsplit=3)[2] for line in fixups\n                         if line.startswith('# BUILD_ID ') and len(line.split()) >= 3), '')\n    return g.build_modules().get(build_id, g.words('modules'))\n\n\ndef selected_inputs(a):\n"
+    },
+    {
+      "old": "        mods, msls, pso, tables, pairs, fonts, files = selected_inputs(a)\n",
+      "new": "        mods, msls, pso, tables, pairs, fonts, files = selected_inputs(a)\n        required_modules = required_profile_modules(a.tables, a.patched)\n        if required_modules is not None:\n            names = {p.name for p in mods}\n            for module in required_modules:\n                if not {f'{module}.patched.bin', f'{module}.fixups.tsv'} <= names:\n                    raise SystemExit(f'required profile module missing from {a.patched}: {module}')\n            files.append(Path(a.tables) / 'game.tsv')\n"
+    },
+    {
+      "old": "HERE.parent / 'host/romfs_image.h', HERE.parent / 'host/save_sync.c'",
+      "new": "HERE.parent / 'host/romfs_image.h', HERE.parent / 'host/nt_launcher_check.h', HERE.parent / 'games/game.py', HERE.parent / 'host/save_sync.c'"
+    },
+    {
+      "old": "    info['DMModuleFiles'] = [p.name for p in mods]\n",
+      "new": "    info['DMModuleFiles'] = [p.name for p in mods]\n    if required_modules is not None: info['DMRequiredModules'] = required_modules\n"
+    }
+  ]
+}

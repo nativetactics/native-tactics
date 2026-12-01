@@ -1,0 +1,17 @@
+{
+  "file": "dm/games/01007820196A6000/patches.py",
+  "replacements": [
+    {
+      "old": "def rdr_stubs(ctx):\n",
+      "new": "_rdr_wheel_map_sites = (\n    (0xe4452c, '8108241ee028211e'),\n    (0x12fd8fc, '1b000014'),\n    (0x12fd964, '4091800f0103231e'),\n)\n\n\ndef _rdr_stack_word(reg, off, load=False):\n    return (0xb9400000 if load else 0xb9000000) | ((off // 4) << 10) | (31 << 5) | reg\n\n\ndef rdr_wheel_map_stubs(ctx):\n    wheel_slot = _rdr_host_slot(ctx, b'NTRDRWHL')\n    map_slot = _rdr_host_slot(ctx, b'NTRDRMAP')\n    local = _rdr_frame\n\n    def wheel(stub):\n        # s3/s4 are clamped native right-stick axes. Pass a writable pair.\n        stub.emit(ADDI(0, 31, local), 0x2d001003, BLR(16))  # stp s3, s4, [x0]\n        for axis in range(2):\n            stub.emit(_rdr_stack_word(8, local + axis * 4, True))\n            stub.emit(_rdr_stack_word(8, _rdr_qbase + (3 + axis) * 16))\n\n    site = _rdr_wheel_map_sites[0][0]\n    stub = _RdrStub(ctx.here())\n    # The guest already squared its native s3 at +0xe44504. Only the\n    # callback path may have changed it. Both paths still square s4.\n    _rdr_host_hook(stub, wheel_slot, local + 16, wheel, after_restore=0x1e230867)\n    stub.emit(0x1e240881)  # displaced fmul s1,s4,s4\n    stub.emit(B(stub.here(), site + 4))\n    _rdr_emit(ctx, stub)\n    ctx.put(site, [B(site, stub.start)], 'Native Tactics: weapon wheel right-stick input')\n\n    def map_input(stub):\n        # d0 is the native pan pair, w24/w25 are the native zoom bytes.\n        # The pad packet at x20 contains L/R stick axes consecutively at +0x19.\n        stub.emit(0xfd000000 | ((local // 8) << 10) | (31 << 5))  # str d0\n        stub.emit(_rdr_stack_word(24, local + 8), _rdr_stack_word(25, local + 12))\n        stub.emit(ADDI(0, 20, 0x19), ADDI(1, 31, local), BLR(16))\n        stub.emit(LDRX(8, 31, local // 8), STRX(8, 31, _rdr_qbase // 8))\n        stub.emit(_rdr_stack_word(24, local + 8, True), _rdr_stack_word(25, local + 12, True))\n\n    neutral, scaled = (site for site, _ in _rdr_wheel_map_sites[1:])\n    stub = _RdrStub(ctx.here())\n    stub.emit(0x0f809140)  # displaced fmul v0.2s, v10.2s, v0.s[0]\n    common = stub.here()\n    _rdr_host_hook(stub, map_slot, local + 16, map_input)\n    stub.emit(B(stub.here(), 0x12fd968))\n    _rdr_emit(ctx, stub)\n    # Both normal map paths join before zoom normalization. The native\n    # input-suppression branch at +0x12fd720 still skips this hook.\n    ctx.put(neutral, [B(neutral, common)], 'Native Tactics: map mouse input with neutral stick')\n    ctx.put(scaled, [B(scaled, stub.start)], 'Native Tactics: map mouse input with active stick')\n\n\ndef rdr_stubs(ctx):\n"
+    },
+    {
+      "old": "    for site, expected in _rdr_ui_sites + _rdr_prompt_sites",
+      "new": "    for site, expected in _rdr_ui_sites + _rdr_prompt_sites + _rdr_wheel_map_sites"
+    },
+    {
+      "old": "    rdr_prompts_stubs(ctx)\n",
+      "new": "    rdr_prompts_stubs(ctx)\n    rdr_wheel_map_stubs(ctx)\n"
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "file": "dm/ios/Sources/PrewarmUpload.swift",
+  "replacements": [
+    {
+      "old": "                    Text(PrewarmUpload.label)\n                    Text(PrewarmUpload.detail).font(.caption).foregroundStyle(.secondary)",
+      "new": "                    Text(ntL(PrewarmUpload.label, \"Отправлять списки шейдеров автоматически\"))\n                    Text(ntL(PrewarmUpload.detail, \"Отправляет pso_user.tsv, Title ID и версию игры в nxnative.\")).font(.caption).foregroundStyle(.secondary)"
+    }
+  ]
+}

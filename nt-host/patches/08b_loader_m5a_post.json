@@ -1,0 +1,13 @@
+{
+  "file": "dm/host/loader.c",
+  "replacements": [
+    {
+      "old": "// The code area (original text and patch area) is set to read-only+execute as soon as it is copied in, and from then on the loader only writes data: on iOS these two blocks must be embedded as is as signed code segments.\n#include \"dm.h\"\n#include <TargetConditionals.h>\n",
+      "new": "// The code area (original text and patch area) is set to read-only+execute as soon as it is copied in, and from then on the loader only writes data: on iOS these two blocks must be embedded as is as signed code segments.\n#include \"dm.h\"\n#define NT_MARIO_M5A_OWNER 1\n#include \"nt_mario_m5a.h\"\n#include <TargetConditionals.h>\n"
+    },
+    {
+      "old": "    t = now_ns(); for (int i = 0; i < g_nmod; i++) relocate(&g_mod[i]); tr = now_ns() - t;\n    force_check();\n",
+      "new": "    t = now_ns(); for (int i = 0; i < g_nmod; i++) relocate(&g_mod[i]); tr = now_ns() - t;\n    force_check();\n    /* R46: after main is loaded — dm_main_build() valid; bind STUB + register OBS 27/28 here (not in SVC ctor). */\n    nt_mario_m5a_post_load();\n"
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "file": "dm/mac/launcher.c",
+  "replacements": [
+    {
+      "old": "    snprintf(p, sizeof p, \"%s/aoc\", res); if (!stat(p, &st)) setenv(\"DM_AOC_DIR\", p, 0);\n",
+      "new": "    snprintf(p, sizeof p, \"%s/aoc\", res); if (!stat(p, &st)) setenv(\"DM_AOC_DIR\", p, 0);\n    snprintf(p, sizeof p, \"%s/romfs-overlay\", res); if (!stat(p, &st)) setenv(\"DM_ROMFS_OVERLAY\", p, 0);\n"
+    }
+  ]
+}

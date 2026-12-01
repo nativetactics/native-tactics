@@ -1,0 +1,9 @@
+{
+  "file": "dm/gfx/nvn/nvn_mtl.m",
+  "replacements": [
+    {
+      "old": "              /* R48: resolve relative ID via current texture pool (bound_handle), not raw g_treg index. */\n              int tid = (int)(bound_handle(S.tex[1][0]) & 0xfffff);\n              unsigned tex_w = (tid > 0 && tid < g_ntreg && g_treg[tid].ok) ? g_treg[tid].t.d.width : 0;\n              unsigned tex_h = (tid > 0 && tid < g_ntreg && g_treg[tid].ok) ? g_treg[tid].t.d.height : 0;",
+      "new": "              /* R50: resolve via pool (bound_handle) then Metal tex_by_id (incl. fallback); gone/missing \u2192 0\u00d70 not stale 1\u00d71. */\n              int tid = (int)(bound_handle(S.tex[1][0]) & 0xfffff);\n              os_unfair_lock_lock(&g_rmu);\n              id<MTLTexture> mt_fit = tid > 0 ? tex_by_id(tid) : nil;\n              unsigned tex_w = mt_fit ? (unsigned)mt_fit.width : 0;\n              unsigned tex_h = mt_fit ? (unsigned)mt_fit.height : 0;\n              os_unfair_lock_unlock(&g_rmu);"
+    }
+  ]
+}

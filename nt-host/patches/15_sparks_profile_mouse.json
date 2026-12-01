@@ -1,0 +1,9 @@
+{
+  "file": "dm/games/0100317013770000/patches.py",
+  "replacements": [
+    {
+      "old": "# How general each patch is",
+      "new": "# The host binds this slot only for the matching title/build, with DM_MARIO_MOUSE enabled.\nfrom nso_asm import ADDI, BL, BLR, LDP_POST, MOVX, NOP, STP_PRE\nimport os\n\n\ndef sparks_mouse_stub(ctx):\n    if os.path.basename(os.environ.get('DM_GAME', '').rstrip('/')).upper() != '0100317013770000':\n        return\n    site = 0x295a78\n    ctx.site(site, '06c6fa97e00314aa21008052e2031f2a96c7fa97')\n    if ctx.here() & 7:\n        ctx.emit(NOP)\n    start = ctx.here()\n    ctx.emit(STP_PRE(29, 30, 31, -16))\n    ctx.emit(ADDI(29, 31, 0))\n    ctx.emit(BL(ctx.here(), 0x147290))  # original guest tick\n    slot = start + 12 * 4\n    ctx.emit(0x58000010 | ((slot - ctx.here()) // 4 << 5))  # ldr x16, slot\n    ctx.emit(0xb4000070)  # cbz x16, restore\n    ctx.emit(MOVX(0, 20)) # x20 still holds input; the caller reloads x0..x2 on return\n    ctx.emit(BLR(16))\n    ctx.emit(LDP_POST(29, 30, 31, 16))\n    ctx.emit(0xd65f03c0)  # ret to main+0x295a7c, before the mouse lookup\n    ctx.emit(NOP)\n    ctx.emit(0x4d4f5553)  # NTSPMOUS marker followed by the unbound host pointer\n    ctx.emit(0x4e545350)\n    assert ctx.here() == slot\n    ctx.emit(0)\n    ctx.emit(0)\n    ctx.put(site, [BL(site, start)], 'Native Tactics: publish Sparks MIN_Mouse after input tick')\n\n\nSTUBS = {'5b76a43b231e0640521ac66203f7c178': sparks_mouse_stub}\n\n\n# How general each patch is"
+    }
+  ]
+}

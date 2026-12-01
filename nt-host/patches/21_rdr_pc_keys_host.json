@@ -1,0 +1,50 @@
+{
+  "file": "dm/host/loader.c",
+  "replacements": [
+    {
+      "old": "#include \"nt_rdr_wheel_map.h\"\n#endif",
+      "new": "#include \"nt_rdr_wheel_map.h\"\n#define NT_RDR_PC_KEYS_OWNER 1\n#include \"nt_rdr_pc_keys.h\"\n#include <dispatch/dispatch.h>\n#endif"
+    },
+    {
+      "old": "    const char *enabled = getenv(\"DM_RDR_UI_MOUSE\");\n    if (!enabled || strcmp(enabled, \"1\") || strcmp(DM_GAME_ID, NT_RDR_UI_TITLE) ||\n        strcmp(dm_main_build(), NT_RDR_UI_BUILD)) return;\n    char version[17] = {0};\n    if (nt_rdr_read_version(dm_module_dir(), version) ||\n        !nt_rdr_ui_mouse_allowed(DM_GAME_ID, dm_main_build(), version, enabled)) {\n        LOG(\"rdr ui mouse: requires Switch control.nacp version 1.0.7\");\n        return;\n    }\n",
+      "new": "    const char *enabled = getenv(\"DM_RDR_UI_MOUSE\");\n    bool track_menu = nt_rdr_pc_keys_active();\n    if ((!track_menu && (!enabled || strcmp(enabled, \"1\"))) ||\n        strcmp(DM_GAME_ID, NT_RDR_UI_TITLE) || strcmp(dm_main_build(), NT_RDR_UI_BUILD)) return;\n    char version[17] = {0};\n    if (nt_rdr_read_version(dm_module_dir(), version)) return;\n    bool pointer = nt_rdr_ui_mouse_allowed(DM_GAME_ID, dm_main_build(), version, enabled);\n    if (!pointer && !track_menu) return;\n"
+    },
+    {
+      "old": "                          getenv(\"DM_RDR_UI_MOUSE_LOG\"));\n",
+      "new": "                          getenv(\"DM_RDR_UI_MOUSE_LOG\"), pointer);\n"
+    },
+    {
+      "old": "static char g_module_dir[1024];",
+      "new": "#if TARGET_OS_OSX\nvoid nt_rdr_miniui_release_cursor(void *unused);\n\nstatic void nt_rdr_miniui_run(unsigned enter, uintptr_t caller) {\n    nt_rdr_miniui_set(enter, caller);\n    if (enter)\n        dispatch_async_f(dispatch_get_main_queue(), NULL, nt_rdr_miniui_release_cursor);\n}\n\nstatic void nt_rdr_scroll_text_box(float *displacement, float lower) {\n    nt_rdr_eula_scroll(displacement, lower, nt_rdr_physical_active());\n}\n\nstatic void nt_rdr_pc_keys_post_load(void) {\n    if (!nt_rdr_is_107()) return;\n    atomic_store(&g_nt_rdr_pc_keys,\n                 nt_rdr_pc_keys_requested(DM_GAME_ID, getenv(\"DM_RDR_PC_KEYS\"), getenv(\"DM_MOUSE_LOOK\")));\n    const NtRdrHostHook hooks[] = {\n        {\"NTRDRMUI\", (uintptr_t)nt_rdr_miniui_run},\n        {\"NTRDREUL\", (uintptr_t)nt_rdr_scroll_text_box},\n    };\n    uint8_t *slots[sizeof hooks / sizeof hooks[0]] = {0};\n    if (!nt_rdr_bind(hooks, sizeof slots / sizeof slots[0], slots))\n        LOG(\"rdr MiniUI: callback slots unavailable\");\n}\n#endif\n\nstatic char g_module_dir[1024];"
+    },
+    {
+      "old": "    nt_rdr_mouse_post_load();\n",
+      "new": "    nt_rdr_pc_keys_post_load();\n    nt_rdr_mouse_post_load();\n"
+    },
+    {
+      "old": "    nt_rdr_mouse_start(getenv(",
+      "new": "    g_nt_rdr_mouse_yield = nt_rdr_physical_active;\n    nt_rdr_mouse_start(getenv("
+    }
+  ],
+  "copy_into": [
+    {
+      "src": "headers/nt_rdr_pc_keys.h",
+      "dst": "dm/host/nt_rdr_pc_keys.h"
+    }
+  ],
+  "additional_files": [
+    {
+      "file": "dm/host/hle_hid.c",
+      "replacements": [
+        {
+          "old": "#if TARGET_OS_OSX\nint nt_rdr_ui_mouse_pad_active(void) {",
+          "new": "#if TARGET_OS_OSX\n#include \"nt_rdr_pc_keys.h\"\nbool nt_rdr_physical_active(void) {\n    for (int p = 0; p < DM_PLAYERS; p++) {\n        uint64_t v = atomic_load(&g_pad_axes[p]);\n        int32_t axes[] = {ax(v, 0), ax(v, 1), ax(v, 2), ax(v, 3)};\n        if (nt_rdr_pad_has_input(atomic_load(&g_pad_btn[p]), axes)) return true;\n    }\n    return false;\n}\n\nint nt_rdr_ui_mouse_pad_active(void) {"
+        },
+        {
+          "old": "    if (!pl) {   // physical sources so far, then scripted path \u2014 hold_kbd vs hold_pad1 stay separate\n        for",
+          "new": "    if (!pl) {   // physical sources so far, then scripted path \u2014 hold_kbd vs hold_pad1 stay separate\n#if TARGET_OS_OSX\n        if ((nt_rdr_pc_keys_active() || nt_rdr_mouse_active()) && nt_rdr_pad_has_input(pad_b, pad_a)) {\n            kbd_b = 0;\n            memset(kbd_a, 0, sizeof kbd_a);\n        }\n#endif\n        for"
+        }
+      ]
+    }
+  ]
+}

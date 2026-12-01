@@ -12,6 +12,7 @@ struct NativeTacticsApp: App {
                 .id(locale.revision)
                 .onAppear { NSApp.activate(ignoringOtherApps: true) }
         }
+        .defaultSize(width: 960, height: 640)
         .commands {
             CommandGroup(replacing: .appInfo) {
                 Button(L.t("About Native Tactics", "О программе Native Tactics")) {

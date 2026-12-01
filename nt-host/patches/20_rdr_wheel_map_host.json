@@ -1,0 +1,94 @@
+{
+  "file": "dm/host/loader.c",
+  "replacements": [
+    {
+      "old": "#include \"nt_rdr_prompts.h\"\n",
+      "new": "#include \"nt_rdr_prompts.h\"\n#define NT_RDR_WHEEL_MAP_OWNER\n#include \"nt_rdr_wheel_map.h\"\n"
+    },
+    {
+      "old": "static char g_module_dir[1024];",
+      "new": "#if TARGET_OS_OSX\nstatic void nt_rdr_wheel_hook(NtRdrStick *stick) {\n    nt_rdr_wheel_sample(now_ns(), stick);\n}\n\nstatic void nt_rdr_map_hook(const uint8_t sticks[4], NtRdrMapInput *input) {\n    nt_rdr_map_sample(now_ns(), sticks, input);\n}\n\nstatic void nt_rdr_wheel_map_post_load(void) {\n    if (!nt_rdr_wheel_map_enabled(getenv(\"DM_RDR_WHEEL_MAP_MOUSE\"), getenv(\"DM_RDR_UI_MOUSE\")) ||\n        !nt_rdr_is_107()) return;\n    const NtRdrHostHook hooks[] = {\n        {\"NTRDRWHL\", (uintptr_t)nt_rdr_wheel_hook},\n        {\"NTRDRMAP\", (uintptr_t)nt_rdr_map_hook},\n    };\n    uint8_t *slots[sizeof hooks / sizeof hooks[0]] = {0};\n    if (!nt_rdr_bind(hooks, sizeof slots / sizeof slots[0], slots)) {\n        LOG(\"rdr wheel/map mouse: callback slots unavailable\");\n        return;\n    }\n    atomic_store(&g_nt_rdr_wheel_map_active, true);\n}\n#endif\n\nstatic char g_module_dir[1024];"
+    },
+    {
+      "old": "    nt_rdr_prompts_post_load();\n",
+      "new": "    nt_rdr_prompts_post_load();\n    nt_rdr_wheel_map_post_load();\n"
+    },
+    {
+      "old": "    if (*g_rdr_swf_input_disabled & 1) {",
+      "new": "    if ((*g_rdr_swf_input_disabled & 1) || nt_rdr_wheel_map_context(now_ns()) == NT_RDR_MOUSE_MAP) {"
+    }
+  ],
+  "additional_files": [
+    {
+      "file": "dm/host/front_mac.m",
+      "replacements": [
+        {
+          "old": "#include \"nt_rdr_prompts.h\"\n",
+          "new": "#include \"nt_rdr_prompts.h\"\n#include \"nt_rdr_wheel_map.h\"\n"
+        },
+        {
+          "old": "static int g_rdr_ui_left;\n",
+          "new": "static int g_rdr_ui_left;\nstatic unsigned g_rdr_map_buttons;\n"
+        },
+        {
+          "old": "static void nt_mouse_look_release(void) {\n",
+          "new": "static void nt_mouse_look_release(void) {\n    nt_rdr_wheel_map_clear();\n    g_rdr_map_buttons = 0;\n"
+        },
+        {
+          "old": "    g_input_on = 0;\n    nt_rdr_ui_mouse_clear();",
+          "new": "    g_input_on = 0;\n    nt_rdr_wheel_map_clear();\n    g_rdr_map_buttons = 0;\n    nt_rdr_ui_mouse_clear();"
+        },
+        {
+          "old": "/* Only free-cursor events reach SWF. Mouse Look keeps its captured input path. */\n- (BOOL)nt_rdr_ui_mouse_event:(NSEvent *)e edge:(nt_rdr_ui_mouse_event)edge {",
+          "new": "- (BOOL)nt_rdr_wheel_map_event:(NSEvent *)e kind:(NtRdrPointerEvent)kind {\n    if (!nt_rdr_wheel_map_active() || !g_input_on || s2pad_blocked() ||\n        nt_overlay_input_blocked() || !self.window.isKeyWindow || !NSApp.isActive) return NO;\n\n    unsigned button = e.buttonNumber == 0 ? 1 : e.buttonNumber == 1 ? 2 : 0;\n    if (kind == NT_RDR_POINTER_UP && (g_rdr_map_buttons & button)) {\n        g_rdr_map_buttons &= ~button;\n        nt_rdr_wheel_map_event(kind, button, 0, 0, g_mouse_look_captured, 0, 0, 0, now_ns());\n        return YES;  // Consume the matching Up even if the map just closed.\n    }\n    if (kind == NT_RDR_POINTER_MOVE) {\n        bool drag = e.type == NSEventTypeLeftMouseDragged || e.type == NSEventTypeRightMouseDragged;\n        button = drag ? button : 0;\n    }\n    uint64_t now = now_ns();\n    NtRdrMouseContext context = nt_rdr_wheel_map_context(now);\n    if (context == NT_RDR_MOUSE_NONE || (kind == NT_RDR_POINTER_DOWN && !button) ||\n        kind == NT_RDR_POINTER_UP) return NO;\n\n    NSRect bounds = self.bounds;\n    NSPoint p = [self convertPoint:e.locationInWindow fromView:nil];\n    const double half = 0.5 * fmin(bounds.size.height, bounds.size.width / g_picture_aspect);\n    if (!(half > 0)) return NO;\n    const bool captured = g_mouse_look_captured;\n    const float x = captured ? e.deltaX / half : (p.x - NSMidX(bounds)) / half;\n    const float y = captured ? -e.deltaY / half : (p.y - NSMidY(bounds)) / half;\n    if (!captured && !g_rdr_map_buttons && !NSPointInRect(p, bounds)) return NO;\n\n    const float scroll = kind == NT_RDR_POINTER_SCROLL\n        ? e.scrollingDeltaY / (e.hasPreciseScrollingDeltas ? 12.f : 1.f) : 0;\n    context = nt_rdr_wheel_map_event(kind, button, x, y, captured, e.deltaX, e.deltaY, scroll, now);\n    if (context == NT_RDR_MOUSE_NONE) return NO;\n\n    if (context == NT_RDR_MOUSE_MAP && kind == NT_RDR_POINTER_DOWN) g_rdr_map_buttons |= button;\n    if (g_mouse_down) { g_mouse_down = 0; dm_touch_set(NULL, 0); }\n    if (g_rdr_ui_left) { g_rdr_ui_left = 0; nt_rdr_ui_mouse_clear(); }\n    if (nt_rdr_mouse_active()) nt_rdr_mouse_clear();\n    if ((context == NT_RDR_MOUSE_MAP && g_mouse_look_buttons) ||\n        g_mouse_look_motion.x || g_mouse_look_motion.y) {\n        if (context == NT_RDR_MOUSE_MAP) g_mouse_look_buttons = 0;\n        g_mouse_look_motion = (nt_mouse_look_vector){0};\n        push();\n    }\n    display_sleep_touch();\n    return YES;\n}\n\n/* Only free-cursor events reach SWF. Mouse Look keeps its captured input path. */\n- (BOOL)nt_rdr_ui_mouse_event:(NSEvent *)e edge:(nt_rdr_ui_mouse_event)edge {"
+        },
+        {
+          "old": "- (void)mouseDown:(NSEvent *)e {\n",
+          "new": "- (void)mouseDown:(NSEvent *)e {\n    if ([self nt_rdr_wheel_map_event:e kind:NT_RDR_POINTER_DOWN]) return;\n"
+        },
+        {
+          "old": "- (void)mouseUp:(NSEvent *)e {\n",
+          "new": "- (void)mouseUp:(NSEvent *)e {\n    if ([self nt_rdr_wheel_map_event:e kind:NT_RDR_POINTER_UP]) return;\n"
+        },
+        {
+          "old": "- (void)mouseMoved:(NSEvent *)e {\n",
+          "new": "- (void)mouseMoved:(NSEvent *)e {\n    if ([self nt_rdr_wheel_map_event:e kind:NT_RDR_POINTER_MOVE]) return;\n"
+        },
+        {
+          "old": "- (void)mouseDragged:(NSEvent *)e {\n",
+          "new": "- (void)mouseDragged:(NSEvent *)e {\n    if ([self nt_rdr_wheel_map_event:e kind:NT_RDR_POINTER_MOVE]) return;\n"
+        },
+        {
+          "old": "- (void)scrollWheel:(NSEvent *)e {\n",
+          "new": "- (void)scrollWheel:(NSEvent *)e {\n    if ([self nt_rdr_wheel_map_event:e kind:NT_RDR_POINTER_SCROLL]) return;\n"
+        },
+        {
+          "old": "- (void)rightMouseDown:(NSEvent *)e { if (g_mouse_look_enabled || nt_mario_mouse_mode()) [self mouseDown:e]; }",
+          "new": "- (void)rightMouseDown:(NSEvent *)e {\n    if (g_mouse_look_enabled || nt_mario_mouse_mode()) [self mouseDown:e];\n    else [self nt_rdr_wheel_map_event:e kind:NT_RDR_POINTER_DOWN];\n}"
+        },
+        {
+          "old": "- (void)rightMouseUp:(NSEvent *)e { if (g_mouse_look_enabled || nt_mario_mouse_mode()) [self mouseUp:e]; }",
+          "new": "- (void)rightMouseUp:(NSEvent *)e {\n    if (g_mouse_look_enabled || nt_mario_mouse_mode()) [self mouseUp:e];\n    else [self nt_rdr_wheel_map_event:e kind:NT_RDR_POINTER_UP];\n}"
+        },
+        {
+          "old": "- (void)rightMouseDragged:(NSEvent *)e { if (g_mouse_look_enabled || nt_mario_mouse_mode()) [self mouseDragged:e]; }",
+          "new": "- (void)rightMouseDragged:(NSEvent *)e {\n    if (g_mouse_look_enabled || nt_mario_mouse_mode()) [self mouseDragged:e];\n    else [self nt_rdr_wheel_map_event:e kind:NT_RDR_POINTER_MOVE];\n}"
+        },
+        {
+          "old": "    nt_rdr_ui_mouse_feed(NT_RDR_UI_MOVE, -1, -1, now_ns());",
+          "new": "    if (!g_mouse_look_captured) nt_rdr_wheel_map_clear();\n    nt_rdr_ui_mouse_feed(NT_RDR_UI_MOVE, -1, -1, now_ns());"
+        },
+        {
+          "old": "        if (g_mouse_look_enabled || nt_sparks_mouse_enabled()) win.acceptsMouseMovedEvents = YES;",
+          "new": "        if (g_mouse_look_enabled || nt_sparks_mouse_enabled() || nt_rdr_wheel_map_active()) win.acceptsMouseMovedEvents = YES;"
+        }
+      ]
+    }
+  ],
+  "copy_into": [
+    {
+      "src": "headers/nt_rdr_wheel_map.h",
+      "dst": "dm/host/nt_rdr_wheel_map.h"
+    }
+  ]
+}

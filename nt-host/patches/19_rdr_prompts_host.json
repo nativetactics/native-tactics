@@ -1,0 +1,62 @@
+{
+  "file": "dm/host/loader.c",
+  "replacements": [
+    {
+      "old": "#include \"nt_rdr_ui_mouse.h\"\n",
+      "new": "#include \"nt_rdr_ui_mouse.h\"\n#define NT_RDR_PROMPTS_OWNER\n#include \"nt_rdr_prompts.h\"\n"
+    },
+    {
+      "old": "static char g_module_dir[1024];",
+      "new": "#if TARGET_OS_OSX\nstatic bool nt_rdr_is_107(void) {\n    char version[17] = {0};\n    return !strcmp(DM_GAME_ID, NT_RDR_TITLE_ID) && !strcmp(dm_main_build(), NT_RDR_MAIN_BUILD) &&\n           !nt_rdr_read_version(dm_module_dir(), version) && nt_rdr_107(DM_GAME_ID, dm_main_build(), version);\n}\n\ntypedef struct {\n    char marker[8];\n    uintptr_t callback;\n} NtRdrHostHook;\n\n/* Resolve a complete set of initially empty slots before writing any of them.\n * Called during module loading, before the guest or window starts. */\nstatic bool nt_rdr_bind(const NtRdrHostHook *hooks, size_t count, uint8_t **slots) {\n    module_t *main = NULL;\n    for (int i = 0; i < g_nmod; i++) {\n        if (!strcmp(g_mod[i].name, \"main\")) { main = &g_mod[i]; break; }\n    }\n    uint8_t *patch;\n    uint64_t len;\n    if (!nt_mario_m5b_patch_window(main, &patch, &len)) return false;\n\n    size_t page_size = (size_t)getpagesize();\n    uintptr_t first = UINTPTR_MAX, last = 0;\n    for (uint64_t off = 0; off + 16 <= len; off += 8) {\n        for (size_t i = 0; i < count; i++) {\n            if (memcmp(patch + off, hooks[i].marker, 8)) continue;\n            uintptr_t initial;\n            memcpy(&initial, patch + off + 8, sizeof initial);\n            if (slots[i] || initial) return false;\n            slots[i] = patch + off + 8;\n            uintptr_t page = (uintptr_t)slots[i] & ~(uintptr_t)(page_size - 1);\n            if (page < first) first = page;\n            if (page > last) last = page;\n        }\n    }\n    for (size_t i = 0; i < count; i++) {\n        if (!slots[i]) return false;\n    }\n    size_t span = last - first + page_size;\n    if (mprotect((void *)first, span, PROT_READ | PROT_WRITE)) return false;\n    for (size_t i = 0; i < count; i++) memcpy(slots[i], &hooks[i].callback, sizeof hooks[i].callback);\n    if (mprotect((void *)first, span, PROT_READ | PROT_EXEC)) die(\"rdr: cannot restore patch RX\");\n    return true;\n}\n\nstatic void nt_rdr_prompts_post_load(void) {\n    NtRdrPromptMode mode = nt_rdr_prompt_mode(getenv(\"DM_RDR_PROMPTS\"));\n    if (mode == NT_RDR_PROMPTS_SWITCH || !nt_rdr_is_107()) return;\n    const NtRdrHostHook hooks[] = {{\"NTRDRPRM\", (uintptr_t)nt_rdr_prompt_font}};\n    uint8_t *slots[sizeof hooks / sizeof hooks[0]] = {0};\n    if (!nt_rdr_bind(hooks, sizeof slots / sizeof slots[0], slots)) {\n        LOG(\"rdr prompts: callback slot unavailable, using Switch prompts\");\n        return;\n    }\n    nt_rdr_prompts_start(mode);\n}\n#endif\n\nstatic char g_module_dir[1024];"
+    },
+    {
+      "old": "    nt_rdr_ui_mouse_post_load();\n",
+      "new": "    nt_rdr_ui_mouse_post_load();\n    nt_rdr_prompts_post_load();\n"
+    }
+  ],
+  "additional_files": [
+    {
+      "file": "dm/host/front_mac.m",
+      "replacements": [
+        {
+          "old": "#include \"nt_rdr_ui_mouse.h\"\n",
+          "new": "#include \"nt_rdr_ui_mouse.h\"\n#include \"nt_rdr_prompts.h\"\n"
+        },
+        {
+          "old": "static void on_key(NSEvent *e, int down) {",
+          "new": "static void nt_rdr_prompts_keyboard(void);\nstatic void on_key(NSEvent *e, int down) {"
+        },
+        {
+          "old": "{ *rs = down; push(); return; }",
+          "new": "{ *rs = down; if (down) nt_rdr_prompts_keyboard(); push(); return; }"
+        },
+        {
+          "old": "    if (down && (m || c == 13 || c == 0 || c == 1 || c == 2)) cursor_hide_for_input();   // a key the game takes (WASD: the left stick)",
+          "new": "    if (down && (m || c == 13 || c == 0 || c == 1 || c == 2)) {\n        nt_rdr_prompts_keyboard();\n        cursor_hide_for_input();\n    }"
+        },
+        {
+          "old": "static void pad_set(int p, const void *owner, uint64_t m, int32_t lx, int32_t ly, int32_t rx, int32_t ry) {",
+          "new": "static const void *g_rdr_prompt_owner;\nstatic bool g_rdr_prompt_keyboard;\n\nstatic bool nt_rdr_prompts_is_sony(GCController *c) {\n    return [c.extendedGamepad isKindOfClass:GCDualSenseGamepad.class] ||\n           [c.extendedGamepad isKindOfClass:GCDualShockGamepad.class] ||\n           nt_rdr_prompt_sony(c.productCategory.UTF8String) || nt_rdr_prompt_sony(c.vendorName.UTF8String);\n}\n\nstatic void nt_rdr_prompts_pad(const void *owner, GCController *controller) {\n    g_rdr_prompt_owner = owner;\n    g_rdr_prompt_keyboard = false;\n    nt_rdr_prompts_device(nt_rdr_prompts_is_sony(controller));\n}\n\nstatic void nt_rdr_prompts_keyboard(void) {\n    if (!nt_rdr_prompts_auto()) return;\n    g_rdr_prompt_owner = NULL;\n    g_rdr_prompt_keyboard = true;\n    nt_rdr_prompts_set_kbm();\n}\n\nstatic void nt_rdr_prompts_pads_changed(GCController *gone) {\n    if (!nt_rdr_prompts_auto() || g_rdr_prompt_keyboard || (g_rdr_prompt_owner &&\n        (__bridge const void *)gone != g_rdr_prompt_owner)) return;\n    GCController *first = nil;\n    if (g_merge) {\n        for (GCController *c in GCController.controllers) {\n            if (c != gone && c.extendedGamepad) { first = c; break; }\n        }\n    } else {\n        first = g_held[0] == gone ? nil : g_held[0];\n    }\n    if (first) nt_rdr_prompts_pad((__bridge const void *)first, first);\n    else nt_rdr_prompts_keyboard();\n}\n\nstatic void pad_set(int p, const void *owner, uint64_t m, int32_t lx, int32_t ly, int32_t rx, int32_t ry) {"
+        },
+        {
+          "old": "    if (active) cursor_hide_for_input();\n",
+          "new": "    if (active) {\n        cursor_hide_for_input();\n        if (p == 0 && nt_rdr_prompts_auto() && owner != g_rdr_prompt_owner) {\n            GCController *controller = nil;\n            for (GCController *c in GCController.controllers) {\n                if ((__bridge const void *)c == owner) { controller = c; break; }\n            }\n            nt_rdr_prompts_pad(owner, controller);\n        }\n    }\n"
+        },
+        {
+          "old": "        pads_motion_changed(gone);\n        return;",
+          "new": "        nt_rdr_prompts_pads_changed(gone);\n        pads_motion_changed(gone);\n        return;"
+        },
+        {
+          "old": "    cp_poll();   // a controller came or went while the controller applet's prompt is up",
+          "new": "    nt_rdr_prompts_pads_changed(gone);\n    cp_poll();   // a controller came or went while the controller applet's prompt is up"
+        }
+      ]
+    }
+  ],
+  "copy_into": [
+    {
+      "src": "headers/nt_rdr_prompts.h",
+      "dst": "dm/host/nt_rdr_prompts.h"
+    }
+  ]
+}

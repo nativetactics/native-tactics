@@ -1,0 +1,89 @@
+{
+  "file": "dm/host/front_mac.m",
+  "replacements": [
+    {
+      "old": "#include \"nt_mario_m5b.h\"\n",
+      "new": "#include \"nt_mario_m5b.h\"\n#include \"nt_mouse_look.h\"\n"
+    },
+    {
+      "old": "#include \"nt_overlay.h\"\n",
+      "new": "static int g_mouse_look_enabled;\nstatic void nt_mouse_look_release(void);\n#include \"nt_overlay.h\"\n"
+    },
+    {
+      "old": "    if (!g_win.isKeyWindow || !NSApp.isActive) return;\n",
+      "new": "    if (g_mouse_look_enabled || !g_win.isKeyWindow || !NSApp.isActive) return;\n"
+    },
+    {
+      "old": "static NSTimer *g_sparks_mouse_timer;\n",
+      "new": "static NSTimer *g_sparks_mouse_timer;\n/* Mouse Look state belongs to the AppKit thread, just like the keyboard. */\nstatic int g_mouse_look_captured;\nstatic nt_mouse_look_config g_mouse_look_config;\nstatic nt_mouse_look_vector g_mouse_look_motion;\nstatic double g_mouse_look_last_move;\nstatic uint64_t g_mouse_look_buttons;\nstatic NSTimer *g_mouse_look_timer;\n"
+    },
+    {
+      "old": "    if (!rx && !ry) {\n        rx = g_sparks_mouse_rx;\n        ry = g_sparks_mouse_ry;\n    }\n",
+      "new": "    if (!rx && !ry) {\n        if (g_mouse_look_captured)\n            nt_mouse_look_sample(g_mouse_look_motion, CACurrentMediaTime() - g_mouse_look_last_move, &rx, &ry);\n        else {\n            rx = g_sparks_mouse_rx;\n            ry = g_sparks_mouse_ry;\n        }\n    }\n"
+    },
+    {
+      "old": "    uint64_t buttons = nt_key_mask(&g_keys);\n",
+      "new": "    uint64_t buttons = nt_key_mask(&g_keys) | g_mouse_look_buttons;\n"
+    },
+    {
+      "old": "static int nt_sparks_camera_clear(void) {\n",
+      "new": "static void nt_mouse_look_release(void) {\n    if (!g_mouse_look_captured) return;\n    g_mouse_look_captured = 0;\n    [g_mouse_look_timer invalidate];\n    g_mouse_look_timer = nil;\n    g_mouse_look_motion = (nt_mouse_look_vector){0};\n    g_mouse_look_buttons = 0;\n    CGAssociateMouseAndMouseCursorPosition(true);\n    [NSCursor unhide];\n    push();\n}\n\nstatic void nt_mouse_look_move(NSEvent *e) {\n    if (!g_mouse_look_captured) return;\n    nt_mouse_look_vector motion = nt_mouse_look_delta(g_mouse_look_config, e.deltaX, e.deltaY);\n    if (!motion.x && !motion.y) return;\n    g_mouse_look_motion = motion;\n    g_mouse_look_last_move = CACurrentMediaTime();\n    push();\n    if (g_mouse_look_timer) return;\n    g_mouse_look_timer = [NSTimer timerWithTimeInterval:0.008 repeats:YES block:^(NSTimer *timer) {\n        if (CACurrentMediaTime() - g_mouse_look_last_move >= NT_MOUSE_LOOK_RECENTER_SECONDS) {\n            [timer invalidate];\n            g_mouse_look_timer = nil;\n            g_mouse_look_motion = (nt_mouse_look_vector){0};\n        }\n        push();\n    }];\n    [NSRunLoop.mainRunLoop addTimer:g_mouse_look_timer forMode:NSRunLoopCommonModes];\n}\n\nstatic int nt_sparks_camera_clear(void) {\n"
+    },
+    {
+      "old": "    g_rl = g_ru = g_rr = g_rd = 0;\n    push();\n}\nstatic int key_bit",
+      "new": "    g_rl = g_ru = g_rr = g_rd = 0;\n    if (g_mouse_look_captured) nt_mouse_look_release();\n    else push();\n}\nstatic int key_bit"
+    },
+    {
+      "old": "    case HQ_PROMPT: {\n        pads_release();",
+      "new": "    case HQ_PROMPT: {\n        nt_mouse_look_release();\n        pads_release();"
+    },
+    {
+      "old": "- (void)mouseDown:(NSEvent *)e {\n    if (nt_mario_mouse_mode()) {\n",
+      "new": "- (void)mouseDown:(NSEvent *)e {\n    if (g_mouse_look_enabled) {\n        if (s2pad_blocked() || nt_overlay_input_blocked() || !self.window.isKeyWindow || !NSApp.isActive) return;\n        if (!g_mouse_look_captured) {\n            if (CGAssociateMouseAndMouseCursorPosition(false) != kCGErrorSuccess) return;\n            [NSCursor setHiddenUntilMouseMoves:NO];\n            [NSCursor hide];\n            g_mouse_look_captured = 1;\n            display_sleep_touch();\n            return;  // The capture click has no trigger action.\n        }\n        g_mouse_look_buttons |= e.type == NSEventTypeRightMouseDown ? DM_BTN_ZL : DM_BTN_ZR;\n        push();\n        return;\n    }\n    if (nt_mario_mouse_mode()) {\n"
+    },
+    {
+      "old": "- (void)mouseDragged:(NSEvent *)e {\n    if (nt_mario_mouse_mode()) {\n",
+      "new": "- (void)mouseDragged:(NSEvent *)e {\n    if (g_mouse_look_enabled) { nt_mouse_look_move(e); return; }\n    if (nt_mario_mouse_mode()) {\n"
+    },
+    {
+      "old": "- (void)mouseUp:(NSEvent *)e {\n    if (nt_mario_mouse_mode()) {\n",
+      "new": "- (void)mouseUp:(NSEvent *)e {\n    if (g_mouse_look_enabled) {\n        if (g_mouse_look_captured) {\n            const uint64_t trigger = e.type == NSEventTypeRightMouseUp ? DM_BTN_ZL : DM_BTN_ZR;\n            g_mouse_look_buttons &= ~trigger;\n            push();\n        }\n        return;\n    }\n    if (nt_mario_mouse_mode()) {\n"
+    },
+    {
+      "old": "- (void)mouseMoved:(NSEvent *)e {\n    if (!nt_mario_mouse_mode()) return;\n",
+      "new": "- (void)mouseMoved:(NSEvent *)e {\n    if (g_mouse_look_enabled) { nt_mouse_look_move(e); return; }\n    if (!nt_mario_mouse_mode()) return;\n"
+    },
+    {
+      "old": "- (void)rightMouseDown:(NSEvent *)e { if (nt_mario_mouse_mode()) [self mouseDown:e]; }\n",
+      "new": "- (void)rightMouseDown:(NSEvent *)e { if (g_mouse_look_enabled || nt_mario_mouse_mode()) [self mouseDown:e]; }\n"
+    },
+    {
+      "old": "- (void)rightMouseUp:(NSEvent *)e { if (nt_mario_mouse_mode()) [self mouseUp:e]; }\n",
+      "new": "- (void)rightMouseUp:(NSEvent *)e { if (g_mouse_look_enabled || nt_mario_mouse_mode()) [self mouseUp:e]; }\n"
+    },
+    {
+      "old": "- (void)rightMouseDragged:(NSEvent *)e { if (nt_mario_mouse_mode()) [self mouseDragged:e]; }\n",
+      "new": "- (void)rightMouseDragged:(NSEvent *)e { if (g_mouse_look_enabled || nt_mario_mouse_mode()) [self mouseDragged:e]; }\n"
+    },
+    {
+      "old": "- (void)otherMouseDragged:(NSEvent *)e { if (nt_mario_mouse_mode()) [self mouseDragged:e]; }\n",
+      "new": "- (void)otherMouseDragged:(NSEvent *)e { if (g_mouse_look_enabled || nt_mario_mouse_mode()) [self mouseDragged:e]; }\n"
+    },
+    {
+      "old": "    [win center];\n        if (nt_sparks_mouse_enabled()) win.acceptsMouseMovedEvents = YES;\n",
+      "new": "    [win center];\n        g_mouse_look_enabled = nt_mouse_look_allowed(DM_GAME_ID, getenv(\"DM_MOUSE_LOOK\"),\n                                                    getenv(\"DM_MARIO_MOUSE\"), nt_mario_mouse_mode());\n        if (g_mouse_look_enabled)\n            g_mouse_look_config = nt_mouse_look_read_config(getenv(\"DM_MOUSE_LOOK_SENS\"), getenv(\"DM_MOUSE_LOOK_DEADZONE\"));\n        if (g_mouse_look_enabled || nt_sparks_mouse_enabled()) win.acceptsMouseMovedEvents = YES;\n"
+    },
+    {
+      "old": "            if (nt_overlay_key(e)) return nil;   // M6b: ⌘⇧P / Esc / keys while overlay open\n",
+      "new": "            if (nt_overlay_key(e)) return nil;   // M6b: ⌘⇧P / Esc / keys while overlay open\n            if (g_mouse_look_captured && e.type == NSEventTypeKeyDown && e.keyCode == 53) {\n                nt_mouse_look_release();\n                return nil;\n            }\n"
+    },
+    {
+      "old": "                                                      usingBlock:^(NSNotification *n) { (void)n; display_awake(0); exit(0); }];\n",
+      "new": "                                                      usingBlock:^(NSNotification *n) { (void)n; nt_mouse_look_release(); display_awake(0); exit(0); }];\n"
+    },
+    {
+      "old": "        NSNotificationCenter *nc = NSNotificationCenter.defaultCenter;\n        [nc addObserverForName:NSWindowDidChangeScreenNotification",
+      "new": "        NSNotificationCenter *nc = NSNotificationCenter.defaultCenter;\n        if (g_mouse_look_enabled) {\n            for (NSNotificationName name in @[NSApplicationDidResignActiveNotification, NSApplicationWillTerminateNotification])\n                [nc addObserverForName:name object:NSApp queue:nil usingBlock:^(NSNotification *n) {\n                    (void)n; nt_mouse_look_release();\n                }];\n        }\n        [nc addObserverForName:NSWindowDidChangeScreenNotification"
+    }
+  ]
+}

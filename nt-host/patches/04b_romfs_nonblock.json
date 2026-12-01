@@ -1,0 +1,13 @@
+{
+  "file": "dm/host/romfs_image.h",
+  "replacements": [
+    {
+      "old": "static romfs_img *romfs_image_open(const char *path) {\n    int fd = open(path, O_RDONLY); struct stat st; uint8_t h[32]; romfs_img *m = NULL; uint64_t ioff, isz, n;\n    if (fd < 0) return NULL;\n    if (fstat(fd, &st) || !romfs_image_read(fd, h, sizeof h, 0)) goto bad;\n",
+      "new": "/* R50: type + DMROMFS1 header on one already-open FD (launcher passes its O_NONBLOCK fd). Takes ownership of fd. */\nstatic romfs_img *romfs_image_open_fd(int fd) __attribute__((unused));\nstatic romfs_img *romfs_image_open_fd(int fd) {\n    struct stat st; uint8_t h[32]; romfs_img *m = NULL; uint64_t ioff, isz, n;\n    if (fd < 0) return NULL;\n    if (fstat(fd, &st) || !S_ISREG(st.st_mode) || !romfs_image_read(fd, h, sizeof h, 0)) goto bad;\n"
+    },
+    {
+      "old": "    return m;\nbad: {\n    int e = errno ? errno : EINVAL;\n    if (m) romfs_image_close(m); else close(fd);\n    errno = e; return NULL;\n    }\n}\n",
+      "new": "    return m;\nbad: {\n    int e = errno ? errno : EINVAL;\n    if (m) romfs_image_close(m); else close(fd);\n    errno = e; return NULL;\n    }\n}\nstatic romfs_img *romfs_image_open(const char *path) __attribute__((unused));\nstatic romfs_img *romfs_image_open(const char *path) {\n    int fd = open(path, O_RDONLY | O_NONBLOCK);\n    if (fd < 0) return NULL;\n    return romfs_image_open_fd(fd);\n}\n"
+    }
+  ]
+}

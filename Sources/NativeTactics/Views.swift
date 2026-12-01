@@ -36,7 +36,7 @@ struct ContentView: View {
                     ProgressView()
                     Text(L.t("Loading library…", "Загрузка библиотеки…")).foregroundStyle(.secondary)
                 }
-                .frame(minWidth: 900, minHeight: 600)
+                .frame(minWidth: 560, minHeight: 380)
             } else {
                 SetupView(m: m).overlay(alignment: .topTrailing) { Button(L.t("Join", "Присоединиться")) { RemoteWindow.show() }.padding(18) }
             }
@@ -165,7 +165,7 @@ struct LibraryView: View {
                 }
             }
         }
-        .frame(minWidth: 900, minHeight: 600)
+        .frame(minWidth: 560, minHeight: 380)
         .onAppear { m.library.scanIfNeeded() }
         .sheet(isPresented: $m.showSettings) {
             SettingsView(wizard: m, isSheet: true)

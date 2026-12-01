@@ -1,0 +1,15 @@
+{
+  "file": "dm/host/hle_svc.c",
+  "replacements": [
+    {
+      "old": "#include \"dm.h\"\n",
+      "new": "#include \"dm.h\"\n/* R46: nt_mario_m5a is owned by loader.c only (install after main load). */\n"
+    }
+  ],
+  "copy_into": [
+    {
+      "src": "include/nt_mario_m5a.h",
+      "dst": "dm/host/nt_mario_m5a.h"
+    }
+  ]
+}

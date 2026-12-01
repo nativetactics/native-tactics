@@ -1,0 +1,17 @@
+{
+  "file": "dm/games/01007820196A6000/patches.py",
+  "replacements": [
+    {
+      "old": "def rdr_stubs(ctx):\n",
+      "new": "_rdr_miniui_sites = (\n    (0x52784, 'ff4302d1e81300fd'),  # MiniUI::Run entry\n    (0x52960, 'c0035fd6'),          # its sole return, with the original SP and LR\n    (0x53ebc, '6128201e606e40bd'),  # ScrollTextBox: add the RY displacement to scroll position\n)\n\n\ndef rdr_miniui_stubs(ctx):\n    state_slot = _rdr_host_slot(ctx, b'NTRDRMUI')\n    wheel_slot = _rdr_host_slot(ctx, b'NTRDREUL')\n\n    def enter(stub):\n        stub.address(1, 0)\n        stub.emit(0xcb0103c1, 0x52800020, BLR(16))  # sub x1, x30, x1; mov w0, #1\n\n    def leave(stub):\n        stub.emit(0x52800000, MOVX(1, 31), BLR(16))  # mov w0, #0; mov x1, xzr\n\n    def scroll(stub):\n        # Pass the saved s0 (native RY step) and the lower scroll limit.\n        stub.emit(ADDI(0, 31, _rdr_qbase), 0xbd406e60, BLR(16))  # ldr s0, [x19, #0x6c]\n\n    for (site, expected), slot, callback in zip(\n        _rdr_miniui_sites, (state_slot, state_slot, wheel_slot), (enter, leave, scroll),\n    ):\n        stub = _RdrStub(ctx.here())\n        _rdr_host_hook(stub, slot, _rdr_frame, callback)\n        stub.emit(int.from_bytes(bytes.fromhex(expected[:8]), 'little'))\n        if site != 0x52960:\n            stub.emit(B(stub.here(), site + 4))\n        _rdr_emit(ctx, stub)\n        ctx.put(site, [B(site, stub.start)], 'Native Tactics: RDR MiniUI input')\n\n\ndef rdr_stubs(ctx):\n"
+    },
+    {
+      "old": "_rdr_prompt_sites + _rdr_wheel_map_sites:",
+      "new": "_rdr_prompt_sites + _rdr_wheel_map_sites + _rdr_miniui_sites:"
+    },
+    {
+      "old": "    rdr_wheel_map_stubs(ctx)\n",
+      "new": "    rdr_wheel_map_stubs(ctx)\n    rdr_miniui_stubs(ctx)\n"
+    }
+  ]
+}

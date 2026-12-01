@@ -1,0 +1,9 @@
+{
+  "file": "dm/games/01007820196A6000/patches.py",
+  "replacements": [
+    {
+      "old": "STUBS = {'37531419da7654ec3f5b586693f7f331': rdr_mouse_stubs}\n",
+      "new": "def rdr_ui_mouse_stubs(ctx):\n    # Both root calls follow swfCONTEXT's native navigation. x0 = root, x1 = context.\n    # Keep the recursive Update calls and the original LR untouched.\n    update = 0x1d6b9c\n    if ctx.here() & 7:\n        ctx.emit(NOP)\n    stub = _RdrStub(ctx.here())\n    stub.emit(STP_PRE(16, 17, 31, -16))\n    stub.literal()\n    stub.branch(lambda pc, dst: _rdr_cbz(pc, dst) | 0x81000010, 'active')  # cbnz x16\n    stub.emit(LDP_POST(16, 17, 31, 16))\n    stub.emit(B(stub.here(), update))\n\n    stub.mark('active')\n    stub.emit(LDP_POST(16, 17, 31, 16))\n    _rdr_save(stub, _rdr_frame)\n    stub.literal()\n    stub.emit(BLR(16))\n    _rdr_restore(stub)\n    stub.emit(ADDI(31, 31, _rdr_frame))\n    stub.emit(B(stub.here(), update))\n\n    if stub.here() & 7:\n        stub.emit(NOP)\n    marker = b'NTRDRSWF'\n    stub.emit(int.from_bytes(marker[:4], 'little'), int.from_bytes(marker[4:], 'little'))\n    stub.mark('slot')\n    stub.emit(0, 0)\n    for word in stub.words:\n        ctx.emit(word() if callable(word) else word)\n    for site, _ in _rdr_ui_sites:\n        ctx.put(site, [BL(site, stub.start)], 'Native Tactics: RDR root SWF Update')\n\n\n_rdr_ui_sites = ((0x1c1108, 'a5560094'), (0x1c1290, '43560094'))\n\n\ndef rdr_stubs(ctx):\n    if os.path.basename(os.environ.get('DM_GAME', '').rstrip('/')).upper() != '01007820196A6000':\n        return\n    for site, expected in _rdr_ui_sites:\n        ctx.site(site, expected)\n    rdr_mouse_stubs(ctx)\n    rdr_ui_mouse_stubs(ctx)\n\n\n# 1.0.4 and 1.0.7 share main. The host binds the UI callback only for NACP 1.0.7.\nSTUBS = {'37531419da7654ec3f5b586693f7f331': rdr_stubs}\n"
+    }
+  ]
+}

@@ -1,0 +1,49 @@
+{
+  "file": "dm/host/front_mac.m",
+  "replacements": [
+    {
+      "old": "static void pad_set(int p, uint64_t m, int32_t lx, int32_t ly, int32_t rx, int32_t ry) {\n    const int32_t dead = DM_STICK_MAX * 15 / 100;\n    int active = m || abs(lx) > dead || abs(ly) > dead || abs(rx) > dead || abs(ry) > dead;\n    if (active) cursor_hide_for_input();\n    /* R48: per-source delta — P1 stuck non-zero interleaved with P2 zero must not refresh forever. */\n    int src = NT_DS_SRC_PAD0 + (p >= 0 && p < 8 ? p : 0);\n    display_sleep_touch_changed(src, m, lx, ly, rx, ry);\n    dm_pad_set_player(p, m, lx, ly, rx, ry);\n}",
+      "new": "static nt_phys_map g_phys;   /* R50: physical device ids for sleep history (independent of DM_PAD_MERGE game slot) */\nstatic void phys_forget(const void *owner);   /* after g_ds */\nstatic void pad_set(int p, const void *owner, uint64_t m, int32_t lx, int32_t ly, int32_t rx, int32_t ry) {\n    const int32_t dead = DM_STICK_MAX * 15 / 100;\n    int active = m || abs(lx) > dead || abs(ly) > dead || abs(rx) > dead || abs(ry) > dead;\n    if (active) cursor_hide_for_input();\n    /* R50: history keyed by physical owner; game slot p may be 0 for every pad under DM_PAD_MERGE. */\n    int phys = owner ? nt_phys_take(&g_phys, owner) : -1;\n    if (phys >= 0) display_sleep_touch_changed(nt_ds_src_phys(phys), m, lx, ly, rx, ry);\n    dm_pad_set_player(p, m, lx, ly, rx, ry);\n}"
+    },
+    {
+      "old": "static void display_awake(int on) {\n    g_display_allowed = on ? 1 : 0;\n    if (!on) { display_sleep_end(); nt_ds_reset_all(g_ds); }\n}",
+      "new": "static void phys_forget(const void *owner) {\n    int phys = nt_phys_free(&g_phys, owner);\n    if (phys >= 0) nt_ds_reset_one(g_ds, nt_ds_src_phys(phys));\n}\nstatic void display_awake(int on) {\n    g_display_allowed = on ? 1 : 0;\n    if (!on) { display_sleep_end(); nt_ds_reset_all(g_ds); nt_phys_reset(&g_phys); }\n}"
+    },
+    {
+      "old": "    pad_set(p, m, st[0], st[1], st[2], st[3]);\n}",
+      "new": "    pad_set(p, (__bridge const void *)g.controller, m, st[0], st[1], st[2], st[3]);\n}"
+    },
+    {
+      "old": "    if (full) { pad_set(p, m, d->pro_s[0], d->pro_s[1], d->pro_s[2], d->pro_s[3]); return; }\n    int32_t s[4]; pad_hid_sticks(&d->st, s);\n    pad_set(p, m, s[0], s[1], s[2], s[3]);\n}",
+      "new": "    if (full) { pad_set(p, d, m, d->pro_s[0], d->pro_s[1], d->pro_s[2], d->pro_s[3]); return; }\n    int32_t s[4]; pad_hid_sticks(&d->st, s);\n    pad_set(p, d, m, s[0], s[1], s[2], s[3]);\n}"
+    },
+    {
+      "old": "    if (m) merge_rumble_to(dm_switch2_rumble);\n    pad_set(p, m, s[0], s[1], s[2], s[3]);\n}",
+      "new": "    if (m) merge_rumble_to(dm_switch2_rumble);\n    pad_set(p, d, m, s[0], s[1], s[2], s[3]);\n}"
+    },
+    {
+      "old": "    if (m) merge_rumble_to(dm_jc1_rumble);\n    pad_set(p, m, s[0], s[1], s[2], s[3]);\n}",
+      "new": "    if (m) merge_rumble_to(dm_jc1_rumble);\n    pad_set(p, d, m, s[0], s[1], s[2], s[3]);\n}"
+    },
+    {
+      "old": "static void hidpad_detach(hid_pad *d) {   // d is already off g_hidpads\n    if (g_merge) {   // as pads_changed: released when the last controller goes away\n        LOG(\"controller '%s' (HID) disconnected\", d->name);\n        int rumbles = 0; for (hid_pad *o = g_hidpads; o; o = o->next) rumbles |= hidpad_rumbles(o);\n        if (!rumbles && g_merge_sink == dm_hidpad_rumble) merge_rumble_to(NULL);\n        if (!merge_pads_left(nil)) dm_pad_set(0, 0, 0, 0, 0);\n        return;\n    }",
+      "new": "static void hidpad_detach(hid_pad *d) {   // d is already off g_hidpads\n    phys_forget(d);\n    if (g_merge) {   // as pads_changed: released when the last controller goes away\n        LOG(\"controller '%s' (HID) disconnected\", d->name);\n        int rumbles = 0; for (hid_pad *o = g_hidpads; o; o = o->next) rumbles |= hidpad_rumbles(o);\n        if (!rumbles && g_merge_sink == dm_hidpad_rumble) merge_rumble_to(NULL);\n        if (!merge_pads_left(nil)) dm_pad_set(0, 0, 0, 0, 0);\n        return;\n    }"
+    },
+    {
+      "old": "static void s2pad_detach(s2_pad *d) {   // d is already off g_s2pads\n    if (g_merge) {\n        LOG(\"controller '%s' (Bluetooth) disconnected\", d->name);\n        if (!dm_switch2_pads() && g_merge_sink == dm_switch2_rumble) merge_rumble_to(NULL);\n        if (!merge_pads_left(nil)) dm_pad_set(0, 0, 0, 0, 0);\n        return;\n    }",
+      "new": "static void s2pad_detach(s2_pad *d) {   // d is already off g_s2pads\n    phys_forget(d);\n    if (g_merge) {\n        LOG(\"controller '%s' (Bluetooth) disconnected\", d->name);\n        if (!dm_switch2_pads() && g_merge_sink == dm_switch2_rumble) merge_rumble_to(NULL);\n        if (!merge_pads_left(nil)) dm_pad_set(0, 0, 0, 0, 0);\n        return;\n    }"
+    },
+    {
+      "old": "static void jc1pad_detach(jc1_pad *d) {   // d is already off g_jc1_pads\n    if (g_merge) {\n        LOG(\"controller '%s' (HID) disconnected\", d->name);\n        if (!g_jc1_pads && g_merge_sink == dm_jc1_rumble) merge_rumble_to(NULL);\n        if (!merge_pads_left(nil)) dm_pad_set(0, 0, 0, 0, 0);\n        return;\n    }",
+      "new": "static void jc1pad_detach(jc1_pad *d) {   // d is already off g_jc1_pads\n    phys_forget(d);\n    if (g_merge) {\n        LOG(\"controller '%s' (HID) disconnected\", d->name);\n        if (!g_jc1_pads && g_merge_sink == dm_jc1_rumble) merge_rumble_to(NULL);\n        if (!merge_pads_left(nil)) dm_pad_set(0, 0, 0, 0, 0);\n        return;\n    }"
+    },
+    {
+      "old": "static void pads_changed(GCController *gone) {\n    if (g_merge) {\n        int any = 0;",
+      "new": "static void pads_changed(GCController *gone) {\n    if (gone) phys_forget((__bridge const void *)gone);\n    if (g_merge) {\n        int any = 0;"
+    },
+    {
+      "old": "    pad_set(p, d->st.buttons, d->st.s[0], d->st.s[1], d->st.s[2], d->st.s[3]);\n",
+      "new": "    pad_set(p, d, d->st.buttons, d->st.s[0], d->st.s[1], d->st.s[2], d->st.s[3]);\n"
+    }
+  ]
+}

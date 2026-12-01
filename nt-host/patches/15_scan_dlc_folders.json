@@ -1,0 +1,29 @@
+{
+  "file": "scripts/build_ipa_from_nsp.py",
+  "replacements": [
+    {
+      "old": "def extract_flags(app):",
+      "new": "def dlc_package_files(folder):\n    \"\"\"Find NSP and NSZ files in DLC-named subfolders only.\"\"\"\n    for sub in sorted(folder.iterdir()):\n        if 'dlc' in sub.name.casefold() and not sub.is_symlink() and sub.is_dir():\n            yield from files_with_suffix(sub, '.nsp', '.nsz')\n            yield from dlc_package_files(sub)\n\n\ndef extract_flags(app):"
+    },
+    {
+      "old": "    for p in listing:\n        if p.stat().st_size == 0:",
+      "new": "    listing.extend(dlc_package_files(nsp_dir))\n    for p in listing:\n        if p.stat().st_size == 0:"
+    },
+    {
+      "old": "if q.suffix.lower() == COMPRESSED.get(p.suffix.lower()) and q.stem.lower() == p.stem.lower()",
+      "new": "if q.parent == p.parent and q.suffix.lower() == COMPRESSED.get(p.suffix.lower()) and q.stem.lower() == p.stem.lower()"
+    },
+    {
+      "old": "        if len(cs) > 1: say(f'{p.name} holds several titles:",
+      "new": "        if p.parent != nsp_dir:\n            cs = [(t, i, v) for t, i, v in cs if t == 'AddOnContent']\n            if not cs:\n                say(f'skipping {p.name}: no DLC content meta in a DLC folder'); continue\n        if len(cs) > 1: say(f'{p.name} holds several titles:"
+    },
+    {
+      "old": "        dst = out / (p.stem + COMPRESSED[p.suffix.lower()]); keyfile = dst.with_name(dst.name + '.key')\n",
+      "new": "        sub = p.parent.relative_to(nsp_dir)\n        dst = out / sub / (p.stem + COMPRESSED[p.suffix.lower()]); keyfile = dst.with_name(dst.name + '.key')\n"
+    },
+    {
+      "old": "            log = logs / f'nsz_{p.stem}.log'\n",
+      "new": "            dst.parent.mkdir(parents=True, exist_ok=True)\n            log = logs / sub / f'nsz_{p.stem}.log'\n"
+    }
+  ]
+}

@@ -1,0 +1,53 @@
+{
+  "file": "dm/host/front_mac.m",
+  "replacements": [
+    {
+      "old": "#include \"nt_rdr_wheel_map.h\"\n",
+      "new": "#include \"nt_rdr_wheel_map.h\"\n#include \"nt_rdr_pc_keys.h\"\n#include <IOKit/hidsystem/IOLLEvent.h>\n"
+    },
+    {
+      "old": "static NSTimer *g_mouse_look_timer;\nstatic void push",
+      "new": "static NSTimer *g_mouse_look_timer;\nstatic NSTimer *g_rdr_menu_wheel_timer;\nstatic uint64_t g_rdr_wheel_button;\nstatic float g_rdr_menu_wheel_units;\n\nstatic void nt_rdr_menu_wheel_clear(void) {\n    [g_rdr_menu_wheel_timer invalidate];\n    g_rdr_menu_wheel_timer = nil;\n    g_rdr_wheel_button = 0;\n    g_rdr_menu_wheel_units = 0;\n}\n\nstatic void push"
+    },
+    {
+      "old": "nt_key_mask(&g_keys) | g_mouse_look_buttons;",
+      "new": "nt_key_mask(&g_keys) | g_mouse_look_buttons | g_rdr_wheel_button;"
+    },
+    {
+      "old": "static void nt_mouse_look_move(NSEvent *e) {\n    if (!g_mouse_look_captured) return;",
+      "new": "void nt_rdr_miniui_release_cursor(void *unused) {\n    (void)unused;\n    if (nt_rdr_miniui_blocks_capture(nt_rdr_miniui_mode()) && g_mouse_look_captured)\n        nt_mouse_look_release();\n}\n\nstatic void nt_mouse_look_move(NSEvent *e) {\n    if (!g_mouse_look_captured) return;\n    if (nt_rdr_miniui_blocks_capture(nt_rdr_miniui_mode())) {\n        nt_mouse_look_release();\n        return;\n    }"
+    },
+    {
+      "old": "static void kbd_reset(void) {\n    nt_sparks_camera_clear();",
+      "new": "static void kbd_reset(void) {\n    if (g_rdr_menu_wheel_timer || g_rdr_menu_wheel_units) nt_rdr_menu_wheel_clear();\n    if (nt_rdr_miniui_mode() == NT_RDR_MINIUI_EULA) nt_rdr_eula_wheel_clear();\n    g_mouse_look_buttons &= ~((uint64_t)DM_BTN_RS);\n    nt_sparks_camera_clear();"
+    },
+    {
+      "old": "    int b = mario_kbd ? nt_mario_key_bit(c) : key_bit(c);\n    uint64_t m = b >= 0 ? 1ull << b : (!mario_kbd && c == 49) ? DM_BTN_SHAKE : 0;",
+      "new": "    int b = mario_kbd ? nt_mario_key_bit(c) : key_bit(c);\n    uint64_t m = nt_rdr_pc_keys_active() ? nt_rdr_pc_key(c) :\n                 b >= 0 ? 1ull << b : (!mario_kbd && c == 49) ? DM_BTN_SHAKE : 0;"
+    },
+    {
+      "old": "    if (rs && (down ? (e.modifierFlags & NSEventModifierFlagShift) != 0 : *rs))",
+      "new": "    if (rs && !nt_rdr_pc_keys_active() && (down ? (e.modifierFlags & NSEventModifierFlagShift) != 0 : *rs))"
+    },
+    {
+      "old": "// Physical controllers (GameController) go to dm_pad_set_player",
+      "new": "static int s2pad_blocked(void);\n/* AppKit emits flagsChanged for both sides, including when one side remains held.\n * Update by physical key so releasing a modifier leaves its other aliases held. */\nstatic void nt_rdr_pc_modifiers(NSEventModifierFlags flags) {\n    static const unsigned short keys[] = {56, 60, 59, 62};\n    static const NSUInteger masks[] = {\n        NX_DEVICELSHIFTKEYMASK, NX_DEVICERSHIFTKEYMASK, NX_DEVICELCTLKEYMASK, NX_DEVICERCTLKEYMASK,\n    };\n    bool shortcut = (flags & (NSEventModifierFlagCommand | NSEventModifierFlagOption)) != 0;\n    NtRdrMiniUI mini = nt_rdr_miniui_mode();\n    bool menu = nt_rdr_miniui_blocks_capture(mini) || nt_rdr_ui_mouse_menu_active(now_ns());\n    for (unsigned i = 0; i < sizeof keys / sizeof keys[0]; i++)\n        nt_key_set(&g_keys, keys[i], !shortcut && (i >= 2 || !menu) && (flags & masks[i]) ?\n                   nt_rdr_pc_key(keys[i]) : 0);\n    push();\n}\n\nstatic bool nt_rdr_menu_wheel_active(NtRdrMiniUI mode) {\n    if (mode != NT_RDR_MINIUI_NONE) return mode == NT_RDR_MINIUI_MENU;\n    uint64_t now = now_ns();\n    return nt_rdr_ui_mouse_menu_active(now) && nt_rdr_wheel_map_context(now) == NT_RDR_MOUSE_NONE;\n}\n\nstatic void nt_rdr_menu_wheel(float units, NtRdrMiniUI mode) {\n    g_rdr_menu_wheel_units = fmaxf(-6, fminf(6, g_rdr_menu_wheel_units + units));\n    if (g_rdr_menu_wheel_timer || fabsf(g_rdr_menu_wheel_units) < 1) return;\n    nt_rdr_prompts_keyboard();\n    g_rdr_menu_wheel_timer = [NSTimer timerWithTimeInterval:0.05 repeats:YES block:^(NSTimer *timer) {\n        (void)timer;\n        if (!g_input_on || s2pad_blocked() || nt_overlay_input_blocked() || nt_rdr_physical_active() ||\n            mode != nt_rdr_miniui_mode() || !nt_rdr_menu_wheel_active(mode)) {\n            nt_rdr_menu_wheel_clear();\n        } else if (g_rdr_wheel_button) {\n            g_rdr_wheel_button = 0;\n        } else if (fabsf(g_rdr_menu_wheel_units) >= 1) {\n            bool up = g_rdr_menu_wheel_units > 0;\n            g_rdr_menu_wheel_units += up ? -1 : 1;\n            g_rdr_wheel_button = up ? DM_BTN_UP : DM_BTN_DOWN;\n        } else {\n            [g_rdr_menu_wheel_timer invalidate];\n            g_rdr_menu_wheel_timer = nil;\n        }\n        push();\n    }];\n    [NSRunLoop.mainRunLoop addTimer:g_rdr_menu_wheel_timer forMode:NSRunLoopCommonModes];\n    [g_rdr_menu_wheel_timer fire];\n}\n\n// Physical controllers (GameController) go to dm_pad_set_player"
+    },
+    {
+      "old": "- (void)mouseDown:(NSEvent *)e {\n    if ([self nt_rdr_wheel_map_event:",
+      "new": "- (void)mouseDown:(NSEvent *)e {\n    if (nt_rdr_miniui_blocks_capture(nt_rdr_miniui_mode())) {\n        if (g_mouse_look_captured) nt_mouse_look_release();\n        return;\n    }\n    if ([self nt_rdr_wheel_map_event:"
+    },
+    {
+      "old": "- (void)otherMouseDown:(NSEvent *)e { if (nt_mario_mouse_mode()) [self mouseDown:e]; }\n- (void)otherMouseUp:(NSEvent *)e { if (nt_mario_mouse_mode()) [self mouseUp:e]; }",
+      "new": "- (void)otherMouseDown:(NSEvent *)e {\n    if (nt_rdr_pc_keys_active() && e.buttonNumber == 2 && g_input_on &&\n        self.window.isKeyWindow && NSApp.isActive && !s2pad_blocked() && !nt_overlay_input_blocked() &&\n        nt_rdr_miniui_mode() == NT_RDR_MINIUI_NONE) {\n        g_mouse_look_buttons |= DM_BTN_RS;\n        nt_rdr_prompts_keyboard();\n        push();\n    } else if (nt_mario_mouse_mode()) [self mouseDown:e];\n}\n- (void)otherMouseUp:(NSEvent *)e {\n    if (nt_rdr_pc_keys_active() && e.buttonNumber == 2) {\n        g_mouse_look_buttons &= ~((uint64_t)DM_BTN_RS);\n        push();\n    } else if (nt_mario_mouse_mode()) [self mouseUp:e];\n}"
+    },
+    {
+      "old": "- (void)scrollWheel:(NSEvent *)e {\n    if ([self nt_rdr_wheel_map_event:e kind:NT_RDR_POINTER_SCROLL]) return;",
+      "new": "- (void)scrollWheel:(NSEvent *)e {\n    NtRdrMiniUI mini = nt_rdr_miniui_mode();\n    if (mini == NT_RDR_MINIUI_NONE && [self nt_rdr_wheel_map_event:e kind:NT_RDR_POINTER_SCROLL]) return;\n    if (mini == NT_RDR_MINIUI_EULA || (nt_rdr_pc_keys_active() && nt_rdr_menu_wheel_active(mini))) {\n        if (g_input_on && self.window.isKeyWindow && NSApp.isActive &&\n            !s2pad_blocked() && !nt_overlay_input_blocked() && !nt_rdr_physical_active()) {\n            float units = nt_rdr_wheel_units(e.scrollingDeltaY, e.hasPreciseScrollingDeltas);\n            if (units) {\n                if (mini == NT_RDR_MINIUI_EULA) nt_rdr_eula_wheel(units);\n                else nt_rdr_menu_wheel(units, mini);\n                display_sleep_touch();\n            }\n        }\n        return;\n    }"
+    },
+    {
+      "old": "        [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown | NSEventMaskKeyUp handler:",
+      "new": "        if (nt_rdr_pc_keys_active()) {\n            [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskFlagsChanged handler:^NSEvent *(NSEvent *e) {\n                if (e.window == win && g_input_on && !cp_blocks_input(g_cp.phase) &&\n                    !s2pad_blocked() && !nt_overlay_input_blocked())\n                    nt_rdr_pc_modifiers(e.modifierFlags);\n                return e;\n            }];\n        }\n        [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown | NSEventMaskKeyUp handler:"
+    }
+  ]
+}
