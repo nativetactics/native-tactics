@@ -1,0 +1,1049 @@
+{
+  "schema": 1,
+  "rulesVersion": 1,
+  "titleId": "01007820196A6000",
+  "format": "binary",
+  "files": "^ACHIEVEMENTS\\.SAV$",
+  "achievements": [
+    {
+      "id": "platinum",
+      "title": {
+        "en": "Legend of the West",
+        "ru": "Легенда Запада"
+      },
+      "desc": {
+        "en": "You've become a true legend of the West!",
+        "ru": "Вы стали настоящей легендой Запада!"
+      },
+      "hidden": false,
+      "rule": {
+        "all": [
+          {"op": "u32le", "offset": "0x00", "eq": 1},
+          {"op": "u8", "offset": "0x10", "eq": 0},
+          {"op": "u32le", "offset": "0x24", "eq": 52},
+          {"op": "u8", "offset": "0x28", "eq": 1}
+        ]
+      }
+    },
+    {
+      "id": "sp_first_new_austin_mission",
+      "title": {
+        "en": "That Government Boy",
+        "ru": "Федеральный засланец"
+      },
+      "desc": {
+        "en": "Complete \"Exodus in America\".",
+        "ru": "Выполните задание «Исход в Америке»."
+      },
+      "hidden": true,
+      "rule": {
+        "all": [
+          {"op": "u32le", "offset": "0x00", "eq": 1},
+          {"op": "u8", "offset": "0x10", "eq": 0},
+          {"op": "u32le", "offset": "0x24", "eq": 52},
+          {"op": "u8", "offset": "0x29", "eq": 1}
+        ]
+      }
+    },
+    {
+      "id": "sp_completed_new_austin",
+      "title": {
+        "en": "Land of Opportunity",
+        "ru": "Страна больших возможностей"
+      },
+      "desc": {
+        "en": "Complete \"The Assault on Fort Mercer\".",
+        "ru": "Выполните задание «Штурм Форт-Мерсера»."
+      },
+      "hidden": true,
+      "rule": {
+        "all": [
+          {"op": "u32le", "offset": "0x00", "eq": 1},
+          {"op": "u8", "offset": "0x10", "eq": 0},
+          {"op": "u32le", "offset": "0x24", "eq": 52},
+          {"op": "u8", "offset": "0x2A", "eq": 1}
+        ]
+      }
+    },
+    {
+      "id": "sp_completed_nuevo_paraiso_1",
+      "title": {
+        "en": "Sons of Mexico",
+        "ru": "Сыны Мексики"
+      },
+      "desc": {
+        "en": "Complete \"The Gates of El Presidio\".",
+        "ru": "Выполните задание «Врата Эль-Пресидио»."
+      },
+      "hidden": true,
+      "rule": {
+        "all": [
+          {"op": "u32le", "offset": "0x00", "eq": 1},
+          {"op": "u8", "offset": "0x10", "eq": 0},
+          {"op": "u32le", "offset": "0x24", "eq": 52},
+          {"op": "u8", "offset": "0x2B", "eq": 1}
+        ]
+      }
+    },
+    {
+      "id": "sp_completed_nuevo_paraiso_2",
+      "title": {
+        "en": "No More Fancy Words",
+        "ru": "Довольно вычурных слов"
+      },
+      "desc": {
+        "en": "Complete \"An Appointed Time\".",
+        "ru": "Выполните задание «Назначенное время»."
+      },
+      "hidden": true,
+      "rule": {
+        "all": [
+          {"op": "u32le", "offset": "0x00", "eq": 1},
+          {"op": "u8", "offset": "0x10", "eq": 0},
+          {"op": "u32le", "offset": "0x24", "eq": 52},
+          {"op": "u8", "offset": "0x2C", "eq": 1}
+        ]
+      }
+    },
+    {
+      "id": "sp_first_west_elizabeth_mission",
+      "title": {
+        "en": "A Savage Soul",
+        "ru": "Дикий нрав"
+      },
+      "desc": {
+        "en": "Complete \"At Home with Dutch\".",
+        "ru": "Выполните задание «В гостях у Датча»."
+      },
+      "hidden": true,
+      "rule": {
+        "all": [
+          {"op": "u32le", "offset": "0x00", "eq": 1},
+          {"op": "u8", "offset": "0x10", "eq": 0},
+          {"op": "u32le", "offset": "0x24", "eq": 52},
+          {"op": "u8", "offset": "0x2D", "eq": 1}
+        ]
+      }
+    },
+    {
+      "id": "sp_completed_west_elizabeth",
+      "title": {
+        "en": "The Benefits of Civilization",
+        "ru": "Блага цивилизации"
+      },
+      "desc": {
+        "en": "Complete \"And the Truth Will Set You Free\".",
+        "ru": "Выполните задание «И истина дарует вам свободу»."
+      },
+      "hidden": true,
+      "rule": {
+        "all": [
+          {"op": "u32le", "offset": "0x00", "eq": 1},
+          {"op": "u8", "offset": "0x10", "eq": 0},
+          {"op": "u32le", "offset": "0x24", "eq": 52},
+          {"op": "u8", "offset": "0x2E", "eq": 1}
+        ]
+      }
+    },
+    {
+      "id": "sp_completed_homestead",
+      "title": {
+        "en": "Into the Sunset",
+        "ru": "Навстречу закату"
+      },
+      "desc": {
+        "en": "Complete \"The Last Enemy That Shall Be Destroyed\".",
+        "ru": "Выполните задание «Последний враг, что будет истреблен»."
+      },
+      "hidden": true,
+      "rule": {
+        "all": [
+          {"op": "u32le", "offset": "0x00", "eq": 1},
+          {"op": "u8", "offset": "0x10", "eq": 0},
+          {"op": "u32le", "offset": "0x24", "eq": 52},
+          {"op": "u8", "offset": "0x2F", "eq": 1}
+        ]
+      }
+    },
+    {
+      "id": "sp_i_remember",
+      "title": {
+        "en": "Nurture or Nature?",
+        "ru": "Природа или воспитание?"
+      },
+      "desc": {
+        "en": "Complete \"Remember My Family\".",
+        "ru": "Выполните поручение «Вспомни мою семью»."
+      },
+      "hidden": true,
+      "rule": {
+        "all": [
+          {"op": "u32le", "offset": "0x00", "eq": 1},
+          {"op": "u8", "offset": "0x10", "eq": 0},
+          {"op": "u32le", "offset": "0x24", "eq": 52},
+          {"op": "u8", "offset": "0x30", "eq": 1}
+        ]
+      }
+    },
+    {
+      "id": "spmp_large_cards_hand",
+      "title": {
+        "en": "High Roller",
+        "ru": "Картежник"
+      },
+      "desc": {
+        "en": "Win over 2000 chips in a hand of Poker.",
+        "ru": "Выиграйте более 2000 фишек за одну партию в покер."
+      },
+      "hidden": false,
+      "rule": {
+        "all": [
+          {"op": "u32le", "offset": "0x00", "eq": 1},
+          {"op": "u8", "offset": "0x10", "eq": 0},
+          {"op": "u32le", "offset": "0x24", "eq": 52},
+          {"op": "u8", "offset": "0x31", "eq": 1}
+        ]
+      }
+    },
+    {
+      "id": "spmp_liars_dice",
+      "title": {
+        "en": "No Dice",
+        "ru": "Ни дать ни взять"
+      },
+      "desc": {
+        "en": "Complete a game of Liar's Dice without losing a single die.",
+        "ru": "Завершите игру в перудо, не потеряв ни одной кости."
+      },
+      "hidden": false,
+      "rule": {
+        "all": [
+          {"op": "u32le", "offset": "0x00", "eq": 1},
+          {"op": "u8", "offset": "0x10", "eq": 0},
+          {"op": "u32le", "offset": "0x24", "eq": 52},
+          {"op": "u8", "offset": "0x32", "eq": 1}
+        ]
+      }
+    },
+    {
+      "id": "spmp_ringers_horseshoes",
+      "title": {
+        "en": "What About Hand Grenades?",
+        "ru": "А как насчет ручных гранат?"
+      },
+      "desc": {
+        "en": "Get a ringer in a game of Horseshoes.",
+        "ru": "В игре в «подковы» набросьте подкову на колышек."
+      },
+      "hidden": false,
+      "rule": {
+        "all": [
+          {"op": "u32le", "offset": "0x00", "eq": 1},
+          {"op": "u8", "offset": "0x10", "eq": 0},
+          {"op": "u32le", "offset": "0x24", "eq": 52},
+          {"op": "u8", "offset": "0x33", "eq": 1}
+        ]
+      }
+    },
+    {
+      "id": "sp_new_austin_hideouts",
+      "title": {
+        "en": "Austin Overpowered",
+        "ru": "Вон из Остина"
+      },
+      "desc": {
+        "en": "Complete Twin Rocks,  Pike's Basin, and Gaptooth Breach Hideouts.",
+        "ru": "Зачистите бандитские логова в Твин-Рокс, Скалистом ущелье и Щербатом разломе."
+      },
+      "hidden": false,
+      "rule": {
+        "all": [
+          {"op": "u32le", "offset": "0x00", "eq": 1},
+          {"op": "u8", "offset": "0x10", "eq": 0},
+          {"op": "u32le", "offset": "0x24", "eq": 52},
+          {"op": "u8", "offset": "0x34", "eq": 1}
+        ]
+      }
+    },
+    {
+      "id": "sp_ghost_town_hideouts",
+      "title": {
+        "en": "Evil Spirits",
+        "ru": "Злые духи"
+      },
+      "desc": {
+        "en": "Complete Tumbleweed and Tesoro Azul Hideouts.",
+        "ru": "Зачистите бандитские логова в Тамблвиде и Тесоро-Асули."
+      },
+      "hidden": false,
+      "rule": {
+        "all": [
+          {"op": "u32le", "offset": "0x00", "eq": 1},
+          {"op": "u8", "offset": "0x10", "eq": 0},
+          {"op": "u32le", "offset": "0x24", "eq": 52},
+          {"op": "u8", "offset": "0x35", "eq": 1}
+        ]
+      }
+    },
+    {
+      "id": "sp_nuevo_paraiso_hideouts",
+      "title": {
+        "en": "Instinto Asesino",
+        "ru": "Instinto Asesino"
+      },
+      "desc": {
+        "en": "Complete Fort Mercer and Nosalida Hideouts.",
+        "ru": "Зачистите бандитские логова в Форт-Мерсере и Носалиде."
+      },
+      "hidden": false,
+      "rule": {
+        "all": [
+          {"op": "u32le", "offset": "0x00", "eq": 1},
+          {"op": "u8", "offset": "0x10", "eq": 0},
+          {"op": "u32le", "offset": "0x24", "eq": 52},
+          {"op": "u8", "offset": "0x36", "eq": 1}
+        ]
+      }
+    },
+    {
+      "id": "sp_brawl",
+      "title": {
+        "en": "Fightin' Around the World",
+        "ru": "Кругосветная потасовка"
+      },
+      "desc": {
+        "en": "Knock someone out in melee in every saloon in the game.",
+        "ru": "Вырубите хотя бы по одному противнику в рукопашном бою в каждом из салунов."
+      },
+      "hidden": false,
+      "rule": {
+        "all": [
+          {"op": "u32le", "offset": "0x00", "eq": 1},
+          {"op": "u8", "offset": "0x10", "eq": 0},
+          {"op": "u32le", "offset": "0x24", "eq": 52},
+          {"op": "u8", "offset": "0x37", "eq": 1}
+        ]
+      }
+    },
+    {
+      "id": "sp_first_rcm",
+      "title": {
+        "en": "Strange Things are Afoot",
+        "ru": "Незнакомые ощущения"
+      },
+      "desc": {
+        "en": "Complete a task for a Stranger.",
+        "ru": "Выполните поручение незнакомца."
+      },
+      "hidden": false,
+      "rule": {
+        "all": [
+          {"op": "u32le", "offset": "0x00", "eq": 1},
+          {"op": "u8", "offset": "0x10", "eq": 0},
+          {"op": "u32le", "offset": "0x24", "eq": 52},
+          {"op": "u8", "offset": "0x38", "eq": 1}
+        ]
+      }
+    },
+    {
+      "id": "sp_rcm",
+      "title": {
+        "en": "People are Still Strange",
+        "ru": "Вам такое не знакомо?"
+      },
+      "desc": {
+        "en": "Complete 15 tasks for Strangers.",
+        "ru": "Выполните 15 поручений незнакомцев."
+      },
+      "hidden": false,
+      "rule": {
+        "all": [
+          {"op": "u32le", "offset": "0x00", "eq": 1},
+          {"op": "u8", "offset": "0x10", "eq": 0},
+          {"op": "u32le", "offset": "0x24", "eq": 52},
+          {"op": "u8", "offset": "0x39", "eq": 1}
+        ]
+      }
+    },
+    {
+      "id": "sp_horsebreaking",
+      "title": {
+        "en": "Buckin' Awesome",
+        "ru": "Укрощение строптивых"
+      },
+      "desc": {
+        "en": "Break the Kentucky Saddler, the American Standardbred, and the Hungarian Half-bred.",
+        "ru": "Приручите кентуккийскую верховую, американского рысака и венгерскую полукровку."
+      },
+      "hidden": false,
+      "rule": {
+        "all": [
+          {"op": "u32le", "offset": "0x00", "eq": 1},
+          {"op": "u8", "offset": "0x10", "eq": 0},
+          {"op": "u32le", "offset": "0x24", "eq": 52},
+          {"op": "u8", "offset": "0x3A", "eq": 1}
+        ]
+      }
+    },
+    {
+      "id": "sp_bounty_hunter",
+      "title": {
+        "en": "Clemency Pays",
+        "ru": "Милосердие окупается"
+      },
+      "desc": {
+        "en": "Capture a bounty alive.",
+        "ru": "Доставьте разыскиваемого преступника живым."
+      },
+      "hidden": false,
+      "rule": {
+        "all": [
+          {"op": "u32le", "offset": "0x00", "eq": 1},
+          {"op": "u8", "offset": "0x10", "eq": 0},
+          {"op": "u32le", "offset": "0x24", "eq": 52},
+          {"op": "u8", "offset": "0x3B", "eq": 1}
+        ]
+      }
+    },
+    {
+      "id": "sp_hogtie_rail",
+      "title": {
+        "en": "Dastardly",
+        "ru": "Злодейство"
+      },
+      "desc": {
+        "en": "Place a hogtied woman on the train tracks, and witness her death by train.",
+        "ru": "Положите связанную женщину на рельсы и дождитесь, пока ее переедет поезд."
+      },
+      "hidden": true,
+      "rule": {
+        "all": [
+          {"op": "u32le", "offset": "0x00", "eq": 1},
+          {"op": "u8", "offset": "0x10", "eq": 0},
+          {"op": "u32le", "offset": "0x24", "eq": 52},
+          {"op": "u8", "offset": "0x3C", "eq": 1}
+        ]
+      }
+    },
+    {
+      "id": "sp_first_weapon_purchase",
+      "title": {
+        "en": "Exquisite Taste",
+        "ru": "Изысканный вкус"
+      },
+      "desc": {
+        "en": "Purchase a rare weapon from a gunsmith.",
+        "ru": "Купите у оружейника редкую модель оружия."
+      },
+      "hidden": false,
+      "rule": {
+        "all": [
+          {"op": "u32le", "offset": "0x00", "eq": 1},
+          {"op": "u8", "offset": "0x10", "eq": 0},
+          {"op": "u32le", "offset": "0x24", "eq": 52},
+          {"op": "u8", "offset": "0x3D", "eq": 1}
+        ]
+      }
+    },
+    {
+      "id": "sp_bear_skins",
+      "title": {
+        "en": "Bearly Legal",
+        "ru": "Медвежья услуга"
+      },
+      "desc": {
+        "en": "Kill and skin 18 grizzly bears.",
+        "ru": "Убейте и освежуйте 18 медведей-гризли."
+      },
+      "hidden": false,
+      "rule": {
+        "all": [
+          {"op": "u32le", "offset": "0x00", "eq": 1},
+          {"op": "u8", "offset": "0x10", "eq": 0},
+          {"op": "u32le", "offset": "0x24", "eq": 52},
+          {"op": "u8", "offset": "0x3E", "eq": 1}
+        ]
+      }
+    },
+    {
+      "id": "sp_first_outfit",
+      "title": {
+        "en": "He Cleans Up Well!",
+        "ru": "Принарядился!"
+      },
+      "desc": {
+        "en": "Obtain the Elegant Suit.",
+        "ru": "Раздобудьте элегантный костюм."
+      },
+      "hidden": false,
+      "rule": {
+        "all": [
+          {"op": "u32le", "offset": "0x00", "eq": 1},
+          {"op": "u8", "offset": "0x10", "eq": 0},
+          {"op": "u32le", "offset": "0x24", "eq": 52},
+          {"op": "u8", "offset": "0x3F", "eq": 1}
+        ]
+      }
+    },
+    {
+      "id": "sp_cash",
+      "title": {
+        "en": "More than a Fistful",
+        "ru": "Больше, чем пригоршня"
+      },
+      "desc": {
+        "en": "Earn $10,000.",
+        "ru": "Заработайте 10 000 $."
+      },
+      "hidden": false,
+      "rule": {
+        "all": [
+          {"op": "u32le", "offset": "0x00", "eq": 1},
+          {"op": "u8", "offset": "0x10", "eq": 0},
+          {"op": "u32le", "offset": "0x24", "eq": 52},
+          {"op": "u8", "offset": "0x40", "eq": 1}
+        ]
+      }
+    },
+    {
+      "id": "sp_first_ambient_challenge",
+      "title": {
+        "en": "Frontiersman",
+        "ru": "Колонист"
+      },
+      "desc": {
+        "en": "Obtain Legendary rank in any Ambient Challenge.",
+        "ru": "Заслужите рейтинг «Легенда» в любом общем испытании."
+      },
+      "hidden": false,
+      "rule": {
+        "all": [
+          {"op": "u32le", "offset": "0x00", "eq": 1},
+          {"op": "u8", "offset": "0x10", "eq": 0},
+          {"op": "u32le", "offset": "0x24", "eq": 52},
+          {"op": "u8", "offset": "0x41", "eq": 1}
+        ]
+      }
+    },
+    {
+      "id": "sp_not_casual",
+      "title": {
+        "en": "The Gunslinger",
+        "ru": "Стрелок"
+      },
+      "desc": {
+        "en": "Score a headshot on any enemy using Expert targeting mode.",
+        "ru": "Попадите в голову противнику, используя экспертный режим прицеливания."
+      },
+      "hidden": false,
+      "rule": {
+        "all": [
+          {"op": "u32le", "offset": "0x00", "eq": 1},
+          {"op": "u8", "offset": "0x10", "eq": 0},
+          {"op": "u32le", "offset": "0x24", "eq": 52},
+          {"op": "u8", "offset": "0x42", "eq": 1}
+        ]
+      }
+    },
+    {
+      "id": "sp_fame",
+      "title": {
+        "en": "Man of Honor / Chivalry's Dead",
+        "ru": "Человек чести / Ничего святого"
+      },
+      "desc": {
+        "en": "Attain highest Fame rank and either highest Honor rank or lowest Honor rank.",
+        "ru": "Завоюйте высший уровень славы и либо высший, либо низший уровень чести."
+      },
+      "hidden": false,
+      "rule": {
+        "all": [
+          {"op": "u32le", "offset": "0x00", "eq": 1},
+          {"op": "u8", "offset": "0x10", "eq": 0},
+          {"op": "u32le", "offset": "0x24", "eq": 52},
+          {"op": "u8", "offset": "0x43", "eq": 1}
+        ]
+      }
+    },
+    {
+      "id": "sp_gold_medal",
+      "title": {
+        "en": "Gold Medal",
+        "ru": "Золотая медаль"
+      },
+      "desc": {
+        "en": "Earn a Gold Medal Rank for a combat mission.",
+        "ru": "Завоюйте золотую медаль в боевом задании."
+      },
+      "hidden": false,
+      "rule": {
+        "all": [
+          {"op": "u32le", "offset": "0x00", "eq": 1},
+          {"op": "u8", "offset": "0x10", "eq": 0},
+          {"op": "u32le", "offset": "0x24", "eq": 52},
+          {"op": "u8", "offset": "0x44", "eq": 1}
+        ]
+      }
+    },
+    {
+      "id": "sp_buffalo_kill",
+      "title": {
+        "en": "Manifest Destiny",
+        "ru": "Предначертание"
+      },
+      "desc": {
+        "en": "Kill the last buffalo in the Great Plains.",
+        "ru": "Убейте последнего бизона на Великих равнинах."
+      },
+      "hidden": true,
+      "rule": {
+        "all": [
+          {"op": "u32le", "offset": "0x00", "eq": 1},
+          {"op": "u8", "offset": "0x10", "eq": 0},
+          {"op": "u32le", "offset": "0x24", "eq": 52},
+          {"op": "u8", "offset": "0x45", "eq": 1}
+        ]
+      }
+    },
+    {
+      "id": "sp_map_exploration",
+      "title": {
+        "en": "On the Trail of de Vaca",
+        "ru": "По стопам де Ваки"
+      },
+      "desc": {
+        "en": "Uncover every location on the map.",
+        "ru": "Откройте все области карты."
+      },
+      "hidden": false,
+      "rule": {
+        "all": [
+          {"op": "u32le", "offset": "0x00", "eq": 1},
+          {"op": "u8", "offset": "0x10", "eq": 0},
+          {"op": "u32le", "offset": "0x24", "eq": 52},
+          {"op": "u8", "offset": "0x46", "eq": 1}
+        ]
+      }
+    },
+    {
+      "id": "sp_pardon_letter",
+      "title": {
+        "en": "Friends in High Places",
+        "ru": "Друзья в высших кругах"
+      },
+      "desc": {
+        "en": "Use a pardon letter with more than $5000 bounty.",
+        "ru": "Воспользуйтесь документом о помиловании при награде более 5000 $ за вашу голову."
+      },
+      "hidden": false,
+      "rule": {
+        "all": [
+          {"op": "u32le", "offset": "0x00", "eq": 1},
+          {"op": "u8", "offset": "0x10", "eq": 0},
+          {"op": "u32le", "offset": "0x24", "eq": 52},
+          {"op": "u8", "offset": "0x47", "eq": 1}
+        ]
+      }
+    },
+    {
+      "id": "sp_one_hundred_club",
+      "title": {
+        "en": "Redeemed",
+        "ru": "Искупление"
+      },
+      "desc": {
+        "en": "Attain 100% in the Game Completion stat.",
+        "ru": "Пройдите игру на 100%."
+      },
+      "hidden": false,
+      "rule": {
+        "all": [
+          {"op": "u32le", "offset": "0x00", "eq": 1},
+          {"op": "u8", "offset": "0x10", "eq": 0},
+          {"op": "u32le", "offset": "0x24", "eq": 52},
+          {"op": "u8", "offset": "0x48", "eq": 1}
+        ]
+      }
+    },
+    {
+      "id": "sp_player_horse_dedication",
+      "title": {
+        "en": "Spurred to Victory",
+        "ru": "Коней на переправе не меняют"
+      },
+      "desc": {
+        "en": "Complete 20 story missions without switching to a new horse at a hitching post.",
+        "ru": "Выполните 20 сюжетных заданий, не привязывая новой лошади к коновязи."
+      },
+      "hidden": true,
+      "rule": {
+        "all": [
+          {"op": "u32le", "offset": "0x00", "eq": 1},
+          {"op": "u8", "offset": "0x10", "eq": 0},
+          {"op": "u32le", "offset": "0x24", "eq": 52},
+          {"op": "u8", "offset": "0x49", "eq": 1}
+        ]
+      }
+    },
+    {
+      "id": "sp_oj_reference",
+      "title": {
+        "en": "Heading South on a White Bronco",
+        "ru": "На юг верхом на белом мустанге"
+      },
+      "desc": {
+        "en": "Evade the US Marshals while riding the Hungarian Half-Bred horse.",
+        "ru": "Сбегите от федеральных маршалов на венгерской полукровке."
+      },
+      "hidden": true,
+      "rule": {
+        "all": [
+          {"op": "u32le", "offset": "0x00", "eq": 1},
+          {"op": "u8", "offset": "0x10", "eq": 0},
+          {"op": "u32le", "offset": "0x24", "eq": 52},
+          {"op": "u8", "offset": "0x4A", "eq": 1}
+        ]
+      }
+    },
+    {
+      "id": "spmp_mounted_weapon_kills",
+      "title": {
+        "en": "Mowing Them Down",
+        "ru": "Коси, коса"
+      },
+      "desc": {
+        "en": "Kill 500 enemies with a mounted weapon in any game mode.",
+        "ru": "Перебейте 500 противников с помощью стационарного оружия в любом игровом режиме."
+      },
+      "hidden": false,
+      "rule": {
+        "all": [
+          {"op": "u32le", "offset": "0x00", "eq": 1},
+          {"op": "u8", "offset": "0x10", "eq": 0},
+          {"op": "u32le", "offset": "0x24", "eq": 52},
+          {"op": "u8", "offset": "0x4B", "eq": 1}
+        ]
+      }
+    },
+    {
+      "id": "spmp_sidearm_kills",
+      "title": {
+        "en": "In a Hail of Bullets",
+        "ru": "Град пуль"
+      },
+      "desc": {
+        "en": "Kill 500 enemies with any pistol or revolver in any game mode.",
+        "ru": "Перебейте 500 противников с помощью пистолета или револьвера в любом игровом режиме."
+      },
+      "hidden": false,
+      "rule": {
+        "all": [
+          {"op": "u32le", "offset": "0x00", "eq": 1},
+          {"op": "u8", "offset": "0x10", "eq": 0},
+          {"op": "u32le", "offset": "0x24", "eq": 52},
+          {"op": "u8", "offset": "0x4C", "eq": 1}
+        ]
+      }
+    },
+    {
+      "id": "spmp_longarm_kills",
+      "title": {
+        "en": "Long Arm of Marston",
+        "ru": "Длинноствольный Марстон"
+      },
+      "desc": {
+        "en": "Kill 500 enemies with any rifle, repeater, or shotgun in any game mode.",
+        "ru": "Перебейте 500 противников с помощью винтовки, карабина или дробовика в любом режиме."
+      },
+      "hidden": false,
+      "rule": {
+        "all": [
+          {"op": "u32le", "offset": "0x00", "eq": 1},
+          {"op": "u8", "offset": "0x10", "eq": 0},
+          {"op": "u32le", "offset": "0x24", "eq": 52},
+          {"op": "u8", "offset": "0x4D", "eq": 1}
+        ]
+      }
+    },
+    {
+      "id": "spmp_headshots",
+      "title": {
+        "en": "Bullseye",
+        "ru": "В яблочко"
+      },
+      "desc": {
+        "en": "Get 250 headshots in any game mode.",
+        "ru": "Поразите 250 противников выстрелом в голову в любом игровом режиме."
+      },
+      "hidden": false,
+      "rule": {
+        "all": [
+          {"op": "u32le", "offset": "0x00", "eq": 1},
+          {"op": "u8", "offset": "0x10", "eq": 0},
+          {"op": "u32le", "offset": "0x24", "eq": 52},
+          {"op": "u8", "offset": "0x4E", "eq": 1}
+        ]
+      }
+    },
+    {
+      "id": "spmp_animal_kills",
+      "title": {
+        "en": "Unnatural Selection",
+        "ru": "Неестественный отбор"
+      },
+      "desc": {
+        "en": "Kill one of every animal species in the game in any game mode.",
+        "ru": "Убейте по одному животному каждого вида в любом игровом режиме."
+      },
+      "hidden": false,
+      "rule": {
+        "all": [
+          {"op": "u32le", "offset": "0x00", "eq": 1},
+          {"op": "u8", "offset": "0x10", "eq": 0},
+          {"op": "u32le", "offset": "0x24", "eq": 52},
+          {"op": "u8", "offset": "0x4F", "eq": 1}
+        ]
+      }
+    },
+    {
+      "id": "sp_map_axe_master",
+      "title": {
+        "en": "Axe Master",
+        "ru": "Мастер по топорам"
+      },
+      "desc": {
+        "en": "Complete all Tomahawk challenges.",
+        "ru": "Пройдите все испытания, связанные с томагавком."
+      },
+      "hidden": false,
+      "rule": {
+        "all": [
+          {"op": "u32le", "offset": "0x00", "eq": 1},
+          {"op": "u8", "offset": "0x10", "eq": 0},
+          {"op": "u32le", "offset": "0x24", "eq": 52},
+          {"op": "u8", "offset": "0x50", "eq": 1}
+        ]
+      }
+    },
+    {
+      "id": "sp_mode_at_rifle_challenge",
+      "title": {
+        "en": "Master Exploder",
+        "ru": "Взрывных дел мастер"
+      },
+      "desc": {
+        "en": "Complete the Explosive Rifle Challenge.",
+        "ru": "Пройдите испытание по стрельбе из тяжелой винтовки."
+      },
+      "hidden": false,
+      "rule": {
+        "all": [
+          {"op": "u32le", "offset": "0x00", "eq": 1},
+          {"op": "u8", "offset": "0x10", "eq": 0},
+          {"op": "u32le", "offset": "0x24", "eq": 52},
+          {"op": "u8", "offset": "0x51", "eq": 1}
+        ]
+      }
+    },
+    {
+      "id": "z_story_north",
+      "title": {
+        "en": "The Downward Spiral",
+        "ru": "Все хуже и хуже"
+      },
+      "desc": {
+        "en": "Complete \"Curious Tales from Blackwater, USA\" Survivor Mission.",
+        "ru": "Выполните поручение «Необычные истории из Блэкуотера»."
+      },
+      "hidden": true,
+      "rule": {
+        "all": [
+          {"op": "u32le", "offset": "0x00", "eq": 1},
+          {"op": "u8", "offset": "0x10", "eq": 0},
+          {"op": "u32le", "offset": "0x24", "eq": 52},
+          {"op": "u8", "offset": "0x52", "eq": 1}
+        ]
+      }
+    },
+    {
+      "id": "z_story_frontier",
+      "title": {
+        "en": "Judge A Man By The...",
+        "ru": "С кем поведешься..."
+      },
+      "desc": {
+        "en": "Complete \"Cure For Most of What Ails You\" and \"Get Back in that Hole, Partner\" Survivor Missions.",
+        "ru": "Выполните поручения «Исцеляет почти от всего» и «Полезай-ка ты обратно в яму»."
+      },
+      "hidden": true,
+      "rule": {
+        "all": [
+          {"op": "u32le", "offset": "0x00", "eq": 1},
+          {"op": "u8", "offset": "0x10", "eq": 0},
+          {"op": "u32le", "offset": "0x24", "eq": 52},
+          {"op": "u8", "offset": "0x53", "eq": 1}
+        ]
+      }
+    },
+    {
+      "id": "z_story_mexico",
+      "title": {
+        "en": "The Superior Dance",
+        "ru": "Настоятельная рекомендация"
+      },
+      "desc": {
+        "en": "Complete \"Mother Superior Blues Survivor Mission\".",
+        "ru": "Выполните поручение «Скорбь настоятельницы»."
+      },
+      "hidden": true,
+      "rule": {
+        "all": [
+          {"op": "u32le", "offset": "0x00", "eq": 1},
+          {"op": "u8", "offset": "0x10", "eq": 0},
+          {"op": "u32le", "offset": "0x24", "eq": 52},
+          {"op": "u8", "offset": "0x54", "eq": 1}
+        ]
+      }
+    },
+    {
+      "id": "z_story_home",
+      "title": {
+        "en": "All's Right With the World",
+        "ru": "Все встало на свои места"
+      },
+      "desc": {
+        "en": "Complete \"On a Pale Horse\".",
+        "ru": "Выполните поручение «На коне бледном»."
+      },
+      "hidden": true,
+      "rule": {
+        "all": [
+          {"op": "u32le", "offset": "0x00", "eq": 1},
+          {"op": "u8", "offset": "0x10", "eq": 0},
+          {"op": "u32le", "offset": "0x24", "eq": 52},
+          {"op": "u8", "offset": "0x55", "eq": 1}
+        ]
+      }
+    },
+    {
+      "id": "z_ambient_control_all",
+      "title": {
+        "en": "Spinning Plates",
+        "ru": "Одна нога здесь, другая – там"
+      },
+      "desc": {
+        "en": "Have every territory saved at the same time during the Undead Nightmare.",
+        "ru": "В Undead Nightmare добейтесь того, чтобы все поселения были «спасены» одновременно."
+      },
+      "hidden": false,
+      "rule": {
+        "all": [
+          {"op": "u32le", "offset": "0x00", "eq": 1},
+          {"op": "u8", "offset": "0x10", "eq": 0},
+          {"op": "u32le", "offset": "0x24", "eq": 52},
+          {"op": "u8", "offset": "0x56", "eq": 1}
+        ]
+      }
+    },
+    {
+      "id": "z_ambient_one_hundred",
+      "title": {
+        "en": "Zed's Dead, Baby",
+        "ru": "Зед мертв, детка"
+      },
+      "desc": {
+        "en": "Attain 100% Game Completion statistic in Undead Nightmare.",
+        "ru": "Пройдите дополнение Undead Nightmare на 100%."
+      },
+      "hidden": false,
+      "rule": {
+        "all": [
+          {"op": "u32le", "offset": "0x00", "eq": 1},
+          {"op": "u8", "offset": "0x10", "eq": 0},
+          {"op": "u32le", "offset": "0x24", "eq": 52},
+          {"op": "u8", "offset": "0x57", "eq": 1}
+        ]
+      }
+    },
+    {
+      "id": "z_ambient_challenges",
+      "title": {
+        "en": "Mad Marston: The Trail Warrior",
+        "ru": "Безумный Марстон: Воин тропинок"
+      },
+      "desc": {
+        "en": "Attain Rank 5 in all Undead Nightmare Challenges.",
+        "ru": "Достигните 5-го уровня во всех испытаниях из дополнения Undead Nightmare."
+      },
+      "hidden": false,
+      "rule": {
+        "all": [
+          {"op": "u32le", "offset": "0x00", "eq": 1},
+          {"op": "u8", "offset": "0x10", "eq": 0},
+          {"op": "u32le", "offset": "0x24", "eq": 52},
+          {"op": "u8", "offset": "0x58", "eq": 1}
+        ]
+      }
+    },
+    {
+      "id": "z_unicorn",
+      "title": {
+        "en": "Fan Service",
+        "ru": "Фансервис"
+      },
+      "desc": {
+        "en": "Find and break a unicorn.",
+        "ru": "Найдите и приручите единорога."
+      },
+      "hidden": true,
+      "rule": {
+        "all": [
+          {"op": "u32le", "offset": "0x00", "eq": 1},
+          {"op": "u8", "offset": "0x10", "eq": 0},
+          {"op": "u32le", "offset": "0x24", "eq": 52},
+          {"op": "u8", "offset": "0x59", "eq": 1}
+        ]
+      }
+    },
+    {
+      "id": "z_chupacabra",
+      "title": {
+        "en": "Chupathingy",
+        "ru": "Чупа-как-там-ее"
+      },
+      "desc": {
+        "en": "Find and kill a chupacabra.",
+        "ru": "Найдите и убейте чупакабру."
+      },
+      "hidden": true,
+      "rule": {
+        "all": [
+          {"op": "u32le", "offset": "0x00", "eq": 1},
+          {"op": "u8", "offset": "0x10", "eq": 0},
+          {"op": "u32le", "offset": "0x24", "eq": 52},
+          {"op": "u8", "offset": "0x5A", "eq": 1}
+        ]
+      }
+    },
+    {
+      "id": "z_sasquatch",
+      "title": {
+        "en": "Six Years In The Making",
+        "ru": "Шесть лет ожидания"
+      },
+      "desc": {
+        "en": "Find and kill a sasquatch.",
+        "ru": "Найдите и убейте снежного человека."
+      },
+      "hidden": true,
+      "rule": {
+        "all": [
+          {"op": "u32le", "offset": "0x00", "eq": 1},
+          {"op": "u8", "offset": "0x10", "eq": 0},
+          {"op": "u32le", "offset": "0x24", "eq": 52},
+          {"op": "u8", "offset": "0x5B", "eq": 1}
+        ]
+      }
+    }
+  ]
+}
