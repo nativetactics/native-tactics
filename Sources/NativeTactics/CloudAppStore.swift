@@ -114,7 +114,7 @@ enum CloudAppStore {
 
     static var uploadConfirmPollInterval: TimeInterval = 1.0
     static var uploadConfirmTimeoutPerPart: TimeInterval = 900.0
-    static var uploadPipelineDepth: Int = 3
+    static var uploadPipelineDepth: Int = 1
     private static let cancelLock = NSLock()
     private static var uploadCancelRequested = false
 

@@ -1104,8 +1104,8 @@ struct SettingsView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(L.t("Settings", "Настройки"))
                         .font(.headline)
-                        .padding(.horizontal, 10)
-                        .padding(.bottom, 6)
+                        .padding(.horizontal, 8)
+                        .padding(.bottom, 4)
                     sidebarRow(L.t("General", "Общие"), icon: "gearshape", tab: .general)
                     if wizard != nil {
                         sidebarRow(L.t("Keys & Cloud", "Ключи и облако"), icon: "key.fill", tab: .setup)
@@ -1113,29 +1113,27 @@ struct SettingsView: View {
                     sidebarRow(L.t("Engines", "Движки"), icon: "hammer", tab: .engines)
                     Spacer()
                 }
-                .padding(12)
-                .frame(width: 190)
+                .padding(10)
+                .frame(width: 176)
                 .background(Color(nsColor: .controlBackgroundColor).opacity(0.45))
 
                 Divider()
 
                 Group {
                     switch activeTab {
-                    case .general:
-                        ScrollView { generalTab.padding(20) }
+                    case .general, .diagnostics:
+                        generalTab
                     case .setup, .cloud:
                         if let wizard {
                             ScrollView { SetupSettingsView(m: wizard, showDoneBar: false) }
                         } else {
-                            ScrollView { generalTab.padding(20) }
+                            generalTab
                         }
                     case .engines:
-                        ScrollView { enginesTab.padding(20) }
-                    case .diagnostics:
-                        ScrollView { generalTab.padding(20) }
+                        ScrollView { enginesTab.padding(16) }
                     }
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .frame(minWidth: 340, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
 
             if isSheet, let wizard {
@@ -1148,7 +1146,7 @@ struct SettingsView: View {
                 .padding(.horizontal, 16).padding(.vertical, 10)
             }
         }
-        .frame(minWidth: 780, minHeight: 580)
+        .frame(minWidth: 520, idealWidth: 740, maxWidth: 880, minHeight: 380, idealHeight: 560, maxHeight: 740)
     }
 
     private var generalTab: some View {

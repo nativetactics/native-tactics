@@ -41,10 +41,10 @@ enum Snapshots {
             waitSetup()
             m.settingsTab = .setup
             shot(SettingsView(wizard: m, isSheet: true).environmentObject(LocaleState.shared),
-                 "\(dir)/settings-sheet-cloud.png", size: NSSize(width: 780, height: 640))
+                 "\(dir)/settings-sheet-cloud-normal.png", size: NSSize(width: 740, height: 580))
             m.settingsTab = .general
             shot(SettingsView(wizard: m, isSheet: true).environmentObject(LocaleState.shared),
-                 "\(dir)/settings-sheet-general.png", size: NSSize(width: 780, height: 580))
+                 "\(dir)/settings-sheet-general-compact.png", size: NSSize(width: 540, height: 420))
             return 0
         }
         if val("--flow") == "settings-cloud" {
