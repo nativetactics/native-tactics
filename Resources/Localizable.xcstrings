@@ -699,7 +699,7 @@
       }
     },
     "Cancel": {
-      "comment": "LibraryView.swift, Views.swift",
+      "comment": "Library.swift, LibraryView.swift, Views.swift",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -1157,6 +1157,23 @@
         }
       }
     },
+    "Close the game before importing a save.": {
+      "comment": "SaveTransfer.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close the game before importing a save."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Закройте игру перед импортом сохранения."
+          }
+        }
+      }
+    },
     "Cloud": {
       "comment": "Library.swift, LibraryView.swift",
       "localizations": {
@@ -1221,6 +1238,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Архив ещё скачивается. Дождитесь завершения загрузки iCloud/Google Drive и повторите."
+          }
+        }
+      }
+    },
+    "Cloud app manifest failed authentication.": {
+      "comment": "CloudAppStore.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cloud app manifest failed authentication."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подлинность манифеста облачного приложения не подтверждена."
           }
         }
       }
@@ -2823,6 +2857,23 @@
         }
       }
     },
+    "Install Anyway": {
+      "comment": "Library.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Install Anyway"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Всё равно установить"
+          }
+        }
+      }
+    },
     "Install Metal Toolchain": {
       "comment": "Views.swift",
       "localizations": {
@@ -2836,6 +2887,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Установить Metal Toolchain"
+          }
+        }
+      }
+    },
+    "Installation cancelled because the cloud app’s origin is unverified.": {
+      "comment": "CloudAppStore.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installation cancelled because the cloud app’s origin is unverified."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Установка отменена: происхождение облачного приложения не подтверждено."
           }
         }
       }
@@ -3176,6 +3244,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Запустить"
+          }
+        }
+      }
+    },
+    "Launch Anyway": {
+      "comment": "Library.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Launch Anyway"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Всё равно запустить"
           }
         }
       }
@@ -5781,6 +5866,23 @@
         }
       }
     },
+    "This Mac could not verify who uploaded this app. Continue only if you trust the source.": {
+      "comment": "Library.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This Mac could not verify who uploaded this app. Continue only if you trust the source."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Этот Mac не смог подтвердить, кто выгрузил приложение. Продолжайте, только если доверяете источнику."
+          }
+        }
+      }
+    },
     "This app is not in the library.": {
       "comment": "Library.swift",
       "localizations": {
@@ -5879,6 +5981,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Удалить с этого Mac…"
+          }
+        }
+      }
+    },
+    "Unverified cloud app origin": {
+      "comment": "Library.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unverified cloud app origin"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Происхождение облачного приложения не подтверждено"
           }
         }
       }

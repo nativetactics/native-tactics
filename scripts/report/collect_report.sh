@@ -239,9 +239,15 @@ collect)
     print "not included: saves/profile, game slot, keys, shader cache, personal paths, screen capture of other windows"
   } | redact > $work/report.txt
   out=${STM_REPORT_OUT:-$HOME/Desktop}/$name.zip   # STM_REPORT_OUT: another folder (tests)
-  ditto -c -k --norsrc --keepParent $work $out && rm -rf ${work:h}
-  [[ -n $snapdir && -d $snapdir && $snapdir == ${TMPDIR:-/tmp}*stm-report.* ]] && rm -rf $snapdir
-  print -r -- $out ;;
+  if ditto -c -k --norsrc --keepParent $work $out; then
+    rm -rf ${work:h}
+    [[ -n $snapdir && -d $snapdir && $snapdir == ${TMPDIR:-/tmp}*stm-report.* ]] && rm -rf $snapdir
+    print -r -- $out
+  else
+    rm -rf ${work:h}
+    [[ -n $snapdir && -d $snapdir && $snapdir == ${TMPDIR:-/tmp}*stm-report.* ]] && rm -rf $snapdir
+    exit 1
+  fi ;;
 *)
   sed -n '2,12p' $0; exit 2 ;;
 esac

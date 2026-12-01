@@ -17,6 +17,8 @@ struct LibraryEntry: Codable, Identifiable, Equatable {
     var hidden = false
     /// Present when this row came from (or was refreshed by) cloud `library.json`.
     var cloudSynced: Bool? = nil
+    /// Set on installation from a manifest whose origin this Mac could not verify.
+    var cloudOriginUnverified: Bool? = nil
     var id: String { path }
     var isFavorite: Bool { favorite == true }
     var missing: Bool { !FileManager.default.fileExists(atPath: path) }
@@ -28,6 +30,7 @@ struct LibraryEntry: Codable, Identifiable, Equatable {
         lastPlayed = previous.lastPlayed
         playTimeSeconds = previous.playTimeSeconds
         favorite = previous.favorite
+        cloudOriginUnverified = cloudOriginUnverified ?? previous.cloudOriginUnverified
     }
 
     /// If the `.app` lives on an external volume (`/Volumes/<Name>/...`), returns `<Name>`.
@@ -214,13 +217,17 @@ enum LibraryIndex {
         lock.lock(); preservedLegacySyncTitles = []; lock.unlock()
     }
     @discardableResult
-    private static func change(_ edit: (inout [LibraryEntry]) throws -> Void) throws -> [LibraryEntry] {
+    private static func change(reloadAfterSave: Bool = true, _ edit: (inout [LibraryEntry]) throws -> Void) throws -> [LibraryEntry] {
         lock.lock(); defer { lock.unlock() }
-        var entries = try loadUnlocked(); try edit(&entries); try saveUnlocked(entries); return try loadUnlocked()
+        var entries = try loadUnlocked()
+        try edit(&entries)
+        try saveUnlocked(entries)
+        return reloadAfterSave ? try loadUnlocked() : entries
     }
     @discardableResult
-    static func add(_ path: String, titleID: String? = nil) throws -> [LibraryEntry] {
+    static func add(_ path: String, titleID: String? = nil, cloudOriginUnverified: Bool? = nil) throws -> [LibraryEntry] {
         guard var entry = detect(path) else { throw LibraryError.invalidApp }
+        entry.cloudOriginUnverified = cloudOriginUnverified
         // nxnative: always keep verified DMTitleID from Info.plist (never overwrite with CLI/build arg).
         if entry.engine == "nxnative" {
             // titleID argument ignored for nxnative — detect() already set plist DMTitleID.
@@ -231,7 +238,8 @@ enum LibraryIndex {
                 entry.titleID = tid
             }
         }
-        return try change { entries in
+        // The atomic index write is the commit point for cloud installation.
+        return try change(reloadAfterSave: cloudOriginUnverified == nil) { entries in
             if let i = entries.firstIndex(where: { $0.path == entry.path }) {
                 entry.preserveShelfMetadata(from: entries[i])
                 if entry.engine != "nxnative", entry.titleID == nil || entry.titleID == "0000000000000000" {
@@ -329,10 +337,15 @@ enum LibraryIndex {
         return detected
     }
     static func played(_ path: String) throws {
+        try editEntry(at: path) { $0.lastPlayed = Date() }
+    }
+
+    @discardableResult
+    fileprivate static func editEntry(at path: String, _ edit: (inout LibraryEntry) -> Void) throws -> [LibraryEntry] {
         let path = normalized(path)
-        try change { entries in
+        return try change { entries in
             guard let i = entries.firstIndex(where: { $0.path == path }) else { throw LibraryError.notListed }
-            entries[i].lastPlayed = Date()
+            edit(&entries[i])
         }
     }
 }
@@ -484,6 +497,7 @@ final class LibraryStore: ObservableObject {
     @Published var cloudBatchTotal: Int = 0
     @Published var cloudBatchDone: Int = 0
     @Published var cloudBatchFailed: Int = 0
+    private var cloudBatchPending = 0
     @Published var availableCloudProviders: [CloudProvider] = []
     @Published var confirmUploadEntry: LibraryEntry? = nil
     @Published var confirmUploadProvider: CloudProvider? = nil
@@ -599,11 +613,10 @@ final class LibraryStore: ObservableObject {
     func recordPlayTime(path: String, seconds: Double) {
         guard seconds >= 5 else { return }
         queue.async { [weak self] in
-            guard var list = try? LibraryIndex.load(),
-                  let idx = list.firstIndex(where: { LibraryIndex.normalized($0.path) == path }) else { return }
-            list[idx].playTimeSeconds = (list[idx].playTimeSeconds ?? 0) + seconds
-            list[idx].lastPlayed = Date()
-            try? LibraryIndex.save(list)
+            guard let list = try? LibraryIndex.editEntry(at: path, {
+                $0.playTimeSeconds = ($0.playTimeSeconds ?? 0) + seconds
+                $0.lastPlayed = Date()
+            }) else { return }
             let built = LibraryStore.buildCardCache(for: list)
             DispatchQueue.main.async {
                 self?.entries = list
@@ -616,11 +629,9 @@ final class LibraryStore: ObservableObject {
     func toggleFavorite(_ entry: LibraryEntry) {
         let targetPath = entry.path
         queue.async { [weak self] in
-            guard var list = try? LibraryIndex.load(),
-                  let idx = list.firstIndex(where: { $0.path == targetPath }) else { return }
-            let next = !(list[idx].favorite == true)
-            list[idx].favorite = next ? true : nil
-            try? LibraryIndex.save(list)
+            guard let list = try? LibraryIndex.editEntry(at: targetPath, {
+                $0.favorite = $0.isFavorite ? nil : true
+            }) else { return }
             let built = LibraryStore.buildCardCache(for: list)
             DispatchQueue.main.async {
                 self?.entries = list
@@ -969,7 +980,7 @@ final class LibraryStore: ObservableObject {
         guard !cloudUploadQueue.isEmpty else { return }
         let dropped = cloudUploadQueue.count
         cloudUploadQueue.removeAll()
-        cloudBatchTotal = max(cloudBatchDone + (cloudAppBusyIsUpload ? 1 : 0), 0)
+        cloudBatchTotal = cloudBatchDone + cloudBatchPending + cloudBatchFailed + (cloudAppBusyIsUpload ? 1 : 0)
         message = L.t(
             "Cleared \(dropped) queued upload(s). The active upload will finish.",
             "Отменено игр в очереди: \(dropped). Текущая выгрузка завершится."
@@ -998,40 +1009,46 @@ final class LibraryStore: ObservableObject {
             cloudBatchTotal = 1
             cloudBatchDone = 0
             cloudBatchFailed = 0
+            cloudBatchPending = 0
         }
         startSingleUpload(QueuedCloudUpload(entry: entry, provider: provider, allProviders: allProviders))
     }
 
     private func startSingleUpload(_ job: QueuedCloudUpload) {
         guard let tid = job.entry.titleID else {
-            advanceUploadQueue(lastProvider: nil, lastError: nil)
+            advanceUploadQueue(lastUpload: nil, lastError: nil)
             return
         }
         let allList = availableCloudProviders
         cloudAppBusyTitleID = tid
         cloudAppBusyIsUpload = true
         cloudAppProgress = 0.01
-        let prefix = cloudBatchTotal > 1 ? "(\(cloudBatchDone + 1)/\(cloudBatchTotal)) \(job.entry.title) · " : ""
+        let current = cloudBatchDone + cloudBatchFailed + cloudBatchPending + 1
+        let prefix = cloudBatchTotal > 1 ? "(\(current)/\(cloudBatchTotal)) \(job.entry.title) · " : ""
         cloudAppStatusText = prefix + L.t("Preparing upload…", "Подготовка выгрузки…")
         let onProgress: (Double?, String) -> Void = { [weak self] frac, status in
             DispatchQueue.main.async {
                 guard let self else { return }
                 if let frac { self.cloudAppProgress = frac }
-                let pfx = self.cloudBatchTotal > 1 ? "(\(self.cloudBatchDone + 1)/\(self.cloudBatchTotal)) \(job.entry.title) · " : ""
+                let pfx = self.cloudBatchTotal > 1 ? "(\(current)/\(self.cloudBatchTotal)) \(job.entry.title) · " : ""
                 self.cloudAppStatusText = pfx + status
             }
         }
-        let onDone: (Result<String, Error>) -> Void = { [weak self] result in
+        let onDone: (Result<CloudAppStore.UploadResult, Error>) -> Void = { [weak self] result in
             DispatchQueue.main.async {
                 guard let self else { return }
                 switch result {
-                case .success(let providerName):
-                    self.cloudBatchDone += 1
+                case .success(let upload):
+                    if upload.confirmed {
+                        self.cloudBatchDone += 1
+                    } else {
+                        self.cloudBatchPending += 1
+                    }
                     self.refreshMetadata()
-                    self.advanceUploadQueue(lastProvider: providerName, lastError: nil)
+                    self.advanceUploadQueue(lastUpload: upload, lastError: nil)
                 case .failure(let error):
                     self.cloudBatchFailed += 1
-                    self.advanceUploadQueue(lastProvider: nil, lastError: error)
+                    self.advanceUploadQueue(lastUpload: nil, lastError: error)
                 }
             }
         }
@@ -1042,7 +1059,7 @@ final class LibraryStore: ObservableObject {
         }
     }
 
-    private func advanceUploadQueue(lastProvider: String?, lastError: Error?) {
+    private func advanceUploadQueue(lastUpload: CloudAppStore.UploadResult?, lastError: Error?) {
         if !cloudUploadQueue.isEmpty {
             let next = cloudUploadQueue.removeFirst()
             startSingleUpload(next)
@@ -1051,6 +1068,7 @@ final class LibraryStore: ObservableObject {
         let total = cloudBatchTotal
         let done = cloudBatchDone
         let failed = cloudBatchFailed
+        let pending = cloudBatchPending
         cloudAppBusyTitleID = nil
         cloudAppBusyIsUpload = false
         cloudAppStatusText = nil
@@ -1058,8 +1076,12 @@ final class LibraryStore: ObservableObject {
         cloudBatchTotal = 0
         cloudBatchDone = 0
         cloudBatchFailed = 0
+        cloudBatchPending = 0
         if total > 1 {
-            if failed == 0 {
+            if pending > 0 {
+                message = L.t("Batch upload finished: \(done) confirmed, \(pending) awaiting cloud confirmation, \(failed) failed.",
+                              "Пакетная выгрузка завершена. Подтверждено: \(done), ожидают подтверждения доставки: \(pending), ошибок: \(failed).")
+            } else if failed == 0 {
                 message = L.t(
                     "Uploaded \(done) of \(total) games to cloud (Native Tactics/Apps).",
                     "Выгружено в облако: \(done) из \(total) игр (Native Tactics/Apps)."
@@ -1070,26 +1092,28 @@ final class LibraryStore: ObservableObject {
                     "Пакетная выгрузка завершена: успешно \(done), ошибок \(failed)."
                 )
             }
-        } else if let providerName = lastProvider {
-            message = L.t(
-                "Uploaded to \(providerName) (Native Tactics/Apps). Background upload to cloud is handled by the cloud client.",
-                "Сохранено в \(providerName) (Native Tactics/Apps). Фоновая отправка в облако выполняется клиентом облака."
-            )
+        } else if let upload = lastUpload {
+            let providerName = upload.providerNames
+            message = upload.confirmed
+                ? L.t("Upload confirmed by \(providerName).", "Выгрузка в \(providerName) подтверждена.")
+                : L.t("Copied to \(providerName). Cloud delivery is unconfirmed. Check the cloud client for upload status.",
+                      "Архив скопирован в папку \(providerName). Доставка в облако пока не подтверждена. Проверьте статус выгрузки в клиенте облака.")
         } else if let error = lastError {
             message = FriendlyError.describe(error)
         }
     }
     func downloadFromCloud(_ entry: LibraryEntry, provider: CloudProvider? = nil, replaceExisting: Bool = false) {
-        guard let tid = entry.titleID else { return }
+        guard cloudAppBusyTitleID == nil, let tid = entry.titleID else { return }
         let effectiveProvider = provider ?? cardCache[entry.path]?.cloudApp?.provider
         cloudAppBusyTitleID = tid
         cloudAppBusyIsUpload = false
         cloudAppProgress = 0.01
         cloudAppStatusText = L.t("Starting download…", "Начало загрузки…")
-        let dest = replaceExisting
-            ? entry.url.deletingLastPathComponent()
-            : URL(fileURLWithPath: Prefs.outputDir ?? Paths.defaultGamesDir.path)
-        CloudAppStore.downloadApp(entry: entry, destinationDir: dest, provider: effectiveProvider, replaceExisting: replaceExisting, progress: { [weak self] frac, status in
+        let dest = URL(fileURLWithPath: Prefs.outputDir ?? Paths.defaultGamesDir.path)
+        CloudAppStore.downloadApp(entry: entry, destinationDir: dest, provider: effectiveProvider, replaceExisting: replaceExisting,
+                                  approveUnverified: {
+            DispatchQueue.main.sync { Self.confirmUnverifiedCloudApp(installing: true) }
+        }, progress: { [weak self] frac, status in
             DispatchQueue.main.async {
                 if let frac { self?.cloudAppProgress = frac }
                 self?.cloudAppStatusText = status
@@ -1108,6 +1132,22 @@ final class LibraryStore: ObservableObject {
                 }
             }
         }
+    }
+
+    private static func confirmUnverifiedCloudApp(installing: Bool) -> Bool {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = L.t("Unverified cloud app origin", "Происхождение облачного приложения не подтверждено")
+        alert.informativeText = L.t(
+            "This Mac could not verify who uploaded this app. Continue only if you trust the source.",
+            "Этот Mac не смог подтвердить, кто выгрузил приложение. Продолжайте, только если доверяете источнику."
+        )
+        alert.addButton(withTitle: L.t("Cancel", "Отмена"))
+        let proceed = alert.addButton(withTitle: installing
+            ? L.t("Install Anyway", "Всё равно установить")
+            : L.t("Launch Anyway", "Всё равно запустить"))
+        proceed.keyEquivalent = ""
+        return alert.runModal() == .alertSecondButtonReturn
     }
     func checkCloudArchive(for entry: LibraryEntry) {
         guard let tid = entry.titleID else {
@@ -1159,11 +1199,8 @@ final class LibraryStore: ObservableObject {
             // If the game is synced/uploaded to cloud, keep it on the shelf as cloud-only (Steam-style).
             let hasCloudArchive = entry.titleID.map { !CloudAppStore.inspectAllApps(titleID: $0).isEmpty } ?? false
             if entry.cloudSynced == true || hasCloudArchive {
-                var entries = try LibraryIndex.load()
-                if let i = entries.firstIndex(where: { $0.path == entry.path }) {
-                    entries[i].cloudSynced = true
-                    try LibraryIndex.save(entries)
-                }
+                do { try LibraryIndex.editEntry(at: entry.path) { $0.cloudSynced = true } }
+                catch LibraryError.notListed {}
             }
             _ = try LibraryIndex.scan()
         } completion: { [weak self] in
@@ -1315,7 +1352,7 @@ final class LibraryStore: ObservableObject {
         guard panel.runModal() == .OK, let srcURL = panel.url else { return }
         queue.async { [weak self] in
             do {
-                let res = try SaveTransfer.importSave(from: srcURL, into: saveDir)
+                let res = try SaveTransfer.importSave(from: srcURL, into: saveDir, entry: entry)
                 DispatchQueue.main.async {
                     if res.backupURL != nil {
                         self?.message = L.t("Imported save (\(res.importedFiles) files). Previous save backed up in save-backups.",
@@ -1337,7 +1374,8 @@ final class LibraryStore: ObservableObject {
         }
     }
     func play(_ entry: LibraryEntry) { play(entry.path) }
-    func play(_ path: String, open: @escaping (URL) -> Bool = { NSWorkspace.shared.open($0) }, completion: (() -> Void)? = nil) {
+    func play(_ path: String, open: ((URL) -> Bool)? = nil, confirmUnverified: (() -> Bool)? = nil,
+              completion: (() -> Void)? = nil) {
         // Capture listed metadata by path equality on main; symlink resolve happens on the library queue.
         let entriesSnap = entries
         queue.async { [weak self] in
@@ -1366,20 +1404,22 @@ final class LibraryStore: ObservableObject {
                     self.queue.async {
                         self.openAfterVerify(path: verified.path, expectedBundleID: verified.bundleID,
                                              expectedEngine: verified.engine, expectedTitleID: verified.titleID,
-                                             titleID: syncTitle, reverify: true, open: open, completion: completion)
+                                             titleID: syncTitle, reverify: true, open: open,
+                                             confirmUnverified: confirmUnverified, completion: completion)
                     }
                 }
             } else {
                 // Cloud off — already verified once; do not check the bundle a second time.
                 self.openAfterVerify(path: verified.path, expectedBundleID: verified.bundleID,
                                      expectedEngine: verified.engine, expectedTitleID: verified.titleID,
-                                     titleID: syncTitle, reverify: false, open: open, completion: completion)
+                                     titleID: syncTitle, reverify: false, open: open,
+                                     confirmUnverified: confirmUnverified, completion: completion)
             }
         }
     }
     private func openAfterVerify(path: String, expectedBundleID: String?, expectedEngine: String?,
                                  expectedTitleID: String?, titleID: String?, reverify: Bool,
-                                 open: @escaping (URL) -> Bool, completion: (() -> Void)?) {
+                                 open: ((URL) -> Bool)?, confirmUnverified: (() -> Bool)?, completion: (() -> Void)?) {
         // Still on library queue; open itself must run on main.
         let launchPath: String
         let launchTitleID: String?
@@ -1400,27 +1440,53 @@ final class LibraryStore: ObservableObject {
         let pendingKey = LibraryIndex.normalized(launchPath)
         let pendingTitle = launchTitleID ?? ""
         DispatchQueue.main.async {
-            self.pending[pendingKey] = pendingTitle
-            guard open(URL(fileURLWithPath: launchPath)) else {
-                self.pending.removeValue(forKey: pendingKey)
-                self.message = LibraryError.launchFailed.localizedDescription
+            let lockFD: Int32
+            do {
+                lockFD = try CloudSync.acquireSyncLock(blocking: false)
+            } catch {
+                self.message = FriendlyError.describe(error)
                 completion?()
                 return
             }
-            self.message = nil
-            self.queue.async {
-                let path = launchPath
-                if let entries = try? LibraryIndex.load(), !entries.contains(where: { $0.path == path }) {
-                    _ = try? LibraryIndex.add(path)
-                }
-                try? LibraryIndex.played(path)
-                let entries = (try? LibraryIndex.load()) ?? []
-                let built = LibraryStore.buildCardCache(for: entries)
-                DispatchQueue.main.async {
-                    self.entries = entries
-                    self.cardCache = built.cache
-                    self.icons = built.icons
+            let url = URL(fileURLWithPath: launchPath)
+            let listedOrigin = (try? LibraryIndex.load())?.first { $0.path == pendingKey }?.cloudOriginUnverified
+            if listedOrigin == true || CloudAppStore.hasUnverifiedOrigin(at: url) {
+                guard confirmUnverified?() ?? Self.confirmUnverifiedCloudApp(installing: false) else {
+                    close(lockFD)
                     completion?()
+                    return
+                }
+            }
+            self.pending[pendingKey] = pendingTitle
+            let finish: (Bool) -> Void = { success in
+                close(lockFD)
+                guard success else {
+                    self.pending.removeValue(forKey: pendingKey)
+                    self.message = LibraryError.launchFailed.localizedDescription
+                    completion?()
+                    return
+                }
+                self.message = nil
+                self.queue.async {
+                    if let entries = try? LibraryIndex.load(), !entries.contains(where: { $0.path == launchPath }) {
+                        _ = try? LibraryIndex.add(launchPath)
+                    }
+                    try? LibraryIndex.played(launchPath)
+                    let entries = (try? LibraryIndex.load()) ?? []
+                    let built = LibraryStore.buildCardCache(for: entries)
+                    DispatchQueue.main.async {
+                        self.entries = entries
+                        self.cardCache = built.cache
+                        self.icons = built.icons
+                        completion?()
+                    }
+                }
+            }
+            if let open {
+                finish(open(url))
+            } else {
+                NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration()) { app, _ in
+                    DispatchQueue.main.async { finish(app != nil) }
                 }
             }
         }

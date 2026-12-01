@@ -2079,7 +2079,7 @@ enum SelfTest {
 
             // open failure clears pending
             let store = LibraryStore()
-            store.play(demoPath, open: { _ in false }) {}
+            store.play(demoPath, open: { _ in false })
             check("C33 play open failure reports launch error", waitUntil { store.message == LibraryError.launchFailed.localizedDescription })
             check("C33 pending empty after open failure", store.pendingCountForTest == 0)
         } catch { check("C33 UI perf regressions", false) }
@@ -2529,9 +2529,14 @@ enum SelfTest {
             let entry = LibraryEntry(path: mockApp.path, title: "DemoCloud",
                                      bundleID: "local.nativetactics.game.0100aabbccddeeff",
                                      titleID: "0100AABBCCDDEEFF", engine: "macnativegames")
-            func awaitCloudApp(_ work: (@escaping (Result<String, Error>) -> Void) -> Void) -> Result<String, Error> {
+            let tid = "0100AABBCCDDEEFF"
+            let priorKey = SecureStore.memoryTestKey
+            let signingKey = SymmetricKey(size: .bits256)
+            SecureStore.memoryTestKey = signingKey
+            defer { SecureStore.memoryTestKey = priorKey }
+            func awaitCloudApp(_ work: (@escaping (Result<CloudAppStore.UploadResult, Error>) -> Void) -> Void) -> Result<CloudAppStore.UploadResult, Error> {
                 let sem = DispatchSemaphore(value: 0)
-                var out: Result<String, Error> = .failure(CloudAppStore.StoreError.busy)
+                var out: Result<CloudAppStore.UploadResult, Error> = .failure(CloudAppStore.StoreError.busy)
                 work { r in out = r; sem.signal() }
                 _ = sem.wait(timeout: .now() + 60)
                 return out
@@ -2559,20 +2564,127 @@ enum SelfTest {
 
             let manifestURL = appsSubdir.appendingPathComponent("0100AABBCCDDEEFF.json")
             let zipPath = appsSubdir.appendingPathComponent("0100AABBCCDDEEFF.zip")
-            var legacyManifest = try JSONSerialization.jsonObject(with: Data(contentsOf: manifestURL)) as? [String: Any] ?? [:]
+            let signedManifest = try Data(contentsOf: manifestURL)
+            var legacyManifest = try JSONSerialization.jsonObject(with: signedManifest) as? [String: Any] ?? [:]
+            check("CloudAppStore verifies the uploader’s device-bound manifest", info?.origin == .verified && legacyManifest["originHMAC"] != nil)
+            SecureStore.memoryTestKey = SymmetricKey(size: .bits256)
+            check("CloudAppStore treats a different device’s signature as unverified",
+                  CloudAppStore.inspectApp(titleID: tid)?.origin == .unverified)
+            SecureStore.memoryTestKey = signingKey
+            var editedManifest = legacyManifest
+            editedManifest["sha256"] = String(repeating: "0", count: 64)
+            try JSONSerialization.data(withJSONObject: editedManifest).write(to: manifestURL)
+            var offeredOverride = false
+            let tamperedManifest = awaitCloudAppURL {
+                CloudAppStore.downloadApp(entry: entry, destinationDir: tmp, approveUnverified: {
+                    offeredOverride = true
+                    return true
+                }, completion: $0)
+            }
+            check("CloudAppStore rejects a modified authenticated manifest without an override", {
+                if case .failure(CloudAppStore.StoreError.invalidOrigin) = tamperedManifest { return !offeredOverride }
+                return false
+            }())
+            try signedManifest.write(to: manifestURL)
+
+            let replacementDir = tmp.appendingPathComponent("cloud-apps-replace")
+            try fm.createDirectory(at: replacementDir, withIntermediateDirectories: true)
+            let selected = replacementDir.appendingPathComponent("Renamed local game.app")
+            let sibling = replacementDir.appendingPathComponent(mockApp.lastPathComponent)
+            try fm.copyItem(at: mockApp, to: selected)
+            try fm.copyItem(at: mockApp, to: sibling)
+            let markerPath = "Contents/MacOS/NativeTactics"
+            let oldAppBytes = Data([1, 2, 3])
+            let siblingBytes = Data([4, 5, 6])
+            try oldAppBytes.write(to: selected.appendingPathComponent(markerPath))
+            try siblingBytes.write(to: sibling.appendingPathComponent(markerPath))
+            var selectedEntry = entry
+            selectedEntry.path = selected.path
+            do {
+                let oldIndex = try Data(contentsOf: LibraryIndex.url)
+                defer { try? oldIndex.write(to: LibraryIndex.url, options: .atomic) }
+                try Data("invalid index".utf8).write(to: LibraryIndex.url, options: .atomic)
+                let oldIdentity = try RootIdentity.of(selected)
+                let failedInstall = awaitCloudAppURL {
+                    CloudAppStore.downloadApp(entry: selectedEntry, destinationDir: tmp, replaceExisting: true, completion: $0)
+                }
+                check("CloudAppStore restores the original bundle if library registration fails",
+                      (try? failedInstall.get()) == nil && (try? RootIdentity.of(selected)) == oldIdentity
+                      && (try? Data(contentsOf: selected.appendingPathComponent(markerPath))) == oldAppBytes
+                      && (try? Data(contentsOf: sibling.appendingPathComponent(markerPath))) == siblingBytes)
+            }
+            let updatedApp = try awaitCloudAppURL {
+                CloudAppStore.downloadApp(entry: selectedEntry, destinationDir: tmp, replaceExisting: true, completion: $0)
+            }.get()
+            check("CloudAppStore updates only the selected app even when the archive names a sibling",
+                  updatedApp.path == selected.path
+                  && (try? Data(contentsOf: selected.appendingPathComponent(markerPath))) == Data([0xCA, 0xFE])
+                  && (try? Data(contentsOf: sibling.appendingPathComponent(markerPath))) == siblingBytes)
+            var differentPlist = mockPl
+            differentPlist["CFBundleIdentifier"] = "local.nativetactics.game.0100aabbccddeef0"
+            let selectedPlist = selected.appendingPathComponent("Contents/Info.plist")
+            let wrongBundle = try PropertyListSerialization.data(fromPropertyList: differentPlist, format: .xml, options: 0)
+            let lateChange = awaitCloudAppURL {
+                CloudAppStore.downloadApp(entry: selectedEntry, destinationDir: tmp, replaceExisting: true, progress: { progress, _ in
+                    if progress == 0.88 { try? wrongBundle.write(to: selectedPlist) }
+                }, completion: $0)
+            }
+            check("CloudAppStore rechecks selected bundle identity immediately before the swap",
+                  (try? lateChange.get()) == nil && (try? Data(contentsOf: selectedPlist)) == wrongBundle)
+
             check("CloudAppStore single ZIP keeps the legacy manifest format", info?.parts == [] && legacyManifest["parts"] == nil)
             legacyManifest.removeValue(forKey: "zipFileName")
+            legacyManifest.removeValue(forKey: "originHMAC")
             try fm.moveItem(at: uploadedZip, to: zipPath)
             try JSONSerialization.data(withJSONObject: legacyManifest).write(to: manifestURL)
             check("CloudAppStore reads legacy manifest without parts or zipFileName",
-                  CloudAppStore.inspectApp(titleID: "0100AABBCCDDEEFF")?.archivePath == zipPath.path)
+                  CloudAppStore.inspectApp(titleID: tid)?.archivePath == zipPath.path
+                  && CloudAppStore.inspectApp(titleID: tid)?.origin == .unverified)
 
             let dest = tmp.appendingPathComponent("cloud-apps-dst")
-            try fm.createDirectory(at: dest, withIntermediateDirectories: true)
-            let dl = awaitCloudAppURL { CloudAppStore.downloadApp(entry: entry, destinationDir: dest, completion: $0) }
-            let dlURL = try? dl.get()
-            check("C39 CloudAppStore download",
-                  dlURL != nil && LibraryIndex.detect(dlURL!.path)?.titleID == "0100AABBCCDDEEFF")
+            let denied = awaitCloudAppURL { CloudAppStore.downloadApp(entry: entry, destinationDir: dest, completion: $0) }
+            check("CloudAppStore requires explicit approval before installing a legacy manifest", {
+                if case .failure(CloudAppStore.StoreError.unverifiedOrigin) = denied { return !fm.fileExists(atPath: dest.path) }
+                return false
+            }())
+            let dlURL = try awaitCloudAppURL {
+                CloudAppStore.downloadApp(entry: entry, destinationDir: dest, approveUnverified: { true }, completion: $0)
+            }.get()
+            check("C39 CloudAppStore download", LibraryIndex.detect(dlURL.path)?.titleID == tid)
+            _ = try LibraryIndex.add(dlURL.path)
+            check("Library preserves unverified installation provenance across re-registration",
+                  try LibraryIndex.load().first { $0.path == dlURL.path }?.cloudOriginUnverified == true)
+            do {
+                let status = CloudSync.status()
+                defer { CloudSync.saveStatus(status) }
+                var disabled = status
+                disabled.enabled = false
+                disabled.enabledProviders = []
+                CloudSync.saveStatus(disabled)
+                let store = LibraryStore()
+                var warned = false, opened = false, completed = false
+                do {
+                    let currentIndex = try Data(contentsOf: LibraryIndex.url)
+                    defer { try? currentIndex.write(to: LibraryIndex.url, options: .atomic) }
+                    try Data("invalid index".utf8).write(to: LibraryIndex.url, options: .atomic)
+                    store.play(dlURL.path, open: { _ in opened = true; return true }, confirmUnverified: {
+                        warned = true
+                        return false
+                    }, completion: { completed = true })
+                    check("Library warns before launching an unverified installation even when the index is corrupt",
+                          waitUntil { completed } && warned && !opened)
+                }
+                completed = false
+                var launchHeldSyncLock = false
+                store.play(dlURL.path, open: { _ in
+                    do { try CloudSync.withSyncLock(blocking: false) {} }
+                    catch CloudError.busy { launchHeldSyncLock = true }
+                    catch {}
+                    return false
+                }, confirmUnverified: { true }, completion: { completed = true })
+                check("Library launch holds the same lock used by save imports and cloud restores",
+                      waitUntil { completed } && launchHeldSyncLock)
+            }
 
             // Tamper zip → SHA fail
             var zipData = try Data(contentsOf: zipPath)
@@ -2580,7 +2692,9 @@ enum SelfTest {
             try zipData.write(to: zipPath)
             let badDest = tmp.appendingPathComponent("cloud-apps-bad")
             try fm.createDirectory(at: badDest, withIntermediateDirectories: true)
-            let bad = awaitCloudAppURL { CloudAppStore.downloadApp(entry: entry, destinationDir: badDest, completion: $0) }
+            let bad = awaitCloudAppURL {
+                CloudAppStore.downloadApp(entry: entry, destinationDir: badDest, approveUnverified: { true }, completion: $0)
+            }
             check("C39 CloudAppStore rejects tampered zip", {
                 if case .failure = bad { return true }
                 return false
@@ -2592,7 +2706,6 @@ enum SelfTest {
                   && !fm.fileExists(atPath: zipPath.path)
                   && !fm.fileExists(atPath: manifestURL.path))
 
-            let tid = "0100AABBCCDDEEFF"
             let chunkSize: Int64 = 256
             _ = try CloudAppStore.uploadAppSync(entry: entry, chunkSizeBytes: chunkSize)
             guard let multipart = CloudAppStore.inspectAllApps(titleID: tid).first, multipart.parts.count > 1 else {
@@ -2641,7 +2754,12 @@ enum SelfTest {
             check("CloudAppStore rejects a symlink substituted for a part", CloudAppStore.inspectApp(titleID: tid) == nil)
             try fm.removeItem(at: partURLs[1])
 
-            _ = try CloudAppStore.uploadAppSync(entry: entry, chunkSizeBytes: chunkSize)
+            let realUploadCheck = CloudAppStore.checkCloudUploadState
+            do {
+                CloudAppStore.checkCloudUploadState = { _ in .uploaded }
+                defer { CloudAppStore.checkCloudUploadState = realUploadCheck }
+                _ = try CloudAppStore.uploadAppSync(entry: entry, chunkSizeBytes: chunkSize)
+            }
             guard let replacement = CloudAppStore.inspectApp(titleID: tid), replacement.parts.count > 1 else {
                 throw CloudAppStore.StoreError.invalid
             }
@@ -2654,7 +2772,6 @@ enum SelfTest {
                   !fm.fileExists(atPath: manifestURL.path) && replacementParts.allSatisfy { !fm.fileExists(atPath: $0.path) })
 
             let originalStatus = CloudSync.status()
-            let realUploadCheck = CloudAppStore.checkCloudUploadState
             let originalPoll = CloudAppStore.uploadConfirmPollInterval
             let originalTimeout = CloudAppStore.uploadConfirmTimeoutPerPart
             defer {
@@ -2672,11 +2789,12 @@ enum SelfTest {
             var singleChecks: [Bool] = []
             var singleProgress: [String] = []
             CloudAppStore.checkCloudUploadState = { url in
+                if url == manifestURL { return .uploaded }
                 singleChecks.append(url.pathExtension == "zip" && fm.fileExists(atPath: url.path)
                                     && !fm.fileExists(atPath: manifestURL.path))
                 return singleChecks.count == 1 ? .uploading : .uploaded
             }
-            _ = try CloudAppStore.uploadAppSync(entry: entry, preferredProviders: [.googleDrive]) { _, message in
+            let confirmedUpload = try CloudAppStore.uploadAppSync(entry: entry, preferredProviders: [.googleDrive]) { _, message in
                 singleProgress.append(message)
             }
             guard let single = CloudAppStore.inspectApp(titleID: tid), single.parts.isEmpty else {
@@ -2687,18 +2805,25 @@ enum SelfTest {
             let singleManifest = try Data(contentsOf: manifestURL)
             let singleZipData = try Data(contentsOf: singleURL)
             check("CloudAppStore waits for a single ZIP upload before publishing the manifest",
-                  singleChecks == [true, true] && single.provider == .googleDrive
+                  singleChecks == [true, true] && single.provider == .googleDrive && confirmedUpload.confirmed
                   && singleProgress.contains(L.t("Uploading archive to \(providerName)…", "Отправка архива в \(providerName)…")))
-            check("CloudAppStore confirms an existing local ZIP without waiting", realUploadCheck(singleURL) == .uploaded)
+            check("CloudAppStore distinguishes a local ZIP from confirmed cloud delivery", realUploadCheck(singleURL) == .unconfirmed)
 
             var checkedNames: [String] = []
             var oldVersionVisible = true
             var missingPartData: Data?
             var missingPartState: CloudAppStore.CloudUploadFileState?
             var partRestored = false
+            var manifestChecks = 0
+            var previousArchiveIntact = true
             var multipartProgress: [String] = []
             CloudAppStore.checkCloudUploadState = { url in
                 checkedNames.append(url.lastPathComponent)
+                if url == manifestURL {
+                    manifestChecks += 1
+                    previousArchiveIntact = previousArchiveIntact && (try? Data(contentsOf: singleURL)) == singleZipData
+                    return manifestChecks == 1 ? .uploading : .uploaded
+                }
                 oldVersionVisible = oldVersionVisible && (try? Data(contentsOf: manifestURL)) == singleManifest
                     && (try? Data(contentsOf: singleURL)) == singleZipData
                 guard url.lastPathComponent.hasSuffix(".zip.002") else { return .uploaded }
@@ -2720,12 +2845,14 @@ enum SelfTest {
             }
             var expectedNames = recovered.parts
             expectedNames.insert(recovered.parts[1], at: 1)
+            expectedNames += [manifestURL.lastPathComponent, manifestURL.lastPathComponent]
             let partCount = recovered.parts.count
             check("CloudAppStore rewrites only part .002 after the provider removes it",
                   checkedNames == expectedNames && oldVersionVisible && partRestored
-                  && !fm.fileExists(atPath: singleURL.path)
                   && multipartProgress.contains(L.t("Uploading part 2 of \(partCount) to \(providerName)…",
                                                     "Отправка части 2 из \(partCount) в \(providerName)…")))
+            check("CloudAppStore keeps the previous archive until manifest delivery is confirmed",
+                  manifestChecks == 2 && previousArchiveIntact && !fm.fileExists(atPath: singleURL.path))
             check("CloudAppStore reports a missing ZIP part as a failed upload", {
                 if case .failed = missingPartState { return true }
                 return false
@@ -2764,6 +2891,22 @@ enum SelfTest {
             check("CloudAppStore removes failed uploads and preserves the previous manifest and archive byte for byte",
                   remainingNames == previousNames && remainingContents == previousContents
                   && CloudAppStore.inspectApp(titleID: tid) == recovered)
+
+            CloudAppStore.checkCloudUploadState = realUploadCheck
+            let pending = try CloudAppStore.uploadAppSync(entry: entry, preferredProviders: [.googleDrive], chunkSizeBytes: chunkSize)
+            guard let pendingInfo = CloudAppStore.inspectApp(titleID: tid) else { throw CloudAppStore.StoreError.invalid }
+            check("CloudAppStore reports unconfirmed FileProvider delivery and keeps both archive generations",
+                  !pending.confirmed && pendingInfo.zipFileName != recovered.zipFileName
+                  && recovered.parts.allSatisfy { fm.fileExists(atPath: appsSubdir.appendingPathComponent($0).path) })
+
+            CloudAppStore.checkCloudUploadState = { $0 == manifestURL ? .failed(uploadError) : .uploaded }
+            let failedManifest = Result {
+                try CloudAppStore.uploadAppSync(entry: entry, preferredProviders: [.googleDrive], chunkSizeBytes: chunkSize)
+            }
+            let attempted = CloudAppStore.inspectApp(titleID: tid)
+            check("CloudAppStore preserves both generations when manifest confirmation fails",
+                  (try? failedManifest.get()) == nil && attempted != nil && attempted?.zipFileName != pendingInfo.zipFileName
+                  && pendingInfo.parts.allSatisfy { fm.fileExists(atPath: appsSubdir.appendingPathComponent($0).path) })
         } catch {
             check("C39 suite threw: \(error.localizedDescription)", false)
         }
@@ -2929,6 +3072,68 @@ enum SelfTest {
             let restoredFromZip = try Data(contentsOf: saveDir.appendingPathComponent("slot0.sav"))
             check("SaveTransfer.importSave round-trips from exported ZIP", zipImpRes.importedFiles == 1 && restoredFromZip == oldData)
             check("SaveTransfer.importSave clears stale nxnative save.work sibling", !fm.fileExists(atPath: staleWork.path))
+
+            try fm.createDirectory(at: staleWork, withIntermediateDirectories: true)
+            let workFile = staleWork.appendingPathComponent("work.sav")
+            try newData.write(to: workFile)
+            let liveFile = saveDir.appendingPathComponent("slot0.sav")
+            func originalSaveAndWorkIntact() -> Bool {
+                (try? Data(contentsOf: liveFile)) == oldData && (try? Data(contentsOf: workFile)) == newData
+            }
+            do {
+                setenv("NATIVETACTICS_TEST_RUNNING_GAME", "1", 1)
+                defer { unsetenv("NATIVETACTICS_TEST_RUNNING_GAME") }
+                let runningImport = Result { try SaveTransfer.importSave(from: importSrc, into: saveDir) }
+                check("SaveTransfer refuses a running game without altering either tree", {
+                    if case .failure(SaveTransfer.TransferError.gameRunning) = runningImport { return originalSaveAndWorkIntact() }
+                    return false
+                }())
+            }
+            try CloudSync.withSyncLock(blocking: false) {
+                let concurrentImport = Result { try SaveTransfer.importSave(from: importSrc, into: saveDir) }
+                check("SaveTransfer shares the cloud restore and launcher lock", {
+                    if case .failure(CloudError.busy) = concurrentImport { return originalSaveAndWorkIntact() }
+                    return false
+                }())
+            }
+            let unsafeBackup = saveDir.appendingPathComponent(".unreadable-link")
+            try fm.createSymbolicLink(at: unsafeBackup, withDestinationURL: liveFile)
+            let failedBackup = Result { try SaveTransfer.importSave(from: importSrc, into: saveDir) }
+            check("SaveTransfer aborts when existing save enumeration cannot complete", {
+                if case .failure(SaveTransfer.TransferError.unsafeFile) = failedBackup { return originalSaveAndWorkIntact() }
+                return false
+            }())
+            try fm.removeItem(at: unsafeBackup)
+            let unreadable = saveDir.appendingPathComponent("unreadable", isDirectory: true)
+            try fm.createDirectory(at: unreadable, withIntermediateDirectories: false)
+            try oldData.write(to: unreadable.appendingPathComponent("save.sav"))
+            do {
+                try fm.setAttributes([.posixPermissions: 0], ofItemAtPath: unreadable.path)
+                defer { try? fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: unreadable.path) }
+                let failedEnumeration = Result { try SaveTransfer.importSave(from: importSrc, into: saveDir) }
+                check("SaveTransfer preserves the original save on filesystem enumeration errors",
+                      (try? failedEnumeration.get()) == nil && originalSaveAndWorkIntact())
+            }
+            var workWasStaged = false
+            let failedCommit = Result {
+                try SaveTransfer.importSave(from: importSrc, into: saveDir, beforePublish: {
+                    workWasStaged = !fm.fileExists(atPath: staleWork.path)
+                    throw CloudError.injected
+                })
+            }
+            check("SaveTransfer rolls back save.work when publication fails", {
+                if case .failure(CloudError.injected) = failedCommit { return workWasStaged && originalSaveAndWorkIntact() }
+                return false
+            }())
+            let customSave = stDir.appendingPathComponent("custom-save")
+            let customWork = stDir.appendingPathComponent("custom-save.work")
+            try fm.createDirectory(at: customWork, withIntermediateDirectories: false)
+            let nxEntry = LibraryEntry(path: "/tmp/Fixture.app", title: "Fixture", bundleID: "org.nxnative.fixture",
+                                       titleID: "010067300059A000", engine: "nxnative")
+            _ = try SaveTransfer.importSave(from: importSrc, into: customSave, entry: nxEntry)
+            check("SaveTransfer includes the work tree for custom nxnative save directories",
+                  !fm.fileExists(atPath: customWork.path)
+                  && (try? Data(contentsOf: customSave.appendingPathComponent("slot0.sav"))) == newData)
 
             let emptyDir = stDir.appendingPathComponent("empty-dir", isDirectory: true)
             try fm.createDirectory(at: emptyDir, withIntermediateDirectories: true)

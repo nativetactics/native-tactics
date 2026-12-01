@@ -86,9 +86,10 @@ private final class IntroPlayerHostView: NSView {
         }
 
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self, event.window === self.window else { return event }
             // Skip on Esc (53), Space (49), Return (36), Keypad Enter (76)
             if event.keyCode == 53 || event.keyCode == 49 || event.keyCode == 36 || event.keyCode == 76 {
-                self?.finish(duration: 0.25)
+                self.finish(duration: 0.25)
                 return nil
             }
             return event

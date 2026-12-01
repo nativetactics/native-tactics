@@ -2,6 +2,10 @@
   "file": "dm/host/hle_oe.c",
   "replacements": [
     {
+      "old": "        FILE *po = fopen(pp, \"wb\");\n        if (!po || (n && fwrite(param, n, 1, po) != 1)) LOG(\"[RED] %s: cannot write %s\", call, pp);\n        if (po) fclose(po);\n        free(pp); env[k++] = out->own[0] = pe; env[k++] = out->own[1] = pv;\n",
+      "new": "        FILE *po = fopen(pp, \"wb\");\n        int write_ok = po && (!n || fwrite(param, n, 1, po) == 1);\n        int close_ok = po && (fclose(po) == 0);\n        if (!write_ok || !close_ok) {\n            LOG(\"[RED] %s: cannot write %s (errno %d)\", call, pp, errno);\n            unlink(pp); free(pp); free(pe); free(pv); free(ou);\n            return 0;\n        }\n        free(pp); env[k++] = out->own[0] = pe; env[k++] = out->own[1] = pv;\n"
+    },
+    {
       "old": "HLE_FORCE(\"_ZN2nn2oe28RequestToRelaunchApplicationEv\", \"end this application and start it again from its first program, no launch parameter (on the Mac an execve of the host); never returns\", void, h_oe_Relaunch, void) { oe_start(0, NULL, 0, 1); }\n",
       "new": "HLE_FORCE(\"_ZN2nn2oe28RequestToRelaunchApplicationEv\", \"end this application and start it again from its first program, no launch parameter (on the Mac an execve of the host); never returns\", void, h_oe_Relaunch, void) { oe_start(0, NULL, 0, 1); }\n// Red Dead Redemption 1.0.7 calls oe::RestartProgram(param, size) from its 'reboot' thread when returning to title or switching between RDR1 and Undead Nightmare.\n// Without this hook, SDK calls nn::applet::RestartProgram -> nn::am::GetApplicationFunctions() == NULL -> SIGSEGV at addr=0.\nHLE_FORCE(\"_ZN2nn2oe14RestartProgramEPKvm\", \"restart the current program with a launch parameter (on the Mac an execve of the host); never returns\", void, h_oe_RestartProgram, const void *param, size_t n) {\n    dm_oe_execute((int)(DM_GAME_PROGRAM_ID & 0xfff), param, n);\n}\n"
     }

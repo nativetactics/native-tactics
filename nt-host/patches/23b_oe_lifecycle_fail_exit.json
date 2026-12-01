@@ -1,0 +1,9 @@
+{
+  "file": "dm/host/hle_lifecycle.c",
+  "replacements": [
+    {
+      "old": "    if (then) then(arg);   // returns only if it failed (prog_exec logs why)\n    _exit(0);\n",
+      "new": "    if (then) { then(arg); _exit(1); }   // returns only if execve/continuation failed -> non-zero exit\n    _exit(0);\n"
+    }
+  ]
+}

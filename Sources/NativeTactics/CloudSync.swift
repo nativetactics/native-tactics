@@ -998,14 +998,23 @@ enum CloudSync {
     static func saveStatus(_ s: CloudStatus) { try? SecureStore.atomic(JSONEncoder().encode(s), to: statusURL) }
 
     /// Serialize settings changes and syncs via the same advisory file lock.
-    private static func withSyncLock<T>(blocking: Bool, _ body: () throws -> T) throws -> T {
+    static func withSyncLock<T>(blocking: Bool, _ body: () throws -> T) throws -> T {
+        let fd = try acquireSyncLock(blocking: blocking)
+        defer { close(fd) }
+        return try body()
+    }
+
+    // AppKit launch completes asynchronously. The caller owns the lock until it closes this fd.
+    static func acquireSyncLock(blocking: Bool) throws -> Int32 {
         try CloudGate.noLinks(Paths.support)
         let lockPath = Paths.support.appendingPathComponent("cloud-sync.lock").path
-        let fd = open(lockPath, O_CREAT | O_RDWR | O_NOFOLLOW, 0o600)
+        let fd = open(lockPath, O_CREAT | O_RDWR | O_NOFOLLOW | O_CLOEXEC, 0o600)
         guard fd >= 0 else { throw CloudError.busy }
-        defer { flock(fd, LOCK_UN); close(fd) }
-        guard flock(fd, blocking ? LOCK_EX : (LOCK_EX | LOCK_NB)) == 0 else { throw CloudError.busy }
-        return try body()
+        guard flock(fd, blocking ? LOCK_EX : (LOCK_EX | LOCK_NB)) == 0 else {
+            close(fd)
+            throw CloudError.busy
+        }
+        return fd
     }
 
     /// Deterministic unique list of enabled providers. Legacy (`enabledProviders == nil`) → `[provider]` iff `enabled`.

@@ -243,27 +243,59 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--print-paths", action="store_true")
     args = ap.parse_args(argv)
 
-    UPSTREAM, DERIVED = args.upstream.resolve(), args.derived.resolve()
+    target_derived = args.derived.resolve()
+    UPSTREAM, DERIVED = args.upstream.resolve(), target_derived
 
     if args.print_paths:
         print(f"upstream={UPSTREAM}")
-        print(f"derived={DERIVED}")
+        print(f"derived={target_derived}")
         print(f"patches={PATCH_DIR}")
         return 0
 
-    assert_separate_trees(UPSTREAM, DERIVED)
+    assert_separate_trees(UPSTREAM, target_derived)
 
     if not args.skip_clean_check:
         ensure_upstream_clean()
     if not UPSTREAM.is_dir():
         raise PatchError(f"[nt-host] missing upstream: {UPSTREAM}")
 
-    print(f"[nt-host] cloning {UPSTREAM} -> {DERIVED}")
-    clone_tree(UPSTREAM, DERIVED)
-    patches = load_patches()
-    report = apply_all(patches)
-    write_stamp(report)
-    print(f"[nt-host] applied {len(patches)} patch files; stamp {DERIVED / '.nt-host-stamp'}")
+    # Stage into a sibling directory and swap atomically only after full patch + stamp verification.
+    target_derived.parent.mkdir(parents=True, exist_ok=True)
+    stage = target_derived.parent / f".{target_derived.name}.staging.{os.getpid()}"
+    backup = target_derived.parent / f".{target_derived.name}.prev.{os.getpid()}"
+    if stage.exists():
+        shutil.rmtree(stage)
+    try:
+        DERIVED = stage
+        print(f"[nt-host] cloning {UPSTREAM} -> {stage} (target {target_derived})")
+        clone_tree(UPSTREAM, stage)
+        patches = load_patches()
+        report = apply_all(patches)
+        write_stamp(report)
+        if not (stage / ".nt-host-stamp").is_file():
+            raise PatchError("[nt-host] missing .nt-host-stamp after staging")
+
+        if backup.exists():
+            shutil.rmtree(backup)
+        had_prev = target_derived.exists()
+        if had_prev:
+            os.replace(target_derived, backup)
+        try:
+            os.replace(stage, target_derived)
+        except Exception:
+            if had_prev and backup.exists() and not target_derived.exists():
+                os.replace(backup, target_derived)
+            raise
+        finally:
+            if backup.exists():
+                shutil.rmtree(backup, ignore_errors=True)
+    except Exception:
+        if stage.exists():
+            shutil.rmtree(stage, ignore_errors=True)
+        raise
+
+    DERIVED = target_derived
+    print(f"[nt-host] applied {len(patches)} patch files; stamp {target_derived / '.nt-host-stamp'}")
     for name, digest in report:
         print(f"  {name} sha256={digest[:16]}…")
     return 0

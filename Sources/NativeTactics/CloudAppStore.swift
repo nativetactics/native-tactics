@@ -25,6 +25,7 @@ struct CloudAppInfo: Equatable {
     var hostModifiedAt: String? = nil
     /// Ordered ZIP segments. A legacy manifest points to one complete ZIP.
     var parts: [String] = []
+    var origin: CloudAppStore.ManifestOrigin = .unverified
 
     var archiveFileNames: [String] { parts.isEmpty ? [zipFileName] : parts }
 }
@@ -57,10 +58,20 @@ enum CloudAppSyncStatus: Equatable {
 }
 
 enum CloudAppStore {
+    enum ManifestOrigin: Equatable {
+        case verified, unverified, invalid
+    }
+
     enum CloudUploadFileState: Equatable {
         case uploading
         case uploaded
+        case unconfirmed
         case failed(String)
+    }
+
+    struct UploadResult {
+        let providerNames: String
+        let confirmed: Bool
     }
 
     enum StoreError: LocalizedError {
@@ -69,6 +80,8 @@ enum CloudAppStore {
         case placeholder
         case exists
         case hashMismatch
+        case invalidOrigin
+        case unverifiedOrigin
         case busy
         case io(String)
         var errorDescription: String? {
@@ -79,6 +92,8 @@ enum CloudAppStore {
                                           "Архив ещё скачивается. Дождитесь завершения загрузки iCloud/Google Drive и повторите.")
             case .exists: return L.t("An app with this name already exists at the destination.", "Приложение с таким именем уже есть в папке назначения.")
             case .hashMismatch: return L.t("Cloud app archive failed the integrity check.", "Архив не прошёл проверку целостности.")
+            case .invalidOrigin: return L.t("Cloud app manifest failed authentication.", "Подлинность манифеста облачного приложения не подтверждена.")
+            case .unverifiedOrigin: return L.t("Installation cancelled because the cloud app’s origin is unverified.", "Установка отменена: происхождение облачного приложения не подтверждено.")
             case .busy: return L.t("Another cloud app transfer is in progress.", "Уже идёт другая передача облачного приложения.")
             case .io(let s): return s
             }
@@ -92,11 +107,17 @@ enum CloudAppStore {
     static let chunkSizeBytes: Int64 = 64 * 1024 * 1024
     private static let maxParts = 999
     private static let manifestLock = NSLock()
+    private static let unverifiedOriginAttribute = "local.nativetactics.cloud-origin-unverified"
     private static let uploadConfirmAttempts = 3
 
     static var uploadConfirmPollInterval: TimeInterval = 1.0
     static var uploadConfirmTimeoutPerPart: TimeInterval = 600.0
     static var checkCloudUploadState: (URL) -> CloudUploadFileState = { url in
+        var file = stat()
+        guard lstat(url.path, &file) == 0 else {
+            return .failed(NSError(domain: NSPOSIXErrorDomain, code: Int(errno)).localizedDescription)
+        }
+        guard file.st_mode & S_IFMT == S_IFREG else { return .failed(StoreError.invalid.localizedDescription) }
         var url = url
         url.removeAllCachedResourceValues()
         do {
@@ -104,17 +125,56 @@ enum CloudAppStore {
                 .isUbiquitousItemKey, .ubiquitousItemIsUploadedKey,
                 .ubiquitousItemIsUploadingKey, .ubiquitousItemUploadingErrorKey
             ])
-            var file = stat()
-            guard lstat(url.path, &file) == 0 else {
-                return .failed(NSError(domain: NSPOSIXErrorDomain, code: Int(errno)).localizedDescription)
-            }
+            guard values.isUbiquitousItem == true else { return .unconfirmed }
             if let error = values.ubiquitousItemUploadingError { return .failed(error.localizedDescription) }
-            guard values.isUbiquitousItem == true else { return .uploaded }
             return values.ubiquitousItemIsUploaded == true && values.ubiquitousItemIsUploading != true
                 ? .uploaded : .uploading
         } catch {
             return .failed(error.localizedDescription)
         }
+    }
+
+    private static func manifestKey(create: Bool = false) -> SymmetricKey? {
+        guard let storageKey = try? SecureStore.key(create: create) else { return nil }
+        return HKDF<SHA256>.deriveKey(inputKeyMaterial: storageKey,
+                                     info: Data("Native Tactics cloud app manifest v1".utf8),
+                                     outputByteCount: 32)
+    }
+
+    private static func manifestKeyID(_ key: SymmetricKey) -> String {
+        key.withUnsafeBytes { Data(SHA256.hash(data: Data($0))).base64EncodedString() }
+    }
+
+    private static func manifestOrigin(_ manifest: [String: Any], titleID: String) -> ManifestOrigin {
+        guard let raw = manifest["originHMAC"] else { return .unverified }
+        guard let auth = raw as? [String: String],
+              let keyID = auth["keyID"], Data(base64Encoded: keyID)?.count == 32,
+              let encoded = auth["tag"], let tag = Data(base64Encoded: encoded), tag.count == 32,
+              manifest["titleID"] as? String == titleID else { return .invalid }
+        guard let key = manifestKey(), manifestKeyID(key) == keyID else { return .unverified }
+        var payload = manifest
+        payload.removeValue(forKey: "originHMAC")
+        guard let bytes = try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys]),
+              HMAC<SHA256>.isValidAuthenticationCode(tag, authenticating: bytes, using: key) else { return .invalid }
+        return .verified
+    }
+
+    // Keep the launch warning with the installed bundle even if its library index is lost.
+    static func hasUnverifiedOrigin(at url: URL) -> Bool {
+        let size = getxattr(url.path, unverifiedOriginAttribute, nil, 0, 0, XATTR_NOFOLLOW)
+        return size >= 0 || (errno != ENOATTR && errno != ENOTSUP)
+    }
+
+    private static func recordOrigin(at url: URL, unverified: Bool) throws {
+        let result: Int32
+        if unverified {
+            var value: UInt8 = 1
+            result = setxattr(url.path, unverifiedOriginAttribute, &value, 1, 0, XATTR_NOFOLLOW)
+        } else {
+            result = removexattr(url.path, unverifiedOriginAttribute, XATTR_NOFOLLOW)
+            if result != 0 && (errno == ENOATTR || errno == ENOTSUP) { return }
+        }
+        guard result == 0 else { throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
     }
 
     static func cleanupStaleStagingDirs(in temporaryDirectory: URL = FileManager.default.temporaryDirectory) {
@@ -459,7 +519,8 @@ enum CloudAppStore {
             archivePath: dirURL.appendingPathComponent(parts.first ?? zipName).path,
             hostBinarySHA256: hostSHA,
             hostModifiedAt: hostMod,
-            parts: parts
+            parts: parts,
+            origin: manifestOrigin(obj, titleID: tid)
         )
     }
 
@@ -616,7 +677,7 @@ enum CloudAppStore {
         }
     }
 
-    static func uploadApp(entry: LibraryEntry, provider: CloudProvider? = nil, progress: ((Double?, String) -> Void)? = nil, completion: @escaping (Result<String, Error>) -> Void) {
+    static func uploadApp(entry: LibraryEntry, provider: CloudProvider? = nil, progress: ((Double?, String) -> Void)? = nil, completion: @escaping (Result<UploadResult, Error>) -> Void) {
         DispatchQueue.global(qos: .userInitiated).async {
             do {
                 let providers: [CloudProvider]? = provider.map { [$0] }
@@ -628,7 +689,7 @@ enum CloudAppStore {
         }
     }
 
-    static func uploadAppToAll(entry: LibraryEntry, providers: [CloudProvider], progress: ((Double?, String) -> Void)? = nil, completion: @escaping (Result<String, Error>) -> Void) {
+    static func uploadAppToAll(entry: LibraryEntry, providers: [CloudProvider], progress: ((Double?, String) -> Void)? = nil, completion: @escaping (Result<UploadResult, Error>) -> Void) {
         DispatchQueue.global(qos: .userInitiated).async {
             do {
                 let providerNames = try uploadAppSync(entry: entry, preferredProviders: providers, progress: progress)
@@ -698,7 +759,7 @@ enum CloudAppStore {
         _ target: (provider: CloudProvider, dir: URL, dirFD: Int32),
         stageZip: URL, titleID: String, archiveNames: [String], size: Int64, chunkSizeBytes: Int64,
         metaData: Data, progress: (Int64, String) -> Void
-    ) throws {
+    ) throws -> Bool {
         let providerName = target.provider.displayName
         let copyingStatus = L.t("Copying archive to \(providerName)…", "Копирование архива в \(providerName)…")
         progress(0, copyingStatus)
@@ -707,6 +768,7 @@ enum CloudAppStore {
         defer { close(sourceFD) }
         var pendingFiles: [String] = []
         defer { for name in pendingFiles { _ = unlinkat(target.dirFD, name, 0) } }
+        var allPartsConfirmed = true
         var lastReported: Int64 = 0
         var buffer = [UInt8](repeating: 0, count: 1024 * 1024)
         let partCount = archiveNames.count
@@ -739,7 +801,11 @@ enum CloudAppStore {
                 if attempt == 1 { pendingFiles.append(name) }
                 lastReported = end
                 progress(end, uploadStatus)
-                guard case .failed(let reason) = waitForCloudUpload(url: url) else { break }
+                let state = waitForCloudUpload(url: url)
+                guard case .failed(let reason) = state else {
+                    if state != .uploaded { allPartsConfirmed = false }
+                    break
+                }
                 guard attempt < uploadConfirmAttempts else {
                     throw StoreError.io(L.t(
                         "Could not upload \(name) to \(providerName): \(reason)",
@@ -749,20 +815,39 @@ enum CloudAppStore {
                 Thread.sleep(forTimeInterval: uploadConfirmPollInterval)
             }
         }
-        try manifestLock.withLock {
+        return try manifestLock.withLock {
             for name in archiveNames { _ = try archiveFileStat(dirFD: target.dirFD, name: name) }
             let previous = readManifest(dirFD: target.dirFD, dirURL: target.dir, titleID: titleID, provider: target.provider)
-            try publishCloudFile(dirFD: target.dirFD, name: metaName(titleID: titleID), replacingExisting: true) { fd in
+            let manifestName = metaName(titleID: titleID)
+            try publishCloudFile(dirFD: target.dirFD, name: manifestName, replacingExisting: true) { fd in
                 try metaData.withUnsafeBytes { try writeAll($0, to: fd) }
             }
+            // Once the manifest is visible, the provider may deliver it at any time.
+            // Keep its archive even if confirmation fails.
             pendingFiles.removeAll()
-            for name in previous?.archiveFileNames ?? [] where !archiveNames.contains(name) {
-                _ = unlinkat(target.dirFD, name, 0)
+            progress(size, L.t("Waiting for manifest delivery to \(providerName)…", "Ожидаем доставки манифеста в \(providerName)…"))
+            switch waitForCloudUpload(url: target.dir.appendingPathComponent(manifestName)) {
+            case .failed(let reason):
+                throw StoreError.io(L.t("Could not confirm manifest delivery to \(providerName): \(reason)",
+                                        "Не удалось подтвердить доставку манифеста в \(providerName): \(reason)"))
+            case .unconfirmed, .uploading:
+                return false
+            case .uploaded:
+                break
             }
+            guard allPartsConfirmed,
+                  try readSmallRegular(dirFD: target.dirFD, dirURL: target.dir, name: manifestName) == metaData else { return false }
+            // Only a previously authenticated manifest can authorize automatic deletion.
+            if let previous, previous.origin == .verified {
+                for name in previous.archiveFileNames where !archiveNames.contains(name) {
+                    _ = unlinkat(target.dirFD, name, 0)
+                }
+            }
+            return true
         }
     }
 
-    static func uploadAppSync(entry: LibraryEntry, preferredProviders: [CloudProvider]? = nil, chunkSizeBytes: Int64 = CloudAppStore.chunkSizeBytes, progress: ((Double?, String) -> Void)? = nil) throws -> String {
+    static func uploadAppSync(entry: LibraryEntry, preferredProviders: [CloudProvider]? = nil, chunkSizeBytes: Int64 = CloudAppStore.chunkSizeBytes, progress: ((Double?, String) -> Void)? = nil) throws -> UploadResult {
         guard let tid = entry.titleID?.uppercased(), CloudGate.title(tid) else { throw StoreError.invalid }
         guard let detected = LibraryIndex.detect(entry.path),
               detected.titleID?.uppercased() == tid, chunkSizeBytes > 0 else {
@@ -849,28 +934,40 @@ enum CloudAppStore {
             meta["hostBinarySHA256"] = stamp.hostBinarySHA256
             meta["hostModifiedAt"] = formatISO8601(stamp.modifiedAt)
         }
+        if let key = manifestKey(create: true) {
+            let payload = try JSONSerialization.data(withJSONObject: meta, options: [.sortedKeys])
+            meta["originHMAC"] = [
+                "keyID": manifestKeyID(key),
+                "tag": Data(HMAC<SHA256>.authenticationCode(for: payload, using: key)).base64EncodedString()
+            ]
+        }
         let metaData = try JSONSerialization.data(withJSONObject: meta, options: [.prettyPrinted, .sortedKeys])
         guard metaData.count <= maxMetaBytes else { throw StoreError.invalid }
 
         let copyStart = hashStart + hashSpan
         let copySpan = 0.96 - copyStart
+        var confirmed = true
         for (index, target) in openTargets.enumerated() {
-            try publishArchiveToTarget(
+            let delivered = try publishArchiveToTarget(
                 target, stageZip: stageZip, titleID: tid, archiveNames: archiveNames,
                 size: size, chunkSizeBytes: chunkSizeBytes, metaData: metaData
             ) { copied, status in
                 let fraction = (Double(index) + Double(copied) / Double(size)) / Double(openTargets.count)
                 progress?(copyStart + copySpan * fraction, status)
             }
+            confirmed = confirmed && delivered
         }
         saveCloudIcon(forAppPath: entry.path, titleID: tid, overwrite: true)
-        return namesLabel
+        return UploadResult(providerNames: namesLabel, confirmed: confirmed)
     }
 
-    static func downloadApp(entry: LibraryEntry, destinationDir: URL, provider: CloudProvider? = nil, replaceExisting: Bool = false, progress: ((Double?, String) -> Void)? = nil, completion: @escaping (Result<URL, Error>) -> Void) {
+    static func downloadApp(entry: LibraryEntry, destinationDir: URL, provider: CloudProvider? = nil, replaceExisting: Bool = false,
+                            approveUnverified: (() -> Bool)? = nil, progress: ((Double?, String) -> Void)? = nil,
+                            completion: @escaping (Result<URL, Error>) -> Void) {
         DispatchQueue.global(qos: .userInitiated).async {
             do {
-                let url = try downloadAppSync(entry: entry, destinationDir: destinationDir, provider: provider, replaceExisting: replaceExisting, progress: progress)
+                let url = try downloadAppSync(entry: entry, destinationDir: destinationDir, provider: provider,
+                                              replaceExisting: replaceExisting, approveUnverified: approveUnverified, progress: progress)
                 completion(.success(url))
             } catch {
                 completion(.failure(error))
@@ -907,8 +1004,25 @@ enum CloudAppStore {
         }
     }
 
-    private static func downloadAppSync(entry: LibraryEntry, destinationDir: URL, provider: CloudProvider? = nil, replaceExisting: Bool = false, progress: ((Double?, String) -> Void)? = nil) throws -> URL {
+    private static func matchesBundle(at url: URL, entry: LibraryEntry, titleID: String) -> Bool {
+        guard (try? CloudGate.noLinks(url.appendingPathComponent("Contents/Info.plist"))) != nil,
+              let found = LibraryIndex.detect(url.path) else { return false }
+        return found.titleID?.uppercased() == titleID && found.bundleID == entry.bundleID
+            && CloudSync.normalizedEngine(found.engine) == CloudSync.normalizedEngine(entry.engine)
+    }
+
+    private static func downloadAppSync(entry: LibraryEntry, destinationDir: URL, provider: CloudProvider?, replaceExisting: Bool,
+                                        approveUnverified: (() -> Bool)?, progress: ((Double?, String) -> Void)?) throws -> URL {
         guard let tid = entry.titleID?.uppercased(), CloudGate.title(tid) else { throw StoreError.invalid }
+        let destinationDir = replaceExisting ? entry.url.deletingLastPathComponent() : destinationDir
+        let previousIdentity: RootIdentity?
+        if replaceExisting {
+            try CloudGate.noLinks(entry.url)
+            previousIdentity = try RootIdentity.of(entry.url)
+            guard matchesBundle(at: entry.url, entry: entry, titleID: tid) else { throw StoreError.invalid }
+        } else {
+            previousIdentity = nil
+        }
         var found: (dir: URL, dirFD: Int32, info: CloudAppInfo)?
         for target in CloudSync.appsDirectories() {
             if let provider, target.provider != provider { continue }
@@ -921,9 +1035,13 @@ enum CloudAppStore {
         }
         guard let found else { throw StoreError.unavailable }
         defer { close(found.dirFD) }
-        guard CloudSync.normalizedEngine(found.info.engine) == CloudSync.normalizedEngine(entry.engine) else {
+        guard found.info.bundleID == entry.bundleID,
+              CloudSync.normalizedEngine(found.info.engine) == CloudSync.normalizedEngine(entry.engine) else {
             throw StoreError.invalid
         }
+        let unverifiedOrigin = found.info.origin != .verified
+        if found.info.origin == .invalid { throw StoreError.invalidOrigin }
+        if unverifiedOrigin, approveUnverified?() != true { throw StoreError.unverifiedOrigin }
 
         // Keep the assembled ZIP local even if the destination is on a different volume.
         try CloudGate.noLinks(destinationDir)
@@ -945,7 +1063,8 @@ enum CloudAppStore {
             try fm.createDirectory(at: destinationDir, withIntermediateDirectories: true)
         }
         let stageDir = destinationDir.appendingPathComponent(".nt-install-\(UUID().uuidString)", isDirectory: true)
-        defer { try? fm.removeItem(at: stageDir) }
+        var retainStage = false
+        defer { if !retainStage { try? fm.removeItem(at: stageDir) } }
         try SecureStore.privateDir(stageDir)
         progress?(0.88, L.t("Extracting app…", "Распаковка приложения…"))
         let extractDir = stageDir.appendingPathComponent("extracted", isDirectory: true)
@@ -960,36 +1079,61 @@ enum CloudAppStore {
             .filter { $0.pathExtension.lowercased() == "app" }
         guard apps.count == 1 else { throw StoreError.invalid }
         let extracted = apps[0]
+        let extractedIdentity = try RootIdentity.of(extracted)
         try assertNoEscapeSymlinks(in: extracted)
 
-        guard let detected = LibraryIndex.detect(extracted.path),
-              detected.titleID?.uppercased() == tid,
-              detected.bundleID == entry.bundleID,
-              CloudSync.normalizedEngine(detected.engine) == CloudSync.normalizedEngine(entry.engine) else {
-            throw StoreError.invalid
-        }
+        guard matchesBundle(at: extracted, entry: entry, titleID: tid) else { throw StoreError.invalid }
+        try recordOrigin(at: extracted, unverified: unverifiedOrigin)
 
-        let finalName = found.info.appFileName
-        guard validateAppFileName(finalName) else { throw StoreError.invalid }
-        let finalURL = destinationDir.appendingPathComponent(finalName)
-        if fm.fileExists(atPath: finalURL.path) {
-            if replaceExisting {
-                try fm.trashItem(at: finalURL, resultingItemURL: nil)
-            } else {
-                throw StoreError.exists
+        let finalURL = replaceExisting ? entry.url : destinationDir.appendingPathComponent(found.info.appFileName)
+        let finalName = finalURL.lastPathComponent
+        let extractedName = extracted.lastPathComponent
+        let destinationFD = try openDirPinned(destinationDir)
+        defer { close(destinationFD) }
+        let extractionFD = try openDirPinned(extractDir)
+        defer { close(extractionFD) }
+
+        try CloudSync.withSyncLock(blocking: true) {
+            if let previousIdentity {
+                try CloudGate.noLinks(finalURL)
+                guard matchesBundle(at: finalURL, entry: entry, titleID: tid),
+                      try bundleIdentity(at: destinationFD, name: finalName) == previousIdentity,
+                      try RootIdentity.of(finalURL) == previousIdentity else { throw StoreError.invalid }
             }
-        }
-        try fm.moveItem(at: extracted, to: finalURL)
-        do {
-            _ = try LibraryIndex.add(finalURL.path)
-        } catch {
-            try? fm.removeItem(at: finalURL)
-            throw error
+            let flags = UInt32(replaceExisting ? RENAME_SWAP : RENAME_EXCL)
+            guard renameatx_np(extractionFD, extractedName, destinationFD, finalName, flags) == 0 else {
+                if !replaceExisting && errno == EEXIST { throw StoreError.exists }
+                throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+            }
+            do {
+                guard try RootIdentity.of(finalURL) == extractedIdentity,
+                      try previousIdentity == nil || bundleIdentity(at: extractionFD, name: extractedName) == previousIdentity
+                else { throw StoreError.invalid }
+                _ = try LibraryIndex.add(finalURL.path, cloudOriginUnverified: unverifiedOrigin)
+            } catch {
+                // Move the new bundle back to staging, exchanging it with the original on updates.
+                guard (try? bundleIdentity(at: destinationFD, name: finalName)) == extractedIdentity,
+                      renameatx_np(destinationFD, finalName, extractionFD, extractedName, flags) == 0 else {
+                    retainStage = true
+                    let path = stageDir.path
+                    throw StoreError.io(L.t("Could not roll back the app installation. Recovery files are in \(path).",
+                                            "Не удалось откатить установку приложения. Файлы для восстановления находятся в \(path)."))
+                }
+                throw error
+            }
         }
         DispatchQueue.main.async {
             NotificationCenter.default.post(name: .stmLibraryChanged, object: nil)
         }
         return finalURL
+    }
+
+    private static func bundleIdentity(at dirFD: Int32, name: String) throws -> RootIdentity {
+        var info = stat()
+        guard fstatat(dirFD, name, &info, AT_SYMLINK_NOFOLLOW) == 0, info.st_mode & S_IFMT == S_IFDIR else {
+            throw StoreError.invalid
+        }
+        return RootIdentity(dev: info.st_dev, ino: info.st_ino)
     }
 
     private static func assertNoEscapeSymlinks(in app: URL) throws {

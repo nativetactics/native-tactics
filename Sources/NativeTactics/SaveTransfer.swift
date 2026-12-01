@@ -1,4 +1,6 @@
 import Foundation
+import AppKit
+import Darwin
 
 /// Safe import/export of game saves (folder or .zip from Switch / JKSV / Checkpoint / Ryujinx)
 /// with automatic backup of any existing local save before overwriting.
@@ -10,6 +12,8 @@ enum SaveTransfer {
         case unsafeFile(String)
         case tooLarge
         case archiveFailed
+        case gameRunning
+        case rollbackFailed(String)
 
         var errorDescription: String? {
             switch self {
@@ -25,6 +29,11 @@ enum SaveTransfer {
                 return L.t("Save data exceeds the 256 MB safety limit.", "Размер сохранения превышает лимит безопасности 256 МБ.")
             case .archiveFailed:
                 return L.t("Could not pack or unpack the save archive.", "Не удалось упаковать или распаковать архив сохранения.")
+            case .gameRunning:
+                return L.t("Close the game before importing a save.", "Закройте игру перед импортом сохранения.")
+            case .rollbackFailed(let path):
+                return L.t("Could not roll back save import. Recovery files are in \(path).",
+                           "Не удалось откатить импорт сохранения. Файлы для восстановления находятся в \(path).")
             }
         }
     }
@@ -69,7 +78,16 @@ enum SaveTransfer {
         return files.count
     }
 
-    static func importSave(from sourceURL: URL, into saveDir: URL) throws -> (importedFiles: Int, backupURL: URL?) {
+    static func importSave(from sourceURL: URL, into saveDir: URL, entry: LibraryEntry? = nil,
+                           beforePublish: (() throws -> Void)? = nil) throws -> (importedFiles: Int, backupURL: URL?) {
+        func checkGameStopped() throws {
+            if CloudSync.running { throw TransferError.gameRunning }
+            if let entry, NSRunningApplication.runningApplications(withBundleIdentifier: entry.bundleID)
+                .contains(where: { !$0.isTerminated }) {
+                throw TransferError.gameRunning
+            }
+        }
+        try checkGameStopped()
         let stageDir = fm.temporaryDirectory.appendingPathComponent("nt-save-import-\(UUID().uuidString)", isDirectory: true)
         defer { try? fm.removeItem(at: stageDir) }
         try SecureStore.privateDir(stageDir)
@@ -120,35 +138,97 @@ enum SaveTransfer {
             try data.write(to: dst, options: .atomic)
         }
 
-        // Back up existing non-empty save directory automatically.
+        // Share the advisory lock used by cloud restore and by library launch.
+        let backupURL = try CloudSync.withSyncLock(blocking: false) {
+            try checkGameStopped()
+            let saveName = saveDir.lastPathComponent
+            let hasWorkDirectory = saveName == "save" || entry.map(GameDataPaths.engine(of:)) == .nxnative
+            let workName = hasWorkDirectory ? saveName + ".work" : nil
+            return try replaceSave(at: saveDir, with: cleanDir, workName: workName, checkGameStopped: checkGameStopped,
+                                   beforePublish: beforePublish)
+        }
+        return (collected.count, backupURL)
+    }
+
+    private static func replaceSave(at saveDir: URL, with cleanDir: URL, workName: String?, checkGameStopped: () throws -> Void,
+                                    beforePublish: (() throws -> Void)?) throws -> URL? {
+        let parent = saveDir.deletingLastPathComponent()
+        try CloudGate.noLinks(parent)
+        try fm.createDirectory(at: parent, withIntermediateDirectories: true)
+        let parentFD = open(parent.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard parentFD >= 0 else { throw posixError() }
+        defer { close(parentFD) }
+        let parentIdentity = try RootIdentity.ofFD(parentFD)
+
+        func directoryIdentity(_ name: String) throws -> RootIdentity? {
+            var info = stat()
+            if fstatat(parentFD, name, &info, AT_SYMLINK_NOFOLLOW) == 0 {
+                guard info.st_mode & S_IFMT == S_IFDIR else { throw TransferError.unsafeFile(name) }
+                return RootIdentity(dev: info.st_dev, ino: info.st_ino)
+            }
+            if errno == ENOENT { return nil }
+            throw posixError()
+        }
+
+        let saveName = saveDir.lastPathComponent
+        let saveIdentity = try directoryIdentity(saveName)
+        let workIdentity = try workName.flatMap(directoryIdentity)
         var backupURL: URL? = nil
-        if fm.fileExists(atPath: saveDir.path),
-           let existing = try? collectRegularFiles(in: saveDir), !existing.isEmpty {
+        if saveIdentity != nil, try !collectRegularFiles(in: saveDir, forBackup: true).isEmpty {
             let df = DateFormatter()
             df.dateFormat = "yyyyMMdd-HHmmss"
-            let backupsParent = saveDir.deletingLastPathComponent().appendingPathComponent("save-backups", isDirectory: true)
+            let backupsParent = parent.appendingPathComponent("save-backups", isDirectory: true)
+            try CloudGate.noLinks(backupsParent)
             try fm.createDirectory(at: backupsParent, withIntermediateDirectories: true)
             let suffix = UUID().uuidString.prefix(6).lowercased()
             let dstBackup = backupsParent.appendingPathComponent("before-import-\(df.string(from: Date()))-\(suffix)", isDirectory: true)
-            try fm.copyItem(at: saveDir, to: dstBackup)
+            do {
+                try fm.copyItem(at: saveDir, to: dstBackup)
+            } catch {
+                try? fm.removeItem(at: dstBackup)
+                throw error
+            }
             backupURL = dstBackup
         }
 
-        // Replace saveDir contents atomically when it already exists.
-        try fm.createDirectory(at: saveDir.deletingLastPathComponent(), withIntermediateDirectories: true)
-        if fm.fileExists(atPath: saveDir.path) {
-            _ = try fm.replaceItemAt(saveDir, withItemAt: cleanDir)
-        } else {
-            try fm.moveItem(at: cleanDir, to: saveDir)
-        }
-        // Clear any stale transactional nxnative `save.work` sibling so the next launch loads the imported save.
-        if saveDir.lastPathComponent == "save" {
-            let workDir = saveDir.deletingLastPathComponent().appendingPathComponent("save.work", isDirectory: true)
-            if fm.fileExists(atPath: workDir.path) {
-                try? fm.removeItem(at: workDir)
+        // Stage on the save volume so all publication and rollback operations are renames.
+        let stageName = ".nt-save-import-\(UUID().uuidString).work"
+        let stage = parent.appendingPathComponent(stageName, isDirectory: true)
+        guard mkdirat(parentFD, stageName, 0o700) == 0 else { throw posixError() }
+        var retainStage = false
+        defer { if !retainStage { try? CloudGate.removeTreeRelative(parentFD: parentFD, name: stageName) } }
+        let stageFD = try CloudGate.openDirRelative(rootFD: parentFD, components: [stageName])
+        defer { close(stageFD) }
+        try fm.copyItem(at: cleanDir, to: stage.appendingPathComponent("clean"))
+
+        try checkGameStopped()
+        guard try RootIdentity.of(parent) == parentIdentity,
+              try workName.flatMap(directoryIdentity) == workIdentity else { throw CloudError.changed }
+        if let workName, workIdentity != nil {
+            guard renameatx_np(parentFD, workName, stageFD, "save.work", UInt32(RENAME_EXCL)) == 0 else {
+                throw posixError()
             }
         }
-        return (collected.count, backupURL)
+        do {
+            try beforePublish?()
+            try checkGameStopped()
+            guard try directoryIdentity(saveName) == saveIdentity,
+                  try workName.flatMap(directoryIdentity) == nil else { throw CloudError.changed }
+            let flags = UInt32(saveIdentity == nil ? RENAME_EXCL : RENAME_SWAP)
+            guard renameatx_np(stageFD, "clean", parentFD, saveName, flags) == 0 else { throw posixError() }
+        } catch {
+            if let workName, workIdentity != nil,
+               renameatx_np(stageFD, "save.work", parentFD, workName, UInt32(RENAME_EXCL)) != 0 {
+                retainStage = true
+                throw TransferError.rollbackFailed(stage.path)
+            }
+            throw error
+        }
+        return backupURL
+    }
+
+    private static func posixError() -> NSError {
+        NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
     }
 
     private static func validateZipEntries(zipURL: URL) throws {
@@ -185,23 +265,25 @@ enum SaveTransfer {
         return dir
     }
 
-    private static func collectRegularFiles(in root: URL) throws -> [(relative: String, url: URL)] {
+    private static func collectRegularFiles(in root: URL, forBackup: Bool = false) throws -> [(relative: String, url: URL)] {
         let base = root.standardizedFileURL.path
         var out: [(String, URL)] = []
+        var enumerationError: Error?
         guard let enumerator = fm.enumerator(
             at: root,
             includingPropertiesForKeys: [.isRegularFileKey, .isDirectoryKey, .isSymbolicLinkKey],
-            options: [.skipsHiddenFiles]
-        ) else { return [] }
+            options: forBackup ? [] : [.skipsHiddenFiles],
+            errorHandler: { _, error in enumerationError = error; return false }
+        ) else { throw TransferError.unsafeFile(root.lastPathComponent) }
         for case let url as URL in enumerator {
             let name = url.lastPathComponent
-            if name == "__MACOSX" || name == ".DS_Store" {
+            if !forBackup && (name == "__MACOSX" || name == ".DS_Store") {
                 if (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
                     enumerator.skipDescendants()
                 }
                 continue
             }
-            let vals = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+            let vals = try url.resourceValues(forKeys: [.isRegularFileKey, .isDirectoryKey, .isSymbolicLinkKey])
             if vals.isSymbolicLink == true {
                 throw TransferError.unsafeFile(name)
             }
@@ -209,8 +291,11 @@ enum SaveTransfer {
                 let full = url.standardizedFileURL.path
                 let rel = full.hasPrefix(base + "/") ? String(full.dropFirst(base.count + 1)) : name
                 out.append((rel, url))
+            } else if forBackup && vals.isDirectory != true {
+                throw TransferError.unsafeFile(name)
             }
         }
+        if let enumerationError { throw enumerationError }
         return out
     }
 }

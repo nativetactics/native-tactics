@@ -28,6 +28,13 @@ else
   [ -f Resources/Localizable.xcstrings ] && cp Resources/Localizable.xcstrings "$APP/Contents/Resources/"
   [ -f Resources/nt-intro-glow.mp4 ] && cp Resources/nt-intro-glow.mp4 "$APP/Contents/Resources/"
 fi
+if [ "${NATIVETACTICS_RELEASE_BUILD:-0}" = 1 ] && [ -f "scripts/report/make_report_app.sh" ]; then
+  zsh scripts/report/make_report_app.sh >/dev/null
+fi
+if [ -d "scripts/report/build/Сообщить о проблеме.app" ]; then
+  mkdir -p "$APP/Contents/Resources/report"
+  cp -R "scripts/report/build/Сообщить о проблеме.app" "$APP/Contents/Resources/report/"
+fi
 # Always strip excluded game assets (never ship RomFS literals.bin or extra/ dumps in app bundles)
 rm -rf "$APP"/Contents/Resources/profiles/*/romfs-*/literals.bin \
        "$APP"/Contents/Resources/profiles/*/romfs-*/extra \
@@ -35,10 +42,6 @@ rm -rf "$APP"/Contents/Resources/profiles/*/romfs-*/literals.bin \
 if find "$APP" -name 'literals.bin' -size +0c | grep -q .; then
   echo "package_app.sh: ERROR — non-empty literals.bin found in $APP; aborting build" >&2
   exit 1
-fi
-if [ -d "scripts/report/build/Сообщить о проблеме.app" ]; then
-  mkdir -p "$APP/Contents/Resources/report"
-  cp -R "scripts/report/build/Сообщить о проблеме.app" "$APP/Contents/Resources/report/"
 fi
 ACTOOL_ENV=""
 [ -d "/Applications/Xcode.app/Contents/Developer" ] && ACTOOL_ENV="/Applications/Xcode.app/Contents/Developer"
@@ -68,7 +71,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <key>CFBundleExecutable</key><string>NativeTactics</string>
 <key>CFBundleIdentifier</key><string>local.nativetactics</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.4.10</string>
+<key>CFBundleShortVersionString</key><string>0.4.11</string>
 <key>CFBundleVersion</key><string>$VER</string>
 <key>NSHumanReadableCopyright</key><string>© 2026 Native Tactics · MIT License</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
