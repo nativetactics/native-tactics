@@ -698,6 +698,23 @@
         }
       }
     },
+    "Bypasses macOS FileProvider for faster resumable Google Drive uploads (4 parallel streams, 128 MB chunks).": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bypasses macOS FileProvider for faster resumable Google Drive uploads (4 parallel streams, 128 MB chunks)."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Обходит macOS FileProvider для быстрой докачиваемой выгрузки в Google Диск (4 потока, части по 128 МБ)."
+          }
+        }
+      }
+    },
     "Cancel": {
       "comment": "Library.swift, LibraryView.swift, Views.swift",
       "localizations": {
@@ -2415,6 +2432,23 @@
         }
       }
     },
+    "Fast upload via rclone (optional)": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fast upload via rclone (optional)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Быстрая выгрузка через rclone (опционально)"
+          }
+        }
+      }
+    },
     "Favorites first": {
       "comment": "Library.swift",
       "localizations": {
@@ -2904,6 +2938,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Установка отменена: происхождение облачного приложения не подтверждено."
+          }
+        }
+      }
+    },
+    "Invalid rclone remote format (expected remote:path).": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invalid rclone remote format (expected remote:path)."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Неверный формат rclone remote (ожидается remote:путь)."
           }
         }
       }
@@ -7341,6 +7392,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "профиль"
+          }
+        }
+      }
+    },
+    "rclone installed": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "rclone installed"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "rclone найден"
           }
         }
       }

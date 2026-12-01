@@ -179,6 +179,7 @@ struct SetupSettingsView: View {
     @ObservedObject var m: WizardModel
     var showDoneBar: Bool = true
     @StateObject var cloud = CloudModel()
+    @AppStorage(RcloneCloudBackend.remoteKey) private var rcloneRemote = ""
     var body: some View {
         let snap = m.setupSnapshot
         let s = snap.state
@@ -318,6 +319,29 @@ struct SetupSettingsView: View {
                     }
                     if cloud.googleAccounts.isEmpty {
                         Text(L.t("Google Drive for Desktop not found in ~/Library/CloudStorage.", "Google Диск для Mac не найден в ~/Library/CloudStorage.")).font(.caption).foregroundStyle(.secondary)
+                    }
+                    Divider().padding(.vertical, 2)
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 6) {
+                            Text(L.t("Fast upload via rclone (optional)", "Быстрая выгрузка через rclone (опционально)")).font(.caption.bold())
+                            Spacer()
+                            if RcloneCloudBackend.findBinary() != nil {
+                                Text(L.t("rclone installed", "rclone найден")).font(.caption2).foregroundStyle(.green)
+                            } else {
+                                Text("brew install rclone").font(.caption2.monospaced()).foregroundStyle(.secondary)
+                            }
+                        }
+                        TextField("gdrive:Native Tactics/Apps", text: $rcloneRemote)
+                            .textFieldStyle(.roundedBorder)
+                            .font(.caption.monospaced())
+                        if !rcloneRemote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && RcloneCloudBackend.validateRemote(rcloneRemote) == nil {
+                            Text(L.t("Invalid rclone remote format (expected remote:path).", "Неверный формат rclone remote (ожидается remote:путь)."))
+                                .font(.caption2).foregroundStyle(.red)
+                        } else {
+                            Text(L.t("Bypasses macOS FileProvider for faster resumable Google Drive uploads (4 parallel streams, 128 MB chunks).",
+                                     "Обходит macOS FileProvider для быстрой докачиваемой выгрузки в Google Диск (4 потока, части по 128 МБ)."))
+                                .font(.caption2).foregroundStyle(.secondary)
+                        }
                     }
                     Text(L.t("Saves, library and achievements only. Keys and firmware are never uploaded.", "Только сохранения, библиотека и достижения. Ключи и прошивка никогда не загружаются.")).font(.caption).foregroundStyle(.secondary)
                     if let p = cloud.preview { Text(p).font(.caption).foregroundStyle(.blue) }

@@ -2837,9 +2837,13 @@ enum SelfTest {
                 partRestored = missingPartData != nil && (try? Data(contentsOf: url)) == missingPartData
                 return .uploaded
             }
+            let origPipelineDepth = CloudAppStore.uploadPipelineDepth
+            CloudAppStore.uploadPipelineDepth = 1
+            defer { CloudAppStore.uploadPipelineDepth = origPipelineDepth }
             _ = try CloudAppStore.uploadAppSync(entry: entry, preferredProviders: [.googleDrive], chunkSizeBytes: chunkSize) { _, message in
                 multipartProgress.append(message)
             }
+            CloudAppStore.uploadPipelineDepth = origPipelineDepth
             guard let recovered = CloudAppStore.inspectApp(titleID: tid), recovered.parts.count > 1 else {
                 throw CloudAppStore.StoreError.invalid
             }
@@ -2907,6 +2911,98 @@ enum SelfTest {
             check("CloudAppStore preserves both generations when manifest confirmation fails",
                   (try? failedManifest.get()) == nil && attempted != nil && attempted?.zipFileName != pendingInfo.zipFileName
                   && pendingInfo.parts.allSatisfy { fm.fileExists(atPath: appsSubdir.appendingPathComponent($0).path) })
+
+            // Resumable pipelined upload: 3-part concurrent window + skip already-uploaded parts on resume
+            let savedStageBase = CloudAppStore.uploadStageBaseURL
+            let savedDepth = CloudAppStore.uploadPipelineDepth
+            let testStageBase = appsSubdir.deletingLastPathComponent().appendingPathComponent("upload-stage", isDirectory: true)
+            CloudAppStore.uploadStageBaseURL = testStageBase
+            CloudAppStore.uploadPipelineDepth = 3
+            defer {
+                CloudAppStore.uploadStageBaseURL = savedStageBase
+                CloudAppStore.uploadPipelineDepth = savedDepth
+                try? fm.removeItem(at: testStageBase)
+            }
+            var maxConcurrent = 0
+            var seenInFlight: Set<String> = []
+            var pollsPerPart: [String: Int] = [:]
+            CloudAppStore.checkCloudUploadState = { url in
+                let name = url.lastPathComponent
+                if name.hasSuffix(".json") { return .uploaded }
+                let count = (pollsPerPart[name] ?? 0) + 1
+                pollsPerPart[name] = count
+                if count == 1 {
+                    seenInFlight.insert(name)
+                    maxConcurrent = max(maxConcurrent, seenInFlight.count)
+                    return .uploading
+                }
+                seenInFlight.remove(name)
+                return .uploaded
+            }
+            let pipelined = try CloudAppStore.uploadAppSync(entry: entry, preferredProviders: [.googleDrive], chunkSizeBytes: chunkSize)
+            check("CloudAppStore 3-part pipeline uploads multiple parts concurrently",
+                  pipelined.confirmed && maxConcurrent >= 2)
+
+            // Resume after timeout: part 1 uploaded, part 2 times out -> checkpoint & part 1 kept -> second run skips part 1!
+            let savedTimeout = CloudAppStore.uploadConfirmTimeoutPerPart
+            defer { CloudAppStore.uploadConfirmTimeoutPerPart = savedTimeout }
+            CloudAppStore.uploadConfirmTimeoutPerPart = 0.02
+            CloudAppStore.uploadPipelineDepth = 1
+            var firstRunPart1Name = ""
+            CloudAppStore.checkCloudUploadState = { url in
+                let name = url.lastPathComponent
+                if name.hasSuffix(".zip.001") {
+                    firstRunPart1Name = name
+                    return .uploaded
+                }
+                if name.hasSuffix(".zip.002") { return .uploading }
+                return .uploaded
+            }
+            let timedOutRun = Result {
+                try CloudAppStore.uploadAppSync(entry: entry, preferredProviders: [.googleDrive], chunkSizeBytes: chunkSize)
+            }
+            let part1StillPresent = !firstRunPart1Name.isEmpty
+                && fm.fileExists(atPath: appsSubdir.appendingPathComponent(firstRunPart1Name).path)
+            let checkpointPresent = fm.fileExists(atPath: testStageBase.appendingPathComponent("\(tid)/checkpoint.json").path)
+            var part1MtimeBefore: TimeInterval = 0
+            if part1StillPresent, let attrs = try? fm.attributesOfItem(atPath: appsSubdir.appendingPathComponent(firstRunPart1Name).path),
+               let mdate = attrs[.modificationDate] as? Date {
+                part1MtimeBefore = mdate.timeIntervalSince1970
+            }
+            CloudAppStore.uploadConfirmTimeoutPerPart = savedTimeout
+            CloudAppStore.uploadPipelineDepth = 3
+            CloudAppStore.checkCloudUploadState = { _ in .uploaded }
+            let resumedRun = try CloudAppStore.uploadAppSync(entry: entry, preferredProviders: [.googleDrive], chunkSizeBytes: chunkSize)
+            var part1MtimeAfter: TimeInterval = -1
+            if let attrs = try? fm.attributesOfItem(atPath: appsSubdir.appendingPathComponent(firstRunPart1Name).path),
+               let mdate = attrs[.modificationDate] as? Date {
+                part1MtimeAfter = mdate.timeIntervalSince1970
+            }
+            let resumedManifest = CloudAppStore.inspectApp(titleID: tid)
+            check("CloudAppStore resumes after timeout without rewriting already-uploaded part 1",
+                  (try? timedOutRun.get()) == nil && part1StillPresent && checkpointPresent
+                  && resumedRun.confirmed && part1MtimeAfter == part1MtimeBefore
+                  && (resumedManifest?.parts.first == firstRunPart1Name))
+
+            // RcloneCloudBackend validation, args, and progress parser
+            check("RcloneCloudBackend validates safe remotes and rejects injection",
+                  RcloneCloudBackend.validateRemote("gdrive:Native Tactics/Apps") == "gdrive:Native Tactics/Apps"
+                  && RcloneCloudBackend.validateRemote("--config=/etc/passwd") == nil
+                  && RcloneCloudBackend.validateRemote("gdrive:../escape") == nil
+                  && RcloneCloudBackend.validateRemote("gdrive:ok;rm -rf /") == nil
+                  && RcloneCloudBackend.validateRemote("no_colon") == nil)
+            let sampleArgs = RcloneCloudBackend.buildCopyArgs(
+                sourceDir: URL(fileURLWithPath: "/tmp/src"),
+                remote: "gdrive:Apps",
+                filesFrom: URL(fileURLWithPath: "/tmp/list.txt")
+            )
+            check("RcloneCloudBackend uses 128M chunks and 4 transfers",
+                  sampleArgs.contains("--drive-chunk-size") && sampleArgs.contains("128M")
+                  && sampleArgs.contains("--transfers") && sampleArgs.contains("4"))
+            let parsedProg = RcloneCloudBackend.parseProgressLine("2026/12/01 22:10:00 INFO  : 1.234 GiB / 9.876 GiB, 12%, 14.5 MiB/s, ETA 10m12s")
+            check("RcloneCloudBackend parses --stats-one-line progress",
+                  parsedProg != nil && abs((parsedProg?.fraction ?? -1) - 0.12) < 0.001
+                  && (parsedProg?.summary.contains("14.5 MiB/s") ?? false))
         } catch {
             check("C39 suite threw: \(error.localizedDescription)", false)
         }

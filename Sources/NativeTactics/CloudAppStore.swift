@@ -111,7 +111,71 @@ enum CloudAppStore {
     private static let uploadConfirmAttempts = 3
 
     static var uploadConfirmPollInterval: TimeInterval = 1.0
-    static var uploadConfirmTimeoutPerPart: TimeInterval = 600.0
+    static var uploadConfirmTimeoutPerPart: TimeInterval = 900.0
+    static var uploadPipelineDepth: Int = 3
+    static var uploadStageBaseURL: URL = {
+        let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        return caches.appendingPathComponent("NativeTactics/upload-stage", isDirectory: true)
+    }()
+
+    private struct UploadCheckpoint: Codable {
+        let appSignature: String
+        let versionTag: String
+        let sha256: String
+        let size: Int64
+        let chunkSizeBytes: Int64
+    }
+
+    private static func appSignature(at appURL: URL) -> String {
+        var parts: [String] = [appURL.lastPathComponent]
+        for rel in ["Contents/Info.plist", "Contents/MacOS/dmhost", "Contents/MacOS/nxnative", "Contents/MacOS/SwitchToMac"] {
+            let p = appURL.appendingPathComponent(rel).path
+            var st = stat()
+            if lstat(p, &st) == 0 {
+                parts.append("\(rel):\(st.st_size):\(st.st_mtimespec.tv_sec)")
+            }
+        }
+        return parts.joined(separator: "|")
+    }
+
+    private static func formatElapsed(_ seconds: TimeInterval) -> String {
+        let total = max(0, Int(seconds))
+        let h = total / 3600
+        let m = (total % 3600) / 60
+        let s = total % 60
+        return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%02d:%02d", m, s)
+    }
+
+    private static func formatUploadStatus(
+        providerName: String, confirmed: Int, total: Int, inFlight: Int,
+        confirmedBytes: Int64, elapsed: TimeInterval
+    ) -> String {
+        let elapsedText = formatElapsed(elapsed)
+        if total == 1 {
+            if elapsed < 2.0 {
+                return L.t("Uploading archive to \(providerName)…", "Отправка архива в \(providerName)…")
+            }
+            return L.t("Uploading archive to \(providerName) (\(elapsedText))…",
+                       "Отправка архива в \(providerName) (\(elapsedText))…")
+        }
+        var speedText = ""
+        if confirmedBytes > 0 && elapsed >= 1.0 {
+            let mbps = Double(confirmedBytes) / (1024.0 * 1024.0) / elapsed
+            speedText = String(format: " · %.1f MB/s", mbps)
+        }
+        if inFlight == 1 && elapsed < 2.0 {
+            let partNumber = min(total, confirmed + 1)
+            return L.t("Uploading part \(partNumber) of \(total) to \(providerName)…",
+                       "Отправка части \(partNumber) из \(total) в \(providerName)…")
+        }
+        if inFlight > 1 {
+            return L.t("Uploaded \(confirmed)/\(total) to \(providerName) (\(inFlight) in flight\(speedText), \(elapsedText))",
+                       "Подтверждено \(confirmed)/\(total) в \(providerName) (в очереди \(inFlight)\(speedText), \(elapsedText))")
+        }
+        return L.t("Uploaded \(confirmed)/\(total) to \(providerName)\(speedText) (\(elapsedText))",
+                   "Подтверждено \(confirmed)/\(total) в \(providerName)\(speedText) (\(elapsedText))")
+    }
     static var checkCloudUploadState: (URL) -> CloudUploadFileState = { url in
         var file = stat()
         guard lstat(url.path, &file) == 0 else {
@@ -755,6 +819,34 @@ enum CloudAppStore {
         }
     }
 
+    private static func writeArchivePart(
+        sourceFD: Int32, dirFD: Int32, name: String, start: Int64, end: Int64,
+        replacingExisting: Bool, buffer: inout [UInt8]
+    ) throws {
+        try publishCloudFile(dirFD: dirFD, name: name, replacingExisting: replacingExisting) { fd in
+            var offset = start
+            while offset < end {
+                let n = buffer.withUnsafeMutableBytes {
+                    pread(sourceFD, $0.baseAddress, Int(min(end - offset, Int64($0.count))), off_t(offset))
+                }
+                if n < 0 && errno == EINTR { continue }
+                guard n > 0 else { throw StoreError.io("read failed") }
+                try buffer.withUnsafeBytes { try writeAll(UnsafeRawBufferPointer(rebasing: $0[..<n]), to: fd) }
+                offset += Int64(n)
+            }
+        }
+    }
+
+    private static func isPartAlreadyUploaded(dirFD: Int32, dirURL: URL, name: String, expectedSize: Int64) -> Bool {
+        var st = stat()
+        guard fstatat(dirFD, name, &st, AT_SYMLINK_NOFOLLOW) == 0,
+              st.st_mode & S_IFMT == S_IFREG,
+              Int64(st.st_size) == expectedSize else {
+            return false
+        }
+        return checkCloudUploadState(dirURL.appendingPathComponent(name)) == .uploaded
+    }
+
     private static func publishArchiveToTarget(
         _ target: (provider: CloudProvider, dir: URL, dirFD: Int32),
         stageZip: URL, titleID: String, archiveNames: [String], size: Int64, chunkSizeBytes: Int64,
@@ -766,55 +858,147 @@ enum CloudAppStore {
         let sourceFD = open(stageZip.path, O_RDONLY | O_NOFOLLOW)
         guard sourceFD >= 0 else { throw StoreError.unavailable }
         defer { close(sourceFD) }
+
         var pendingFiles: [String] = []
-        defer { for name in pendingFiles { _ = unlinkat(target.dirFD, name, 0) } }
-        var allPartsConfirmed = true
-        var lastReported: Int64 = 0
-        var buffer = [UInt8](repeating: 0, count: 1024 * 1024)
+        var preserveOnExit = false
+        defer {
+            if !preserveOnExit {
+                for name in pendingFiles { _ = unlinkat(target.dirFD, name, 0) }
+            }
+        }
+
+        struct InFlightPart {
+            let index: Int
+            let name: String
+            let url: URL
+            let start: Int64
+            let end: Int64
+            var attempt: Int
+            var deadline: TimeInterval
+        }
+
         let partCount = archiveNames.count
-        for (index, name) in archiveNames.enumerated() {
-            let start = Int64(index) * chunkSizeBytes
-            let end = start + min(chunkSizeBytes, size - start)
-            let partNumber = index + 1
-            let url = target.dir.appendingPathComponent(name)
-            let uploadStatus = partCount == 1
-                ? L.t("Uploading archive to \(providerName)…", "Отправка архива в \(providerName)…")
-                : L.t("Uploading part \(partNumber) of \(partCount) to \(providerName)…",
-                      "Отправка части \(partNumber) из \(partCount) в \(providerName)…")
-            for attempt in 1...uploadConfirmAttempts {
-                try publishCloudFile(dirFD: target.dirFD, name: name, replacingExisting: attempt > 1) { fd in
-                    var offset = start
-                    while offset < end {
-                        let n = buffer.withUnsafeMutableBytes {
-                            pread(sourceFD, $0.baseAddress, Int(min(end - offset, Int64($0.count))), off_t(offset))
+        let maxPipeline = max(1, min(6, uploadPipelineDepth))
+        var buffer = [UInt8](repeating: 0, count: 1024 * 1024)
+        var allPartsConfirmed = true
+        var confirmedCount = 0
+        var confirmedBytes: Int64 = 0
+        var resumedBytes: Int64 = 0
+        var nextIndex = 0
+        var inFlight: [InFlightPart] = []
+        let uploadStart = ProcessInfo.processInfo.systemUptime
+
+        func enqueueNextParts() throws {
+            while inFlight.count < maxPipeline && nextIndex < partCount {
+                let idx = nextIndex
+                nextIndex += 1
+                let name = archiveNames[idx]
+                let start = Int64(idx) * chunkSizeBytes
+                let partLen = min(chunkSizeBytes, size - start)
+                let end = start + partLen
+                let url = target.dir.appendingPathComponent(name)
+
+                // Resume: skip parts that are already confirmed uploaded with exact expected size.
+                if isPartAlreadyUploaded(dirFD: target.dirFD, dirURL: target.dir, name: name, expectedSize: partLen) {
+                    confirmedCount += 1
+                    confirmedBytes += partLen
+                    resumedBytes += partLen
+                    let status = formatUploadStatus(
+                        providerName: providerName, confirmed: confirmedCount, total: partCount,
+                        inFlight: inFlight.count, confirmedBytes: confirmedBytes - resumedBytes,
+                        elapsed: ProcessInfo.processInfo.systemUptime - uploadStart
+                    )
+                    progress(confirmedBytes, status)
+                    continue
+                }
+
+                try writeArchivePart(
+                    sourceFD: sourceFD, dirFD: target.dirFD, name: name,
+                    start: start, end: end, replacingExisting: true, buffer: &buffer
+                )
+                pendingFiles.append(name)
+                inFlight.append(InFlightPart(
+                    index: idx, name: name, url: url, start: start, end: end,
+                    attempt: 1, deadline: ProcessInfo.processInfo.systemUptime + uploadConfirmTimeoutPerPart
+                ))
+                let status = formatUploadStatus(
+                    providerName: providerName, confirmed: confirmedCount, total: partCount,
+                    inFlight: inFlight.count, confirmedBytes: confirmedBytes - resumedBytes,
+                    elapsed: ProcessInfo.processInfo.systemUptime - uploadStart
+                )
+                progress(confirmedBytes, status)
+            }
+        }
+
+        try enqueueNextParts()
+        while !inFlight.isEmpty {
+            var remaining: [InFlightPart] = []
+            var madeProgress = false
+            for var part in inFlight {
+                let state = checkCloudUploadState(part.url)
+                switch state {
+                case .uploaded:
+                    confirmedCount += 1
+                    confirmedBytes += (part.end - part.start)
+                    madeProgress = true
+                case .unconfirmed:
+                    allPartsConfirmed = false
+                    confirmedCount += 1
+                    confirmedBytes += (part.end - part.start)
+                    madeProgress = true
+                case .uploading:
+                    if ProcessInfo.processInfo.systemUptime >= part.deadline {
+                        if part.attempt < uploadConfirmAttempts {
+                            part.attempt += 1
+                            try writeArchivePart(
+                                sourceFD: sourceFD, dirFD: target.dirFD, name: part.name,
+                                start: part.start, end: part.end, replacingExisting: true, buffer: &buffer
+                            )
+                            part.deadline = ProcessInfo.processInfo.systemUptime + uploadConfirmTimeoutPerPart
+                            remaining.append(part)
+                        } else {
+                            // Timeout: keep already-confirmed parts in cloud so next run resumes cleanly.
+                            preserveOnExit = true
+                            _ = unlinkat(target.dirFD, part.name, 0)
+                            throw StoreError.io(L.t(
+                                "Timed out uploading \(part.name) to \(providerName). Re-run Upload to resume.",
+                                "Истекло время отправки \(part.name) в \(providerName). Повторите выгрузку для продолжения."
+                            ))
                         }
-                        if n < 0 && errno == EINTR { continue }
-                        guard n > 0 else { throw StoreError.io("read failed") }
-                        try buffer.withUnsafeBytes { try writeAll(UnsafeRawBufferPointer(rebasing: $0[..<n]), to: fd) }
-                        offset += Int64(n)
-                        if offset - lastReported >= 8 * 1024 * 1024 {
-                            lastReported = offset
-                            progress(offset, copyingStatus)
-                        }
+                    } else {
+                        remaining.append(part)
+                    }
+                case .failed(let reason):
+                    if part.attempt < uploadConfirmAttempts {
+                        part.attempt += 1
+                        try writeArchivePart(
+                            sourceFD: sourceFD, dirFD: target.dirFD, name: part.name,
+                            start: part.start, end: part.end, replacingExisting: true, buffer: &buffer
+                        )
+                        part.deadline = ProcessInfo.processInfo.systemUptime + uploadConfirmTimeoutPerPart
+                        remaining.append(part)
+                        Thread.sleep(forTimeInterval: uploadConfirmPollInterval)
+                    } else {
+                        throw StoreError.io(L.t(
+                            "Could not upload \(part.name) to \(providerName): \(reason)",
+                            "Не удалось выгрузить \(part.name) в \(providerName): \(reason)"
+                        ))
                     }
                 }
-                if attempt == 1 { pendingFiles.append(name) }
-                lastReported = end
-                progress(end, uploadStatus)
-                let state = waitForCloudUpload(url: url)
-                guard case .failed(let reason) = state else {
-                    if state != .uploaded { allPartsConfirmed = false }
-                    break
-                }
-                guard attempt < uploadConfirmAttempts else {
-                    throw StoreError.io(L.t(
-                        "Could not upload \(name) to \(providerName): \(reason)",
-                        "Не удалось выгрузить \(name) в \(providerName): \(reason)"
-                    ))
-                }
+            }
+            inFlight = remaining
+            try enqueueNextParts()
+            let status = formatUploadStatus(
+                providerName: providerName, confirmed: confirmedCount, total: partCount,
+                inFlight: inFlight.count, confirmedBytes: confirmedBytes - resumedBytes,
+                elapsed: ProcessInfo.processInfo.systemUptime - uploadStart
+            )
+            progress(confirmedBytes, status)
+            if !inFlight.isEmpty && !madeProgress {
                 Thread.sleep(forTimeInterval: uploadConfirmPollInterval)
             }
         }
+
         return try manifestLock.withLock {
             for name in archiveNames { _ = try archiveFileStat(dirFD: target.dirFD, name: name) }
             let previous = readManifest(dirFD: target.dirFD, dirURL: target.dir, titleID: titleID, provider: target.provider)
@@ -825,6 +1009,7 @@ enum CloudAppStore {
             // Once the manifest is visible, the provider may deliver it at any time.
             // Keep its archive even if confirmation fails.
             pendingFiles.removeAll()
+            preserveOnExit = true
             progress(size, L.t("Waiting for manifest delivery to \(providerName)…", "Ожидаем доставки манифеста в \(providerName)…"))
             switch waitForCloudUpload(url: target.dir.appendingPathComponent(manifestName)) {
             case .failed(let reason):
@@ -847,7 +1032,54 @@ enum CloudAppStore {
         }
     }
 
+    private static func publishArchiveViaRclone(
+        binaryPath: String, remote: String, stageDir: URL, stageZip: URL,
+        titleID: String, archiveNames: [String], size: Int64, chunkSizeBytes: Int64,
+        metaData: Data, progress: @escaping (Int64, String) -> Void
+    ) throws -> Bool {
+        let partsStage = stageDir.appendingPathComponent("rclone-parts", isDirectory: true)
+        try? fm.removeItem(at: partsStage)
+        try SecureStore.privateDir(partsStage)
+        defer { try? fm.removeItem(at: partsStage) }
+
+        let partsDirFD = try openDirPinned(partsStage)
+        defer { close(partsDirFD) }
+        let sourceFD = open(stageZip.path, O_RDONLY | O_NOFOLLOW)
+        guard sourceFD >= 0 else { throw StoreError.unavailable }
+        defer { close(sourceFD) }
+
+        var buffer = [UInt8](repeating: 0, count: 1024 * 1024)
+        for (index, name) in archiveNames.enumerated() {
+            let start = Int64(index) * chunkSizeBytes
+            let end = start + min(chunkSizeBytes, size - start)
+            try writeArchivePart(sourceFD: sourceFD, dirFD: partsDirFD, name: name, start: start, end: end, replacingExisting: true, buffer: &buffer)
+        }
+        try RcloneCloudBackend.uploadFiles(
+            binaryPath: binaryPath, sourceDir: partsStage, fileNames: archiveNames, remote: remote
+        ) { frac, status in
+            let done = Int64(Double(size) * (frac ?? 0))
+            progress(done, status)
+        }
+
+        let manifestName = metaName(titleID: titleID)
+        try publishCloudFile(dirFD: partsDirFD, name: manifestName, replacingExisting: true) { fd in
+            try metaData.withUnsafeBytes { try writeAll($0, to: fd) }
+        }
+        try RcloneCloudBackend.uploadFiles(
+            binaryPath: binaryPath, sourceDir: partsStage, fileNames: [manifestName], remote: remote
+        ) { _, status in
+            progress(size, status)
+        }
+        return true
+    }
+
     static func uploadAppSync(entry: LibraryEntry, preferredProviders: [CloudProvider]? = nil, chunkSizeBytes: Int64 = CloudAppStore.chunkSizeBytes, progress: ((Double?, String) -> Void)? = nil) throws -> UploadResult {
+        let activity = ProcessInfo.processInfo.beginActivity(
+            options: [.idleSystemSleepDisabled, .suddenTerminationDisabled, .automaticTerminationDisabled],
+            reason: "Native Tactics cloud archive upload"
+        )
+        defer { ProcessInfo.processInfo.endActivity(activity) }
+
         guard let tid = entry.titleID?.uppercased(), CloudGate.title(tid) else { throw StoreError.invalid }
         guard let detected = LibraryIndex.detect(entry.path),
               detected.titleID?.uppercased() == tid, chunkSizeBytes > 0 else {
@@ -869,11 +1101,12 @@ enum CloudAppStore {
         let appURL = URL(fileURLWithPath: entry.path)
         guard validateAppFileName(appURL.lastPathComponent) else { throw StoreError.invalid }
 
-        // Keep ditto's output on the local disk until the archive is complete.
-        let stageDir = fm.temporaryDirectory.appendingPathComponent("nt-upload-\(UUID().uuidString)", isDirectory: true)
+        // Persistent resumable staging per titleID: survives interruptions so next upload skips re-archiving & already-uploaded parts.
+        let stageDir = uploadStageBaseURL.appendingPathComponent(tid, isDirectory: true)
         var stageFD: Int32 = -1
+        var uploadCompleted = false
         defer {
-            try? fm.removeItem(at: stageDir)
+            if uploadCompleted { try? fm.removeItem(at: stageDir) }
             if stageFD >= 0 { close(stageFD) }
         }
         try SecureStore.privateDir(stageDir)
@@ -881,36 +1114,70 @@ enum CloudAppStore {
         guard stageFD >= 0, flock(stageFD, LOCK_EX | LOCK_NB) == 0 else {
             throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
         }
+
         let stageZip = stageDir.appendingPathComponent("archive.zip")
-        let versionTag = UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(12)
-        let newZipName = "\(tid)-\(versionTag).zip"
-
-        let estimatedSrcBytes = max(1, directorySize(at: appURL))
+        let checkpointURL = stageDir.appendingPathComponent("checkpoint.json")
+        let sig = appSignature(at: appURL)
         let archiveCap = 0.70
-        progress?(0.02, L.t("Archiving app for \(namesLabel)…", "Упаковка игры для \(namesLabel)…"))
-        let proc = Process()
-        proc.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
-        proc.arguments = ["-c", "-k", "--sequesterRsrc", "--keepParent", appURL.path, stageZip.path]
-        try proc.run()
-        while proc.isRunning {
-            var st = stat()
-            if lstat(stageZip.path, &st) == 0, st.st_size > 0 {
-                let ratio = min(archiveCap, archiveCap * Double(st.st_size) / max(1.0, Double(estimatedSrcBytes) * 0.85))
-                let doneText = ByteCountFormatter.string(fromByteCount: Int64(st.st_size), countStyle: .file)
-                progress?(max(0.03, ratio), L.t("Archiving for \(namesLabel) (\(doneText))…", "Упаковка для \(namesLabel) (\(doneText))…"))
-            }
-            Thread.sleep(forTimeInterval: 0.25)
-        }
-        proc.waitUntilExit()
-        guard proc.terminationStatus == 0 else { throw StoreError.io("ditto failed") }
-
         let hashStart = archiveCap + 0.02
         let hashSpan = 0.10
-        progress?(hashStart, L.t("Verifying integrity (SHA-256)…", "Проверка целостности (SHA-256)…"))
-        let (sha, size) = try streamingSHA256(of: stageZip) { frac in
-            progress?(hashStart + hashSpan * frac, L.t("Verifying integrity (SHA-256)…", "Проверка целостности (SHA-256)…"))
+
+        var sha = ""
+        var size: Int64 = 0
+        var versionTag = ""
+        var reusedCheckpoint = false
+
+        if let cpData = try? Data(contentsOf: checkpointURL),
+           let cp = try? JSONDecoder().decode(UploadCheckpoint.self, from: cpData),
+           cp.appSignature == sig, cp.chunkSizeBytes == chunkSizeBytes, cp.size > 0 {
+            var st = stat()
+            if lstat(stageZip.path, &st) == 0, Int64(st.st_size) == cp.size {
+                sha = cp.sha256
+                size = cp.size
+                versionTag = cp.versionTag
+                reusedCheckpoint = true
+                progress?(hashStart + hashSpan, L.t("Resuming previous upload for \(namesLabel)…", "Продолжение прошлой выгрузки в \(namesLabel)…"))
+            }
         }
-        guard size > 0 else { throw StoreError.invalid }
+
+        if !reusedCheckpoint {
+            try? fm.removeItem(at: stageZip)
+            try? fm.removeItem(at: checkpointURL)
+            versionTag = String(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(12))
+
+            let estimatedSrcBytes = max(1, directorySize(at: appURL))
+            progress?(0.02, L.t("Archiving app for \(namesLabel)…", "Упаковка игры для \(namesLabel)…"))
+            let proc = Process()
+            proc.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+            proc.arguments = ["-c", "-k", "--sequesterRsrc", "--keepParent", appURL.path, stageZip.path]
+            try proc.run()
+            while proc.isRunning {
+                var st = stat()
+                if lstat(stageZip.path, &st) == 0, st.st_size > 0 {
+                    let ratio = min(archiveCap, archiveCap * Double(st.st_size) / max(1.0, Double(estimatedSrcBytes) * 0.85))
+                    let doneText = ByteCountFormatter.string(fromByteCount: Int64(st.st_size), countStyle: .file)
+                    progress?(max(0.03, ratio), L.t("Archiving for \(namesLabel) (\(doneText))…", "Упаковка для \(namesLabel) (\(doneText))…"))
+                }
+                Thread.sleep(forTimeInterval: 0.25)
+            }
+            proc.waitUntilExit()
+            guard proc.terminationStatus == 0 else { throw StoreError.io("ditto failed") }
+
+            progress?(hashStart, L.t("Verifying integrity (SHA-256)…", "Проверка целостности (SHA-256)…"))
+            let computed = try streamingSHA256(of: stageZip) { frac in
+                progress?(hashStart + hashSpan * frac, L.t("Verifying integrity (SHA-256)…", "Проверка целостности (SHA-256)…"))
+            }
+            sha = computed.0
+            size = computed.1
+            guard size > 0 else { throw StoreError.invalid }
+
+            let cp = UploadCheckpoint(appSignature: sig, versionTag: versionTag, sha256: sha, size: size, chunkSizeBytes: chunkSizeBytes)
+            if let cpData = try? JSONEncoder().encode(cp) {
+                try? cpData.write(to: checkpointURL, options: .atomic)
+            }
+        }
+
+        let newZipName = "\(tid)-\(versionTag).zip"
         let partCount = (size - 1) / chunkSizeBytes + 1
         guard partCount <= maxParts else { throw StoreError.invalid }
         let parts = partCount > 1 ? (1...Int(partCount)).map { partFileName(zipName: newZipName, number: $0) } : []
@@ -947,16 +1214,32 @@ enum CloudAppStore {
         let copyStart = hashStart + hashSpan
         let copySpan = 0.96 - copyStart
         var confirmed = true
+        let rcloneBin = RcloneCloudBackend.findBinary()
+        let rcloneRemote = RcloneCloudBackend.configuredRemote()
+
         for (index, target) in openTargets.enumerated() {
-            let delivered = try publishArchiveToTarget(
-                target, stageZip: stageZip, titleID: tid, archiveNames: archiveNames,
-                size: size, chunkSizeBytes: chunkSizeBytes, metaData: metaData
-            ) { copied, status in
-                let fraction = (Double(index) + Double(copied) / Double(size)) / Double(openTargets.count)
-                progress?(copyStart + copySpan * fraction, status)
+            let delivered: Bool
+            if target.provider == .googleDrive, let rcloneBin, let rcloneRemote {
+                delivered = try publishArchiveViaRclone(
+                    binaryPath: rcloneBin, remote: rcloneRemote, stageDir: stageDir, stageZip: stageZip,
+                    titleID: tid, archiveNames: archiveNames, size: size, chunkSizeBytes: chunkSizeBytes,
+                    metaData: metaData
+                ) { copied, status in
+                    let fraction = (Double(index) + Double(copied) / Double(size)) / Double(openTargets.count)
+                    progress?(copyStart + copySpan * fraction, status)
+                }
+            } else {
+                delivered = try publishArchiveToTarget(
+                    target, stageZip: stageZip, titleID: tid, archiveNames: archiveNames,
+                    size: size, chunkSizeBytes: chunkSizeBytes, metaData: metaData
+                ) { copied, status in
+                    let fraction = (Double(index) + Double(copied) / Double(size)) / Double(openTargets.count)
+                    progress?(copyStart + copySpan * fraction, status)
+                }
             }
             confirmed = confirmed && delivered
         }
+        uploadCompleted = true
         saveCloudIcon(forAppPath: entry.path, titleID: tid, overwrite: true)
         return UploadResult(providerNames: namesLabel, confirmed: confirmed)
     }
@@ -1013,6 +1296,11 @@ enum CloudAppStore {
 
     private static func downloadAppSync(entry: LibraryEntry, destinationDir: URL, provider: CloudProvider?, replaceExisting: Bool,
                                         approveUnverified: (() -> Bool)?, progress: ((Double?, String) -> Void)?) throws -> URL {
+        let activity = ProcessInfo.processInfo.beginActivity(
+            options: [.idleSystemSleepDisabled, .suddenTerminationDisabled, .automaticTerminationDisabled],
+            reason: "Native Tactics cloud archive download"
+        )
+        defer { ProcessInfo.processInfo.endActivity(activity) }
         guard let tid = entry.titleID?.uppercased(), CloudGate.title(tid) else { throw StoreError.invalid }
         let destinationDir = replaceExisting ? entry.url.deletingLastPathComponent() : destinationDir
         let previousIdentity: RootIdentity?
