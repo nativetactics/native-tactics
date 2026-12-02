@@ -78,25 +78,37 @@ enum RcloneCloudBackend {
             || (provider == .icloud && isICloudRemote)
     }
 
-    /// Parses `rclone listremotes --long` output (e.g. `gdrive: drive`) to find the backend type for `remoteName`.
-    static func parseBackendType(from output: String, remoteName: String) -> String? {
-        let target = remoteName.lowercased() + ":"
+    /// Parses `rclone listremotes --long` output (e.g. `gdrive: drive`) into `[remoteName: backendType]`.
+    static func parseRemotesMap(from output: String) -> [String: String] {
+        var result: [String: String] = [:]
         for rawLine in output.components(separatedBy: .newlines) {
             let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !line.isEmpty else { continue }
             let parts = line.split(whereSeparator: { $0 == " " || $0 == "\t" })
             guard parts.count >= 2 else { continue }
-            if parts[0].lowercased() == target {
-                return parts[1].lowercased()
-            }
+            let rawName = String(parts[0])
+            guard rawName.hasSuffix(":") else { continue }
+            let name = String(rawName.dropLast()).lowercased()
+            guard !name.isEmpty else { continue }
+            result[name] = parts[1].lowercased()
         }
-        return nil
+        return result
     }
 
-    /// Queries `rclone listremotes --long` to identify the provider type for `remote` (no secrets exposed).
-    static func detectBackendType(binaryPath: String, remote: String) -> String? {
-        guard let colon = remote.firstIndex(of: ":") else { return nil }
-        let remoteName = String(remote[..<colon])
+    /// Parses `rclone listremotes --long` output (e.g. `gdrive: drive`) to find the backend type for `remoteName`.
+    static func parseBackendType(from output: String, remoteName: String) -> String? {
+        parseRemotesMap(from: output)[remoteName.lowercased()]
+    }
+
+    /// Returns the backend type if `remote` (e.g. `gdrive:Native Tactics/Apps`) matches an existing configured remote.
+    static func configuredBackendType(for remote: String, in remotes: [String: String]) -> String? {
+        guard let valid = validateRemote(remote), let colon = valid.firstIndex(of: ":") else { return nil }
+        let name = String(valid[..<colon]).lowercased()
+        return remotes[name]
+    }
+
+    /// Queries `rclone listremotes --long` to list configured remotes and their backend types (no secrets exposed).
+    static func listConfiguredRemotes(binaryPath: String) -> [String: String] {
         let proc = Process()
         let pipe = Pipe()
         proc.executableURL = URL(fileURLWithPath: binaryPath)
@@ -107,12 +119,16 @@ enum RcloneCloudBackend {
             try proc.run()
             let data = pipe.fileHandleForReading.readDataToEndOfFile()
             proc.waitUntilExit()
-            guard proc.terminationStatus == 0 else { return nil }
-            let text = String(decoding: data, as: UTF8.self)
-            return parseBackendType(from: text, remoteName: remoteName)
+            guard proc.terminationStatus == 0 else { return [:] }
+            return parseRemotesMap(from: String(decoding: data, as: UTF8.self))
         } catch {
-            return nil
+            return [:]
         }
+    }
+
+    /// Queries `rclone listremotes --long` to identify the provider type for `remote` (no secrets exposed).
+    static func detectBackendType(binaryPath: String, remote: String) -> String? {
+        configuredBackendType(for: remote, in: listConfiguredRemotes(binaryPath: binaryPath))
     }
 
     /// Recommended transfer tuning profile per rclone backend for 64 MiB archive parts.

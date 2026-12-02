@@ -817,6 +817,23 @@
         }
       }
     },
+    "Change…": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Change…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Изменить…"
+          }
+        }
+      }
+    },
     "Check again": {
       "comment": "Views.swift",
       "localizations": {
@@ -1612,6 +1629,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Укажите локальный git-репозиторий nxnative в Настройках → Движки, чтобы проверять обновления движка для каждой игры."
+          }
+        }
+      }
+    },
+    "Connect iCloud Drive…": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connect iCloud Drive…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подключить iCloud Drive…"
           }
         }
       }
@@ -4659,6 +4693,23 @@
         }
       }
     },
+    "Other cloud (rclone config)…": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Other cloud (rclone config)…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Другое облако (rclone config)…"
+          }
+        }
+      }
+    },
     "Output folder": {
       "comment": "Views.swift",
       "localizations": {
@@ -4944,6 +4995,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Недавние запуски"
+          }
+        }
+      }
+    },
+    "Reconnect Google Drive…": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reconnect Google Drive…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Переподключить Google Диск…"
           }
         }
       }
@@ -7634,19 +7702,19 @@
         }
       }
     },
-    "rclone installed. Click Configure… to sign in to Google Drive.": {
+    "rclone installed. Click Connect Google Drive to sign in.": {
       "comment": "Views.swift",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "rclone installed. Click Configure… to sign in to Google Drive."
+            "value": "rclone installed. Click Connect Google Drive to sign in."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "rclone установлен. Нажмите «Настроить…», чтобы подключить Google Диск."
+            "value": "rclone установлен. Нажмите «Подключить Google Диск», чтобы войти."
           }
         }
       }

@@ -2992,12 +2992,15 @@ enum SelfTest {
                   && RcloneCloudBackend.validateRemote("gdrive:ok;rm -rf /") == nil
                   && RcloneCloudBackend.validateRemote("no_colon") == nil)
             let remotesOutput = "gdrive: drive\nya: yandex\nicloud: iclouddrive\nmybucket: s3\n"
+            let remotesMap = RcloneCloudBackend.parseRemotesMap(from: remotesOutput)
             check("RcloneCloudBackend parses listremotes --long backend types",
                   RcloneCloudBackend.parseBackendType(from: remotesOutput, remoteName: "gdrive") == "drive"
                   && RcloneCloudBackend.parseBackendType(from: remotesOutput, remoteName: "ya") == "yandex"
                   && RcloneCloudBackend.parseBackendType(from: remotesOutput, remoteName: "icloud") == "iclouddrive"
                   && RcloneCloudBackend.parseBackendType(from: remotesOutput, remoteName: "mybucket") == "s3"
-                  && RcloneCloudBackend.parseBackendType(from: remotesOutput, remoteName: "missing") == nil)
+                  && RcloneCloudBackend.parseBackendType(from: remotesOutput, remoteName: "missing") == nil
+                  && RcloneCloudBackend.configuredBackendType(for: "gdrive:Native Tactics/Apps", in: remotesMap) == "drive"
+                  && RcloneCloudBackend.configuredBackendType(for: "unknown:Apps", in: remotesMap) == nil)
             let driveAutoArgs = RcloneCloudBackend.buildCopyArgs(
                 sourceDir: URL(fileURLWithPath: "/tmp/src"),
                 remote: "gdrive:Apps",

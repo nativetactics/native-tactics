@@ -184,6 +184,7 @@ struct SetupSettingsView: View {
     @State private var rcloneInstalled = RcloneCloudBackend.findBinary() != nil
     @State private var rcloneInstalling = false
     @State private var rcloneStatus = ""
+    @State private var rcloneRemotes: [String: String] = [:]
     var body: some View {
         let snap = m.setupSnapshot
         let s = snap.state
@@ -331,13 +332,17 @@ struct SetupSettingsView: View {
                         Text(L.t("Google Drive for Desktop not found in ~/Library/CloudStorage.", "Google Диск для Mac не найден в ~/Library/CloudStorage.")).font(.caption).foregroundStyle(.secondary)
                     }
                     Divider().padding(.vertical, 2)
+                    let connectedBackend = RcloneCloudBackend.configuredBackendType(for: rcloneRemote, in: rcloneRemotes)
                     VStack(alignment: .leading, spacing: 6) {
                         HStack(spacing: 8) {
                             Text(L.t("Fast transfer via rclone (optional)", "Быстрая передача через rclone (опционально)")).font(.callout.bold())
                             Spacer()
-                            if rcloneInstalled {
-                                Label(L.t("Installed", "Установлен"), systemImage: "checkmark.circle.fill")
+                            if let backend = connectedBackend {
+                                Label(L.t("Connected (\(backend))", "Подключён (\(backend))"), systemImage: "checkmark.circle.fill")
                                     .font(.caption).foregroundStyle(.green)
+                            } else if rcloneInstalled {
+                                Label(L.t("Installed", "Установлен"), systemImage: "checkmark.circle.fill")
+                                    .font(.caption).foregroundStyle(.secondary)
                             } else if rcloneInstalling {
                                 HStack(spacing: 6) {
                                     ProgressView().controlSize(.small)
@@ -355,16 +360,33 @@ struct SetupSettingsView: View {
                                 .textFieldStyle(.roundedBorder)
                                 .font(.caption.monospaced())
                             if rcloneInstalled {
-                                Button(L.t("Connect Google Drive", "Подключить Google Диск")) {
-                                    openRcloneConfigInTerminal(provider: .googleDrive)
+                                if connectedBackend != nil {
+                                    Menu(L.t("Change…", "Изменить…")) {
+                                        Button(L.t("Reconnect Google Drive…", "Переподключить Google Диск…")) {
+                                            openRcloneConfigInTerminal(provider: .googleDrive)
+                                        }
+                                        Button(L.t("Connect iCloud Drive…", "Подключить iCloud Drive…")) {
+                                            openRcloneConfigInTerminal(provider: .icloud)
+                                        }
+                                        Divider()
+                                        Button(L.t("Other cloud (rclone config)…", "Другое облако (rclone config)…")) {
+                                            openRcloneInteractiveConfigInTerminal()
+                                        }
+                                    }
+                                    .controlSize(.small)
+                                    .fixedSize()
+                                } else {
+                                    Button(L.t("Connect Google Drive", "Подключить Google Диск")) {
+                                        openRcloneConfigInTerminal(provider: .googleDrive)
+                                    }
+                                    .controlSize(.small)
+                                    Button(L.t("iCloud…", "iCloud…")) {
+                                        openRcloneConfigInTerminal(provider: .icloud)
+                                    }
+                                    .controlSize(.small)
+                                    .help(L.t("Experimental in rclone (requires Apple ID + 2FA; native macOS iCloud Drive is usually simpler).",
+                                              "Экспериментально в rclone (требует Apple ID + 2FA; штатный iCloud Drive macOS обычно проще)."))
                                 }
-                                .controlSize(.small)
-                                Button(L.t("iCloud…", "iCloud…")) {
-                                    openRcloneConfigInTerminal(provider: .icloud)
-                                }
-                                .controlSize(.small)
-                                .help(L.t("Experimental in rclone (requires Apple ID + 2FA; native macOS iCloud Drive is usually simpler).",
-                                          "Экспериментально в rclone (требует Apple ID + 2FA; штатный iCloud Drive macOS обычно проще)."))
                             }
                         }
                         HStack(spacing: 8) {
@@ -429,6 +451,10 @@ struct SetupSettingsView: View {
             }
         }
         .padding(20)
+        .onAppear { refreshRcloneRemotes() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            refreshRcloneRemotes()
+        }
         .confirmationDialog(L.t("Remove the stored keys and firmware copies?", "Удалить сохранённые копии ключей и прошивки?"), isPresented: $m.confirmReset) {
             Button(L.t("Reset", "Сбросить"), role: .destructive) { m.showSettings = false; m.resetSetup() }
         } message: { Text(L.t("Only the copies in Application Support are removed; your original files stay where they are.", "Удаляются только копии в Application Support; ваши исходные файлы остаются на месте.")) }
@@ -456,9 +482,10 @@ struct SetupSettingsView: View {
                 DispatchQueue.main.async {
                     rcloneInstalling = false
                     rcloneInstalled = ok
+                    if ok { refreshRcloneRemotes() }
                     rcloneStatus = ok
-                        ? L.t("rclone installed. Click Configure… to sign in to Google Drive.",
-                              "rclone установлен. Нажмите «Настроить…», чтобы подключить Google Диск.")
+                        ? L.t("rclone installed. Click Connect Google Drive to sign in.",
+                              "rclone установлен. Нажмите «Подключить Google Диск», чтобы войти.")
                         : L.t("brew install rclone failed (code \(p.terminationStatus)).",
                               "Не удалось установить rclone (код \(p.terminationStatus)).")
                 }
@@ -490,6 +517,31 @@ struct SetupSettingsView: View {
         try? p.run()
         if rcloneRemote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || provider == .icloud {
             rcloneRemote = defaultRemote
+        }
+    }
+
+    private func openRcloneInteractiveConfigInTerminal() {
+        guard let bin = RcloneCloudBackend.findBinary() else { return }
+        let cmd = "'\(bin)' config"
+        let script = "tell application \"Terminal\" to do script \"\(cmd)\""
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+        p.arguments = ["-e", script]
+        try? p.run()
+    }
+
+    private func refreshRcloneRemotes() {
+        guard let bin = RcloneCloudBackend.findBinary() else {
+            rcloneInstalled = false
+            rcloneRemotes = [:]
+            return
+        }
+        rcloneInstalled = true
+        DispatchQueue.global(qos: .utility).async {
+            let map = RcloneCloudBackend.listConfiguredRemotes(binaryPath: bin)
+            DispatchQueue.main.async {
+                rcloneRemotes = map
+            }
         }
     }
 
