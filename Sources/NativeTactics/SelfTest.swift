@@ -2292,6 +2292,12 @@ enum SelfTest {
 
         // C39 — skip setup, nxnative save sync, cloud library shelf, CloudAppStore
         do {
+            let savedRcloneRemote = UserDefaults.standard.string(forKey: RcloneCloudBackend.remoteKey)
+            UserDefaults.standard.removeObject(forKey: RcloneCloudBackend.remoteKey)
+            defer {
+                if let savedRcloneRemote { UserDefaults.standard.set(savedRcloneRemote, forKey: RcloneCloudBackend.remoteKey) }
+                else { UserDefaults.standard.removeObject(forKey: RcloneCloudBackend.remoteKey) }
+            }
             let nxTid = "010067300059A000"
             // 1) Open Library without keys/firmware
             Prefs.d.set(true, forKey: "legalAccepted")
