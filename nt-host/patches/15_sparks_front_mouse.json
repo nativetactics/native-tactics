@@ -31,7 +31,7 @@
     },
     {
       "old": "        [self nt_mario_mouse_publish:e buttons:mask require_inside:1];\n        return;\n",
-      "new": "        [self nt_mario_mouse_publish:e buttons:mask require_inside:1];\n        if (g_input_on && nt_sparks_mouse_enabled() && e.type == NSEventTypeRightMouseDragged &&\n            (g_mario_mouse_accepted_btns & 2) && !s2pad_blocked())\n            nt_sparks_camera_drag(e);\n        return;\n"
+      "new": "        [self nt_mario_mouse_publish:e buttons:mask require_inside:1];\n        if (g_in.kbd_on && nt_sparks_mouse_enabled() && e.type == NSEventTypeRightMouseDragged &&\n            (g_mario_mouse_accepted_btns & 2) && !s2pad_blocked())\n            nt_sparks_camera_drag(e);\n        return;\n"
     },
     {
       "old": "        g_mario_mouse_accepted_btns = nt_mario_mouse_on_up(g_mario_mouse_accepted_btns, bit);\n",

@@ -31,7 +31,7 @@
     },
     {
       "old": "    [self nt_rdr_ui_mouse_event:e edge:NT_RDR_UI_MOVE];\n    if (menu) return;\n    if (g_mouse_look_enabled) { nt_mouse_look_move(e); return; }\n",
-      "new": "    [self nt_rdr_ui_mouse_event:e edge:NT_RDR_UI_MOVE];\n    if (menu) return;\n    if (g_mouse_look_enabled) {\n        if (g_rdr_wheel_recapture && g_input_on && self.window.isKeyWindow && NSApp.isActive &&\n            !s2pad_blocked() && !nt_overlay_input_blocked() && (e.deltaX || e.deltaY)) {\n            nt_mouse_look_capture();\n            return;  // This motion was collected before relative capture resumed.\n        }\n        nt_mouse_look_move(e);\n        return;\n    }\n"
+      "new": "    [self nt_rdr_ui_mouse_event:e edge:NT_RDR_UI_MOVE];\n    if (menu) return;\n    if (g_mouse_look_enabled) {\n        if (g_rdr_wheel_recapture && g_in.kbd_on && self.window.isKeyWindow && NSApp.isActive &&\n            !s2pad_blocked() && !nt_overlay_input_blocked() && (e.deltaX || e.deltaY)) {\n            nt_mouse_look_capture();\n            return;  // This motion was collected before relative capture resumed.\n        }\n        nt_mouse_look_move(e);\n        return;\n    }\n"
     }
   ]
 }

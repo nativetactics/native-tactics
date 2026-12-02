@@ -11,8 +11,8 @@
       "file": "dm/host/front_mac.m",
       "replacements": [
         {
-          "old": "    kbd_reset();\n    if (g_mouse_down) { g_mouse_down = 0; dm_touch_set(NULL, 0); }\n",
-          "new": "    kbd_reset();\n    if (!strcmp(DM_GAME_ID, NT_RDR_TITLE_ID)) nt_rdr_clear_front_edges();\n    if (g_mouse_down) { g_mouse_down = 0; dm_touch_set(NULL, 0); }\n"
+          "old": "    kbd_reset();\n    if (g_mouse_down) { g_mouse_down = 0; dm_touch_set(NULL, 0); }\n    if (nt_mario_mouse_mode()) nt_mario_mouse_reset_local();\n}",
+          "new": "    kbd_reset();\n    nt_rdr_clear_front_edges();\n    if (g_mouse_down) { g_mouse_down = 0; dm_touch_set(NULL, 0); }\n    if (nt_mario_mouse_mode()) nt_mario_mouse_reset_local();\n}"
         }
       ]
     },

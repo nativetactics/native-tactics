@@ -15,7 +15,7 @@
     },
     {
       "old": "- (void)mouseDown:(NSEvent *)e {\n",
-      "new": "/* Only free-cursor events reach SWF. Mouse Look keeps its captured input path. */\n- (BOOL)nt_rdr_ui_mouse_event:(NSEvent *)e edge:(nt_rdr_ui_mouse_event)edge {\n    if (!nt_rdr_ui_mouse_active() || g_mouse_look_captured || !g_input_on ||\n        s2pad_blocked() || nt_overlay_input_blocked() || !self.window.isKeyWindow || !NSApp.isActive)\n        return NO;\n\n    uint64_t now = now_ns();\n    NSRect b = self.bounds;\n    NSPoint p = [self convertPoint:e.locationInWindow fromView:nil];\n    nt_mouse_point hit;\n    BOOL inside = nt_mouse_view_point(p.x - b.origin.x, p.y - b.origin.y,\n                                     b.size.width, b.size.height, g_picture_aspect, &hit);\n    if (edge == NT_RDR_UI_DOWN) {\n        if (!nt_rdr_ui_mouse_menu_active(now)) return NO;\n        g_rdr_ui_left = 1;\n    } else if (edge == NT_RDR_UI_UP) {\n        if (!g_rdr_ui_left) return NO;\n        g_rdr_ui_left = 0;\n    }\n    nt_rdr_ui_mouse_feed(edge, inside ? hit.x / NT_MOUSE_PANEL_W : -1,\n                         inside ? hit.y / NT_MOUSE_PANEL_H : -1, now);\n    if (inside && edge != NT_RDR_UI_MOVE) display_sleep_touch();\n    return edge != NT_RDR_UI_MOVE || g_rdr_ui_left;\n}\n- (void)mouseDown:(NSEvent *)e {\n    if (e.type == NSEventTypeLeftMouseDown && [self nt_rdr_ui_mouse_event:e edge:NT_RDR_UI_DOWN]) return;\n"
+      "new": "/* Only free-cursor events reach SWF. Mouse Look keeps its captured input path. */\n- (BOOL)nt_rdr_ui_mouse_event:(NSEvent *)e edge:(nt_rdr_ui_mouse_event)edge {\n    if (!nt_rdr_ui_mouse_active() || g_mouse_look_captured || !g_in.kbd_on ||\n        s2pad_blocked() || nt_overlay_input_blocked() || !self.window.isKeyWindow || !NSApp.isActive)\n        return NO;\n\n    uint64_t now = now_ns();\n    NSRect b = self.bounds;\n    NSPoint p = [self convertPoint:e.locationInWindow fromView:nil];\n    nt_mouse_point hit;\n    BOOL inside = nt_mouse_view_point(p.x - b.origin.x, p.y - b.origin.y,\n                                     b.size.width, b.size.height, g_picture_aspect, &hit);\n    if (edge == NT_RDR_UI_DOWN) {\n        if (!nt_rdr_ui_mouse_menu_active(now)) return NO;\n        g_rdr_ui_left = 1;\n    } else if (edge == NT_RDR_UI_UP) {\n        if (!g_rdr_ui_left) return NO;\n        g_rdr_ui_left = 0;\n    }\n    nt_rdr_ui_mouse_feed(edge, inside ? hit.x / NT_MOUSE_PANEL_W : -1,\n                         inside ? hit.y / NT_MOUSE_PANEL_H : -1, now);\n    if (inside && edge != NT_RDR_UI_MOVE) display_sleep_touch();\n    return edge != NT_RDR_UI_MOVE || g_rdr_ui_left;\n}\n- (void)mouseDown:(NSEvent *)e {\n    if (e.type == NSEventTypeLeftMouseDown && [self nt_rdr_ui_mouse_event:e edge:NT_RDR_UI_DOWN]) return;\n"
     },
     {
       "old": "            g_mouse_look_captured = 1;\n",
@@ -38,8 +38,8 @@
       "new": "- (void)mouseExited:(NSEvent *)e {\n    (void)e;\n    nt_rdr_ui_mouse_feed(NT_RDR_UI_MOVE, -1, -1, now_ns());\n"
     },
     {
-      "old": "    g_input_on = 0;\n    dm_motion_pro_active(0);",
-      "new": "    g_input_on = 0;\n    nt_rdr_ui_mouse_clear();\n    g_rdr_ui_left = 0;\n    dm_motion_pro_active(0);"
+      "old": "static void kbd_release(void) {\n    kbd_reset();",
+      "new": "static void kbd_release(void) {\n    nt_rdr_ui_mouse_clear();\n    g_rdr_ui_left = 0;\n    kbd_reset();"
     }
   ],
   "additional_files": [

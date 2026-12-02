@@ -42,8 +42,8 @@
       "new": "    return nt_rdr_menu(now) != NT_RDR_MENU_NONE && nt_rdr_wheel_map_context(now) == NT_RDR_MOUSE_NONE;"
     },
     {
-      "old": "    if (!nt_rdr_wheel_map_active() || !g_input_on || s2pad_blocked() ||\n        nt_overlay_input_blocked() || !self.window.isKeyWindow || !NSApp.isActive) return NO;",
-      "new": "    if (!nt_rdr_wheel_map_active() || !g_input_on || s2pad_blocked() ||\n        nt_rdr_miniui_blocks_capture(nt_rdr_miniui_mode()) ||\n        nt_overlay_input_blocked() || !self.window.isKeyWindow || !NSApp.isActive) return NO;"
+      "old": "    if (!nt_rdr_wheel_map_active() || !g_in.kbd_on || s2pad_blocked() ||\n        nt_overlay_input_blocked() || !self.window.isKeyWindow || !NSApp.isActive) return NO;",
+      "new": "    if (!nt_rdr_wheel_map_active() || !g_in.kbd_on || s2pad_blocked() ||\n        nt_rdr_miniui_blocks_capture(nt_rdr_miniui_mode()) ||\n        nt_overlay_input_blocked() || !self.window.isKeyWindow || !NSApp.isActive) return NO;"
     },
     {
       "old": "nt_rdr_wheel_map_event(kind, button, 0, 0, g_mouse_look_captured, 0, 0, 0, now_ns());",
@@ -62,8 +62,8 @@
       "new": "    display_sleep_touch();"
     },
     {
-      "old": "    if (!nt_rdr_ui_mouse_active() || g_mouse_look_captured || !g_input_on ||\n        s2pad_blocked()",
-      "new": "    if (!nt_rdr_ui_mouse_active() || g_mouse_look_captured || !g_input_on ||\n        nt_rdr_miniui_blocks_capture(nt_rdr_miniui_mode()) || s2pad_blocked()"
+      "old": "    if (!nt_rdr_ui_mouse_active() || g_mouse_look_captured || !g_in.kbd_on ||\n        s2pad_blocked()",
+      "new": "    if (!nt_rdr_ui_mouse_active() || g_mouse_look_captured || !g_in.kbd_on ||\n        nt_rdr_miniui_blocks_capture(nt_rdr_miniui_mode()) || s2pad_blocked()"
     },
     {
       "old": "- (void)mouseDown:(NSEvent *)e {\n    if (nt_rdr_miniui_blocks_capture(nt_rdr_miniui_mode())) {\n        if (g_mouse_look_captured) nt_mouse_look_release();\n        return;\n    }",

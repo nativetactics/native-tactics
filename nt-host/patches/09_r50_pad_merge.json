@@ -30,7 +30,7 @@
       "new": "static void hidpad_detach(hid_pad *d) {   // d is already off g_hidpads\n    phys_forget(d);\n    if (g_merge) {   // as pads_changed: released when the last controller goes away\n        LOG(\"controller '%s' (HID) disconnected\", d->name);\n        int rumbles = 0; for (hid_pad *o = g_hidpads; o; o = o->next) rumbles |= hidpad_rumbles(o);\n        if (!rumbles && g_merge_sink == dm_hidpad_rumble) merge_rumble_to(NULL);\n        if (!merge_pads_left(nil)) dm_pad_set(0, 0, 0, 0, 0);\n        return;\n    }"
     },
     {
-      "old": "static void s2pad_detach(s2_pad *d) {   // d is already off g_s2pads\n    if (g_merge) {\n        LOG(\"controller '%s' (Bluetooth) disconnected\", d->name);\n        if (!dm_switch2_pads() && g_merge_sink == dm_switch2_rumble) merge_rumble_to(NULL);\n        if (!merge_pads_left(nil)) dm_pad_set(0, 0, 0, 0, 0);\n        return;\n    }",
+      "old": "static void s2pad_detach(s2_pad *d) {   // d is already off g_s2pads\n    g_s2_cap_held = s2_capture_down();\n    if (g_merge) {\n        LOG(\"controller '%s' (Bluetooth) disconnected\", d->name);\n        if (!dm_switch2_pads() && g_merge_sink == dm_switch2_rumble) merge_rumble_to(NULL);\n        if (!merge_pads_left(nil)) dm_pad_set(0, 0, 0, 0, 0);\n        return;\n    }",
       "new": "static void s2pad_detach(s2_pad *d) {   // d is already off g_s2pads\n    phys_forget(d);\n    if (g_merge) {\n        LOG(\"controller '%s' (Bluetooth) disconnected\", d->name);\n        if (!dm_switch2_pads() && g_merge_sink == dm_switch2_rumble) merge_rumble_to(NULL);\n        if (!merge_pads_left(nil)) dm_pad_set(0, 0, 0, 0, 0);\n        return;\n    }"
     },
     {

@@ -10,12 +10,12 @@
       "new": "    int kind = present_encode_m4(cb, show, dr.texture, crop, g_present_uv[alloc_i], &g_fx_present);\n    nt_overlay_note_present();\n    /* M6b/R73: after g_q4 producer waits (ext/snap/sub before present_now); capture on host g_q ordered via rx/ext/snap shared events + waitUntilCompleted. */\n    if (atomic_load(&srVideoActive)) {\n        uint64_t rx = 0; id rxEv = nil;\n        if (g_rx_ev) { rx = atomic_load(&g_rx_seq); rxEv = g_rx_ev; }\n        id extEv = (ev_val && g_ext_ev) ? (id)g_ext_ev : nil;\n        uint64_t snapVal = g_nt_present_snap_v;\n        id snapEv = (snapVal && g_snap_ev) ? (id)g_snap_ev : nil;\n        nt_remote_submit_texture_active(show, g_q, rxEv, rx, extEv, ev_val, snapEv, snapVal);\n    }\n    id<MTLResidencySet> drs = ((CAMetalLayer *)dr.layer).residencySet;   // the drawable's\n"
     },
     {
-      "old": "    ext_wait(it.ev_val); snap_commit_wait(it.snap_v); sub_commit_wait(it.sub_v);\n    @autoreleasepool {\n        submitted = !atomic_load(&g_present_suspended) && present_now(&it.t, it.period, it.frame, ticket, it.crop, it.ev_val, it.vi_hdr, update.drawable, update.targetPresentationTimestamp, latched_now ? update.targetTimestamp : 0, it.snap_v);\n",
-      "new": "    ext_wait(it.ev_val); snap_commit_wait(it.snap_v); sub_commit_wait(it.sub_v);\n    g_nt_present_snap_v = it.snap_v;\n    @autoreleasepool {\n        submitted = !atomic_load(&g_present_suspended) && present_now(&it.t, it.period, it.frame, ticket, it.crop, it.ev_val, it.vi_hdr, update.drawable, update.targetPresentationTimestamp, latched_now ? update.targetTimestamp : 0, it.snap_v);\n"
+      "old": "    ext_wait(it.ev_val); snap_commit_wait(it.snap_v); sub_commit_wait(it.sub_v);\n    uint64_t p0 = now_ns(), a0 = g_present_alloc_wait_ns;\n    int gen = it.gen && it.gen_src && hold_ticks >= 2;\n",
+      "new": "    ext_wait(it.ev_val); snap_commit_wait(it.snap_v); sub_commit_wait(it.sub_v);\n    g_nt_present_snap_v = it.snap_v;\n    uint64_t p0 = now_ns(), a0 = g_present_alloc_wait_ns;\n    int gen = it.gen && it.gen_src && hold_ticks >= 2;\n"
     },
     {
-      "old": "        ext_wait(it.ev_val); snap_commit_wait(it.snap_v); sub_commit_wait(it.sub_v);\n        @autoreleasepool {\n            submitted = !atomic_load(&g_present_suspended) && present_now(&it.t, it.period, it.frame, ticket, it.crop, it.ev_val, it.vi_hdr, nil, 0, 0, it.snap_v);\n",
-      "new": "        ext_wait(it.ev_val); snap_commit_wait(it.snap_v); sub_commit_wait(it.sub_v);\n        g_nt_present_snap_v = it.snap_v;\n        @autoreleasepool {\n            submitted = !atomic_load(&g_present_suspended) && present_now(&it.t, it.period, it.frame, ticket, it.crop, it.ev_val, it.vi_hdr, nil, 0, 0, it.snap_v);\n"
+      "old": "        ext_wait(it.ev_val); snap_commit_wait(it.snap_v); sub_commit_wait(it.sub_v);\n        @autoreleasepool {\n            if (it.gen_src) { CFRelease(it.gen_src); it.gen_src = NULL; }\n",
+      "new": "        ext_wait(it.ev_val); snap_commit_wait(it.snap_v); sub_commit_wait(it.sub_v);\n        g_nt_present_snap_v = it.snap_v;\n        @autoreleasepool {\n            if (it.gen_src) { CFRelease(it.gen_src); it.gen_src = NULL; }\n"
     }
   ]
 }
