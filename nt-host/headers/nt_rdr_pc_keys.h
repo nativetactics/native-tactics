@@ -34,7 +34,8 @@ static inline uint64_t nt_rdr_pc_key(unsigned short code, NtRdrMiniUI mini, NtRd
         case 12: return DM_BTN_R;                                // Q
         case 48: return DM_BTN_L;                                // Tab
         case 35: case 122: return DM_BTN_PLUS;                   // P, F1
-        case 46: return DM_BTN_MINUS;                            // M
+        case 11: return DM_BTN_MINUS;                            // B (Satchel / Kit)
+        case 46: return 0;                                       // M (Map toggle via nt_rdr_map_toggle)
         case 59: case 62: case 3: return DM_BTN_LS;              // Control, F
         case 8: case 5: return DM_BTN_RS;                        // C, G
         case 4: case 126: return DM_BTN_UP;                      // H, Up
@@ -67,19 +68,118 @@ static inline float nt_rdr_wheel_units(double delta, bool precise) {
 
 bool nt_rdr_pc_keys_active(void);
 bool nt_rdr_physical_active(void);
+bool nt_rdr_camera_pad_active(void);
+void nt_rdr_clear_front_edges(void);
 NtRdrMiniUI nt_rdr_miniui_mode(void);
 NtRdrMenu nt_rdr_fui_mode(void);
 void nt_rdr_eula_wheel(float units);
 void nt_rdr_eula_wheel_clear(void);
+void nt_rdr_map_toggle_trigger(uint64_t now, NtRdrMiniUI mini, NtRdrMenu menu, bool on_map);
+uint64_t nt_rdr_map_toggle_buttons(uint64_t now, NtRdrMenu menu, bool on_map, bool pad_active);
+void nt_rdr_map_toggle_clear(void);
 
 #ifdef NT_RDR_PC_KEYS_OWNER
 #include <pthread.h>
+
+#define NT_RDR_MAP_TOGGLE_PULSE_NS UINT64_C(120000000)
+#define NT_RDR_MAP_TOGGLE_SETTLE_NS UINT64_C(150000000)
+#define NT_RDR_MAP_TOGGLE_TIMEOUT_NS UINT64_C(1500000000)
+
+typedef enum {
+    NT_RDR_MAP_TOGGLE_IDLE = 0,
+    NT_RDR_MAP_TOGGLE_OPEN_PLUS,
+    NT_RDR_MAP_TOGGLE_OPEN_WAIT,
+    NT_RDR_MAP_TOGGLE_OPEN_CONFIRM,
+    NT_RDR_MAP_TOGGLE_CLOSE_PLUS,
+} NtRdrMapToggleState;
 
 static atomic_bool g_nt_rdr_pc_keys;
 static _Atomic NtRdrMiniUI g_nt_rdr_miniui;
 static _Atomic NtRdrMenu g_nt_rdr_fui;
 static pthread_mutex_t g_nt_rdr_eula_lock = PTHREAD_MUTEX_INITIALIZER;
 static float g_nt_rdr_eula_units;
+static struct {
+    NtRdrMapToggleState state;
+    uint64_t deadline;
+    uint64_t settle_until;
+    uint64_t abort_at;
+} g_nt_rdr_map_toggle;
+
+void nt_rdr_map_toggle_clear(void) {
+    pthread_mutex_lock(&g_nt_rdr_eula_lock);
+    g_nt_rdr_map_toggle.state = NT_RDR_MAP_TOGGLE_IDLE;
+    g_nt_rdr_map_toggle.deadline = 0;
+    g_nt_rdr_map_toggle.settle_until = 0;
+    g_nt_rdr_map_toggle.abort_at = 0;
+    pthread_mutex_unlock(&g_nt_rdr_eula_lock);
+}
+
+void nt_rdr_map_toggle_trigger(uint64_t now, NtRdrMiniUI mini, NtRdrMenu menu, bool on_map) {
+    if (mini != NT_RDR_MINIUI_NONE) return;
+    pthread_mutex_lock(&g_nt_rdr_eula_lock);
+    if (on_map) {
+        g_nt_rdr_map_toggle.state = NT_RDR_MAP_TOGGLE_CLOSE_PLUS;
+        g_nt_rdr_map_toggle.deadline = now + NT_RDR_MAP_TOGGLE_PULSE_NS;
+        g_nt_rdr_map_toggle.settle_until = 0;
+        g_nt_rdr_map_toggle.abort_at = now + NT_RDR_MAP_TOGGLE_TIMEOUT_NS;
+    } else if (menu == NT_RDR_MENU_NONE && g_nt_rdr_map_toggle.state == NT_RDR_MAP_TOGGLE_IDLE) {
+        g_nt_rdr_map_toggle.state = NT_RDR_MAP_TOGGLE_OPEN_PLUS;
+        g_nt_rdr_map_toggle.deadline = now + NT_RDR_MAP_TOGGLE_PULSE_NS;
+        g_nt_rdr_map_toggle.settle_until = 0;
+        g_nt_rdr_map_toggle.abort_at = now + NT_RDR_MAP_TOGGLE_TIMEOUT_NS;
+    }
+    pthread_mutex_unlock(&g_nt_rdr_eula_lock);
+}
+
+uint64_t nt_rdr_map_toggle_buttons(uint64_t now, NtRdrMenu menu, bool on_map, bool pad_active) {
+    uint64_t out = 0;
+    pthread_mutex_lock(&g_nt_rdr_eula_lock);
+    if (pad_active || (g_nt_rdr_map_toggle.abort_at && now >= g_nt_rdr_map_toggle.abort_at)) {
+        g_nt_rdr_map_toggle.state = NT_RDR_MAP_TOGGLE_IDLE;
+        g_nt_rdr_map_toggle.abort_at = 0;
+    }
+    switch (g_nt_rdr_map_toggle.state) {
+        case NT_RDR_MAP_TOGGLE_IDLE:
+            break;
+        case NT_RDR_MAP_TOGGLE_OPEN_PLUS:
+            if (now < g_nt_rdr_map_toggle.deadline) {
+                out = DM_BTN_PLUS;
+            } else {
+                g_nt_rdr_map_toggle.state = NT_RDR_MAP_TOGGLE_OPEN_WAIT;
+                g_nt_rdr_map_toggle.settle_until = 0;
+            }
+            break;
+        case NT_RDR_MAP_TOGGLE_OPEN_WAIT:
+            if (on_map) {
+                g_nt_rdr_map_toggle.state = NT_RDR_MAP_TOGGLE_IDLE;
+            } else if (menu == NT_RDR_MENU_FUI) {
+                if (!g_nt_rdr_map_toggle.settle_until) {
+                    g_nt_rdr_map_toggle.settle_until = now + NT_RDR_MAP_TOGGLE_SETTLE_NS;
+                } else if (now >= g_nt_rdr_map_toggle.settle_until) {
+                    g_nt_rdr_map_toggle.state = NT_RDR_MAP_TOGGLE_OPEN_CONFIRM;
+                    g_nt_rdr_map_toggle.deadline = now + NT_RDR_MAP_TOGGLE_PULSE_NS;
+                    out = DM_BTN_A;
+                }
+            }
+            break;
+        case NT_RDR_MAP_TOGGLE_OPEN_CONFIRM:
+            if (!on_map && now < g_nt_rdr_map_toggle.deadline) {
+                out = DM_BTN_A;
+            } else {
+                g_nt_rdr_map_toggle.state = NT_RDR_MAP_TOGGLE_IDLE;
+            }
+            break;
+        case NT_RDR_MAP_TOGGLE_CLOSE_PLUS:
+            if (now < g_nt_rdr_map_toggle.deadline) {
+                out = DM_BTN_PLUS;
+            } else {
+                g_nt_rdr_map_toggle.state = NT_RDR_MAP_TOGGLE_IDLE;
+            }
+            break;
+    }
+    pthread_mutex_unlock(&g_nt_rdr_eula_lock);
+    return out;
+}
 
 bool nt_rdr_pc_keys_active(void) { return atomic_load(&g_nt_rdr_pc_keys); }
 NtRdrMiniUI nt_rdr_miniui_mode(void) { return atomic_load(&g_nt_rdr_miniui); }

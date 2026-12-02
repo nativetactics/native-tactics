@@ -1,0 +1,9 @@
+{
+  "file": "dm/games/01007820196A6000/game.tsv",
+  "replacements": [
+    {
+      "old": "# ---- Shader split ----\nshader_groups\t/redemption/=redemption /cero/=cero /d11extra/=d11extra\n",
+      "new": "# ---- Shader split ----\n# RDR uses a near plane at zero. Package the main0_z pipeline bases it will request.\ndepth_mode\tzero\nshader_groups\t/redemption/=redemption /cero/=cero /d11extra/=d11extra\n"
+    }
+  ]
+}

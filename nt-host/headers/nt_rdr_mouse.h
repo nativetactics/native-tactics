@@ -106,10 +106,14 @@ static inline void nt_rdr_write_float(void *camera, size_t off, float value) {
 }
 
 static inline uint32_t nt_rdr_cover(void *camera) {
+    if (!camera) return 0;
+    const float dt = nt_rdr_read_float(camera, 0x16c);
+    if (!isfinite(dt) || dt <= 0.0f) return 0;
     RdrDelta delta;
-    if (!nt_rdr_take_mouse(camera, NT_RDR_COVER, 0.0f, &delta)) return 0;
+    if (!nt_rdr_take_mouse(camera, NT_RDR_COVER, dt, &delta)) return 0;
     float pitch = nt_rdr_read_float(camera, 0x3d4) + delta.pitch;
-    nt_rdr_write_float(camera, 0x3d0, fmaxf(-4.5f, fminf(4.5f, 60.0f * delta.yaw)));
+    // The guest integrates the yaw rate with this same timestep.
+    nt_rdr_write_float(camera, 0x3d0, fmaxf(-4.5f, fminf(4.5f, delta.yaw / dt)));
     nt_rdr_write_float(camera, 0x3d4, fmaxf(-1.2f, fminf(0.8f, pitch)));
     return 1;
 }

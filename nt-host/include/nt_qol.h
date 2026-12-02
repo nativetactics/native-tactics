@@ -27,18 +27,19 @@ static inline uint64_t nt_key_mask(const nt_key_buttons *keys) {
 
 /* Exact circular clamp after independent-axis rounding (src25/gamepad.m). */
 static inline void nt_clamp_stick_circle(int32_t *x, int32_t *y) {
+    uint64_t radius_sq = (uint64_t)((int64_t)*x * *x) + (uint64_t)((int64_t)*y * *y);
+    if (radius_sq <= NT_STICK_MAX_SQ) return;
     double fx = (double)*x, fy = (double)*y;
-    double mag = hypot(fx, fy);
-    if (mag > (double)NT_STICK_MAX) {
-        double s = (double)NT_STICK_MAX / mag;
-        int32_t cx = (int32_t)llrint(fx * s), cy = (int32_t)llrint(fy * s);
-        while ((int64_t)cx * cx + (int64_t)cy * cy > NT_STICK_MAX_SQ) {
-            if (abs(cx) >= abs(cy)) cx += cx > 0 ? -1 : 1;
-            else cy += cy > 0 ? -1 : 1;
-        }
-        *x = cx;
-        *y = cy;
+    double scale = (double)NT_STICK_MAX / hypot(fx, fy);
+    int32_t cx = (int32_t)llrint(fx * scale), cy = (int32_t)llrint(fy * scale);
+    while ((int64_t)cx * cx + (int64_t)cy * cy > NT_STICK_MAX_SQ) {
+        int ax = abs(cx), ay = abs(cy);
+        /* On a diagonal move both axes one unit toward zero to preserve the angle. */
+        if (ax >= ay) cx += cx > 0 ? -1 : 1;
+        if (ay >= ax) cy += cy > 0 ? -1 : 1;
     }
+    *x = cx;
+    *y = cy;
 }
 
 static inline void nt_clamp_stick_pair(int32_t a[4]) {

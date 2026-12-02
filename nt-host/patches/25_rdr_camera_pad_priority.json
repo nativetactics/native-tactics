@@ -1,0 +1,24 @@
+{
+  "file": "dm/host/hle_hid.c",
+  "replacements": [
+    {
+      "old": "int nt_rdr_ui_mouse_pad_active(void) {\n",
+      "new": "static uint32_t pad_sources(int p);\n\nbool nt_rdr_camera_pad_active(void) {\n    const uint32_t sources = pad_sources(0);\n    for (int p = 0; p < DM_PLAYERS; p++) {\n        if (!(sources & (1u << p))) continue;\n        const uint64_t axes = atomic_load(&g_pad_axes[p]);\n        const int32_t look[] = {0, 0, ax(axes, 2), ax(axes, 3)};\n        if (nt_rdr_pad_has_input(0, look)) return true;\n    }\n    return false;\n}\n\nint nt_rdr_ui_mouse_pad_active(void) {\n"
+    },
+    {
+      "old": "        if ((nt_rdr_pc_keys_active() || nt_rdr_mouse_active()) && nt_rdr_pad_has_input(pad_b, pad_a)) {\n            kbd_b = 0;\n            memset(kbd_a, 0, sizeof kbd_a);\n        }\n",
+      "new": "        if (nt_rdr_pc_keys_active() || nt_rdr_mouse_active()) {\n            const int32_t dead = DM_STICK_MAX * 15 / 100;\n            // Keep each stick together when the pad owns it. Buttons from both devices still work.\n            for (int axis = 0; axis < 4; axis += 2)\n                if (abs(pad_a[axis]) > dead || abs(pad_a[axis + 1]) > dead)\n                    kbd_a[axis] = kbd_a[axis + 1] = 0;\n        }\n"
+    }
+  ],
+  "additional_files": [
+    {
+      "file": "dm/host/loader.c",
+      "replacements": [
+        {
+          "old": "    g_nt_rdr_mouse_yield = nt_rdr_physical_active;\n",
+          "new": "    g_nt_rdr_mouse_yield = nt_rdr_camera_pad_active;\n"
+        }
+      ]
+    }
+  ]
+}

@@ -71,6 +71,7 @@ static void test_config_and_roam(void) {
 }
 
 static void test_cover(void) {
+    nt_rdr_write_float(camera, 0x16c, 1.0f / 60.0f);
     nt_rdr_write_float(camera, 0x3d0, 3.0f);
     nt_rdr_write_float(camera, 0x3d4, 0.25f);
     assert(!nt_rdr_cover(camera));
@@ -81,6 +82,14 @@ static void test_cover(void) {
     assert(nt_rdr_cover(camera));
     near(nt_rdr_read_float(camera, 0x3d0), -10.0f * default_k * 0.65f * 60.0f);
     near(nt_rdr_read_float(camera, 0x3d4), 0.25f - 20.0f * default_k * 0.65f);
+    const float yaw = nt_rdr_read_float(camera, 0x3d0) / 60.0f;
+    nt_rdr_write_float(camera, 0x16c, 0.0f);
+    nt_rdr_mouse_add(10.0f, 0.0f);
+    assert(!nt_rdr_cover(camera));
+    nt_rdr_write_float(camera, 0x16c, 1.0f / 30.0f);
+    assert(nt_rdr_cover(camera));
+    near(nt_rdr_read_float(camera, 0x3d0) / 30.0f, yaw);
+    nt_rdr_write_float(camera, 0x16c, 1.0f / 60.0f);
     aiming = 0;
     nt_rdr_mouse_add(3000.0f, -3000.0f);
     assert(nt_rdr_cover(camera));

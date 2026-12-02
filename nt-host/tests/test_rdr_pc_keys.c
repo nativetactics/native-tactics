@@ -17,7 +17,7 @@ int main(void) {
         {15, DM_BTN_A}, {38, DM_BTN_A}, {40, DM_BTN_B},
         {56, DM_BTN_B}, {60, DM_BTN_B}, {14, DM_BTN_X}, {49, DM_BTN_Y},
         {12, DM_BTN_R}, {48, DM_BTN_L}, {35, DM_BTN_PLUS}, {122, DM_BTN_PLUS},
-        {46, DM_BTN_MINUS}, {59, DM_BTN_LS}, {8, DM_BTN_RS}, {4, DM_BTN_UP},
+        {11, DM_BTN_MINUS}, {46, 0}, {59, DM_BTN_LS}, {8, DM_BTN_RS}, {4, DM_BTN_UP},
     };
     for (size_t i = 0; i < sizeof gameplay / sizeof gameplay[0]; i++)
         assert(nt_rdr_pc_key(gameplay[i].key, NT_RDR_MINIUI_NONE, NT_RDR_MENU_NONE) == gameplay[i].button);
@@ -74,6 +74,29 @@ int main(void) {
     assert(nt_rdr_pad_has_input(DM_BTN_A, idle));
     assert(nt_rdr_pad_has_input(0, moved));
 
-    puts("test_rdr_pc_keys: PASS (PC bindings, MiniUI capture guard, EULA scroll, gamepad yield)");
+    // M key direct map toggle state machine (3D -> Plus -> Pause FUI -> A -> Map, and Map -> Plus -> 3D)
+    const uint64_t t0 = UINT64_C(1000000000);
+    nt_rdr_map_toggle_trigger(t0, NT_RDR_MINIUI_NONE, NT_RDR_MENU_NONE, false);
+    assert(nt_rdr_map_toggle_buttons(t0 + 1000, NT_RDR_MENU_NONE, false, false) == DM_BTN_PLUS);
+    assert(nt_rdr_map_toggle_buttons(t0 + NT_RDR_MAP_TOGGLE_PULSE_NS, NT_RDR_MENU_NONE, false, false) == 0);
+    // Pause FUI opens -> waits settle -> pulses A
+    uint64_t t_fui = t0 + NT_RDR_MAP_TOGGLE_PULSE_NS + 50000000;
+    assert(nt_rdr_map_toggle_buttons(t_fui, NT_RDR_MENU_FUI, false, false) == 0);
+    assert(nt_rdr_map_toggle_buttons(t_fui + NT_RDR_MAP_TOGGLE_SETTLE_NS, NT_RDR_MENU_FUI, false, false) == DM_BTN_A);
+    assert(nt_rdr_map_toggle_buttons(t_fui + NT_RDR_MAP_TOGGLE_SETTLE_NS + 1000, NT_RDR_MENU_FUI, true, false) == 0); // on map -> done!
+
+    // Pressing M while on Map closes straight back to 3D via Plus
+    uint64_t t1 = t_fui + 500000000;
+    nt_rdr_map_toggle_trigger(t1, NT_RDR_MINIUI_NONE, NT_RDR_MENU_FUI, true);
+    assert(nt_rdr_map_toggle_buttons(t1 + 1000, NT_RDR_MENU_FUI, true, false) == DM_BTN_PLUS);
+    assert(nt_rdr_map_toggle_buttons(t1 + NT_RDR_MAP_TOGGLE_PULSE_NS, NT_RDR_MENU_NONE, false, false) == 0);
+
+    // Physical gamepad cancels active toggle
+    uint64_t t2 = t1 + 500000000;
+    nt_rdr_map_toggle_trigger(t2, NT_RDR_MINIUI_NONE, NT_RDR_MENU_NONE, false);
+    assert(nt_rdr_map_toggle_buttons(t2 + 1000, NT_RDR_MENU_NONE, false, true) == 0);
+    assert(nt_rdr_map_toggle_buttons(t2 + 2000, NT_RDR_MENU_NONE, false, false) == 0);
+
+    puts("test_rdr_pc_keys: PASS (PC bindings, B=Satchel, M=Map toggle, MiniUI capture guard, EULA scroll, gamepad yield)");
     return 0;
 }

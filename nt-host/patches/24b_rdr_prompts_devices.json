@@ -1,0 +1,37 @@
+{
+  "file": "dm/host/front_mac.m",
+  "replacements": [
+    {
+      "old": "static void nt_rdr_pc_modifiers(NSEventModifierFlags flags) {\n",
+      "new": "static void nt_rdr_pc_modifiers(unsigned short event_key, NSEventModifierFlags flags) {\n"
+    },
+    {
+      "old": "    for (unsigned i = 0; i < sizeof keys / sizeof keys[0]; i++)\n        nt_key_set(&g_keys, keys[i], !shortcut && (flags & masks[i]) ?\n                   nt_rdr_pc_key(keys[i], mini, menu) : 0);\n    push();\n",
+      "new": "    for (unsigned i = 0; i < sizeof keys / sizeof keys[0]; i++) {\n        unsigned short key = keys[i];\n        uint64_t next = !shortcut && (flags & masks[i]) ? nt_rdr_pc_key(key, mini, menu) : 0;\n        if (key == event_key && next && !g_keys.held[key]) nt_rdr_prompts_keyboard();\n        nt_key_set(&g_keys, key, next);\n    }\n    push();\n"
+    },
+    {
+      "old": "nt_rdr_pc_modifiers(e.modifierFlags);",
+      "new": "nt_rdr_pc_modifiers(e.keyCode, e.modifierFlags);"
+    },
+    {
+      "old": "static void pad_set(int p, const void *owner, uint64_t m, int32_t lx, int32_t ly, int32_t rx, int32_t ry) {\n",
+      "new": "static void nt_rdr_prompts_raw_pad_detached(const void *owner) {\n    if (g_rdr_prompt_owner != owner) return;\n    g_rdr_prompt_owner = NULL;\n    nt_rdr_prompts_pads_changed(nil);\n}\n\nstatic void pad_set(int p, const void *owner, uint64_t m, int32_t lx, int32_t ly, int32_t rx, int32_t ry) {\n"
+    },
+    {
+      "old": "static void hidpad_detach(hid_pad *d) {   // d is already off g_hidpads\n",
+      "new": "static void hidpad_detach(hid_pad *d) {   // d is already off g_hidpads\n    nt_rdr_prompts_raw_pad_detached(d);\n"
+    },
+    {
+      "old": "static void gippad_detach(gip_pad *d) {   // d is already off g_gippads\n",
+      "new": "static void gippad_detach(gip_pad *d) {   // d is already off g_gippads\n    nt_rdr_prompts_raw_pad_detached(d);\n"
+    },
+    {
+      "old": "static void s2pad_detach(s2_pad *d) {   // d is already off g_s2pads\n",
+      "new": "static void s2pad_detach(s2_pad *d) {   // d is already off g_s2pads\n    nt_rdr_prompts_raw_pad_detached(d);\n"
+    },
+    {
+      "old": "static void jc1pad_detach(jc1_pad *d) {   // d is already off g_jc1_pads\n",
+      "new": "static void jc1pad_detach(jc1_pad *d) {   // d is already off g_jc1_pads\n    nt_rdr_prompts_raw_pad_detached(d);\n"
+    }
+  ]
+}

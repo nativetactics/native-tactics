@@ -1,0 +1,21 @@
+{
+  "file": "dm/host/hle_oe.c",
+  "replacements": [
+    {
+      "old": "// The Mac's plan for starting program `index` in this one's place, into P (an earlier plan there is freed first); 0: nothing can start, this program just ends (P holds nothing)\nstatic int oe_plan",
+      "new": "typedef enum { OE_PLAN_UNAVAILABLE, OE_PLAN_READY, OE_PLAN_ERROR } oe_plan_result;\n\n// Plan the Mac handoff. A failed preparation is reported separately from an unavailable program.\nstatic oe_plan_result oe_plan"
+    },
+    {
+      "old": "        if (!relaunch && index != cur) return 0;\n        if (!prog_plan_make(NULL, 0, -1, P, param, n, relaunch, relaunch ? 0 : dm_account_pushed_users(), call)) { prog_plan_free(P); return 0; }\n        LOG(\"%s: this program ends and starts again\", call);\n        return 1;\n    }\n    char *tsv = NULL; FILE *fp = fopen(pf, \"rb\");\n    long sz = fp && !fseek(fp, 0, SEEK_END) ? ftell(fp) : -1;   // -1: no file, or one that cannot seek\n    if (sz >= 0 && (tsv = P->tsv = calloc(1, (size_t)sz + 1))) { fseek(fp, 0, SEEK_SET); if (fread(tsv, 1, (size_t)sz, fp) != (size_t)sz) tsv[0] = 0; }\n    if (fp) fclose(fp);\n    if (!tsv) { LOG(\"[RED] %s: cannot read DM_PROGRAMS %s\", call, pf); return 0; }\n",
+      "new": "        if (!relaunch && index != cur) return OE_PLAN_UNAVAILABLE;\n        if (!prog_plan_make(NULL, 0, -1, P, param, n, relaunch, relaunch ? 0 : dm_account_pushed_users(), call)) {\n            prog_plan_free(P);\n            return OE_PLAN_ERROR;\n        }\n        LOG(\"%s: this program ends and starts again\", call);\n        return OE_PLAN_READY;\n    }\n    FILE *fp = fopen(pf, \"rb\");\n    char *tsv = NULL;\n    if (fp) {\n        long sz = !fseek(fp, 0, SEEK_END) ? ftell(fp) : -1;\n        if (sz >= 0 && !fseek(fp, 0, SEEK_SET)) {\n            tsv = P->tsv = calloc(1, (size_t)sz + 1);\n            if (tsv && fread(tsv, 1, (size_t)sz, fp) != (size_t)sz) tsv = NULL;\n        }\n        if (fclose(fp)) tsv = NULL;\n    }\n    if (!tsv) {\n        LOG(\"[RED] %s: cannot read DM_PROGRAMS %s\", call, pf);\n        prog_plan_free(P);\n        return OE_PLAN_ERROR;\n    }\n"
+    },
+    {
+      "old": "    if (hit < 0 || !prog_plan_make(rows, nr, hit, P, param, n, relaunch, (relaunch || fallback) ? 0 : dm_account_pushed_users(), call)) { prog_plan_free(P); return 0; }\n    if (relaunch) LOG(\"%s: the application starts again from its first program, %s\", call, P->exe);\n    else LOG(\"%s: this program ends, %s starts\", call, P->exe);\n    return 1;\n}\nstatic void prog_exec(void *p) {\n    const prog_plan *P = p;\n    if (P->cwd && chdir(P->cwd)) LOG(\"[RED] oe: cannot enter %s\", P->cwd);\n",
+      "new": "    if (hit < 0) {\n        prog_plan_free(P);\n        return OE_PLAN_UNAVAILABLE;\n    }\n    if (!prog_plan_make(rows, nr, hit, P, param, n, relaunch, (relaunch || fallback) ? 0 : dm_account_pushed_users(), call)) {\n        prog_plan_free(P);\n        return OE_PLAN_ERROR;\n    }\n    if (relaunch) LOG(\"%s: the application starts again from its first program, %s\", call, P->exe);\n    else LOG(\"%s: this program ends, %s starts\", call, P->exe);\n    return OE_PLAN_READY;\n}\n\n// Returning from the shutdown continuation reports a failed handoff after cleanup.\nstatic void prog_plan_failed(void *unused) { (void)unused; }\n\nstatic void prog_exec(void *p) {\n    const prog_plan *P = p;\n    if (P->cwd && chdir(P->cwd)) {\n        LOG(\"[RED] oe: cannot enter %s\", P->cwd);\n        return;\n    }\n"
+    },
+    {
+      "old": "    static prog_plan P;\n    if (oe_plan(index, param, n, relaunch, &P, call)) { dm_host_shutdown_then(what, prog_exec, &P); for (;;) pause(); }\n",
+      "new": "    static prog_plan P;\n    oe_plan_result plan = oe_plan(index, param, n, relaunch, &P, call);\n    if (plan != OE_PLAN_UNAVAILABLE) {\n        dm_host_shutdown_then(what, plan == OE_PLAN_READY ? prog_exec : prog_plan_failed, &P);\n        for (;;) pause();\n    }\n"
+    }
+  ]
+}

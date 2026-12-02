@@ -1,0 +1,37 @@
+{
+  "file": "dm/host/front_mac.m",
+  "replacements": [
+    {
+      "old": "static unsigned g_rdr_map_buttons;\n",
+      "new": "static unsigned g_rdr_map_buttons;\nstatic bool g_rdr_wheel_recapture;\n"
+    },
+    {
+      "old": "static void nt_rdr_center_wheel_cursor(void) {\n",
+      "new": "static bool nt_mouse_look_capture(void) {\n    if (CGAssociateMouseAndMouseCursorPosition(false) != kCGErrorSuccess) return false;\n    [NSCursor setHiddenUntilMouseMoves:NO];\n    [NSCursor hide];\n    nt_rdr_ui_mouse_clear();\n    g_rdr_ui_left = 0;\n    g_rdr_map_buttons = 0;\n    g_rdr_wheel_recapture = false;\n    g_mouse_look_captured = 1;\n    nt_rdr_prompts_keyboard();\n    display_sleep_touch();\n    return true;\n}\n\nstatic void nt_rdr_center_wheel_cursor(void) {\n"
+    },
+    {
+      "old": "static bool nt_mouse_look_capture(void) {\n",
+      "new": "static void nt_rdr_prompts_keyboard(void);\n\nstatic bool nt_mouse_look_capture(void) {\n"
+    },
+    {
+      "old": "static void nt_rdr_prompts_keyboard(void);\n\nstatic void nt_mouse_look_move(NSEvent *e) {\n",
+      "new": "static void nt_mouse_look_move(NSEvent *e) {\n"
+    },
+    {
+      "old": "    if (menu && g_mouse_look_captured) {\n        nt_mouse_look_release();\n        if (wheel && nt_rdr_wheel_map_active()) nt_rdr_center_wheel_cursor();\n    }\n",
+      "new": "    if (menu && !wheel) g_rdr_wheel_recapture = false;\n    if (menu && g_mouse_look_captured) {\n        g_rdr_wheel_recapture = wheel && nt_rdr_wheel_map_active();\n        nt_mouse_look_release();\n        if (g_rdr_wheel_recapture) nt_rdr_center_wheel_cursor();\n    }\n"
+    },
+    {
+      "old": "static void kbd_reset(void) {\n    [g_rdr_pause_timer invalidate];\n",
+      "new": "static void kbd_reset(void) {\n    g_rdr_wheel_recapture = false;\n    [g_rdr_pause_timer invalidate];\n"
+    },
+    {
+      "old": "            if (CGAssociateMouseAndMouseCursorPosition(false) != kCGErrorSuccess) return;\n            [NSCursor setHiddenUntilMouseMoves:NO];\n            [NSCursor hide];\n            nt_rdr_ui_mouse_clear();\n            g_rdr_ui_left = 0;\n            g_rdr_map_buttons = 0;\n            g_mouse_look_captured = 1;\n            nt_rdr_prompts_keyboard();\n            display_sleep_touch();\n            return;  // The capture click has no trigger action.\n",
+      "new": "            nt_mouse_look_capture();\n            return;  // The capture click has no trigger action.\n"
+    },
+    {
+      "old": "    [self nt_rdr_ui_mouse_event:e edge:NT_RDR_UI_MOVE];\n    if (menu) return;\n    if (g_mouse_look_enabled) { nt_mouse_look_move(e); return; }\n",
+      "new": "    [self nt_rdr_ui_mouse_event:e edge:NT_RDR_UI_MOVE];\n    if (menu) return;\n    if (g_mouse_look_enabled) {\n        if (g_rdr_wheel_recapture && g_input_on && self.window.isKeyWindow && NSApp.isActive &&\n            !s2pad_blocked() && !nt_overlay_input_blocked() && (e.deltaX || e.deltaY)) {\n            nt_mouse_look_capture();\n            return;  // This motion was collected before relative capture resumed.\n        }\n        nt_mouse_look_move(e);\n        return;\n    }\n"
+    }
+  ]
+}

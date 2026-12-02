@@ -1,0 +1,29 @@
+{
+  "file": "dm/host/front_mac.m",
+  "replacements": [
+    {
+      "old": "    push();\n}\n\nstatic void nt_mouse_look_move(NSEvent *e) {\n    if (!g_mouse_look_captured) return;\n    if (nt_rdr_mouse_active()) {\n        if (e.deltaX || e.deltaY) {\n            nt_rdr_mouse_add(e.deltaX, e.deltaY);\n            display_sleep_touch();\n        }\n        return;\n    }\n    nt_mouse_look_vector motion = nt_mouse_look_delta(g_mouse_look_config, e.deltaX, e.deltaY);\n    if (!motion.x && !motion.y) return;\n    g_mouse_look_motion = motion;\n    g_mouse_look_last_move = CACurrentMediaTime();\n    push();\n",
+      "new": "    push();\n}\n\nstatic void nt_rdr_prompts_keyboard(void);\n\nstatic void nt_mouse_look_move(NSEvent *e) {\n    if (!g_mouse_look_captured) return;\n    if (nt_rdr_mouse_active()) {\n        if (e.deltaX || e.deltaY) {\n            nt_rdr_mouse_add(e.deltaX, e.deltaY);\n            nt_rdr_prompts_keyboard();\n            display_sleep_touch();\n        }\n        return;\n    }\n    nt_mouse_look_vector motion = nt_mouse_look_delta(g_mouse_look_config, e.deltaX, e.deltaY);\n    if (!motion.x && !motion.y) return;\n    nt_rdr_prompts_keyboard();\n    g_mouse_look_motion = motion;\n    g_mouse_look_last_move = CACurrentMediaTime();\n    push();\n"
+    },
+    {
+      "old": "    }\n    return key_bit(code);\n}\nstatic void nt_rdr_prompts_keyboard(void);\nstatic int s2pad_blocked(void);\nstatic void on_key(NSEvent *e, int down) {\n    if (!g_input_on) return;\n",
+      "new": "    }\n    return key_bit(code);\n}\nstatic int s2pad_blocked(void);\nstatic void on_key(NSEvent *e, int down) {\n    if (!g_input_on) return;\n"
+    },
+    {
+      "old": "        ? e.scrollingDeltaY / (e.hasPreciseScrollingDeltas ? 12.f : 1.f) : 0;\n    context = nt_rdr_wheel_map_event(kind, button, x, y, e.deltaX, e.deltaY, scroll, now);\n    if (context == NT_RDR_MOUSE_NONE) return NO;\n\n    if (context == NT_RDR_MOUSE_MAP && kind == NT_RDR_POINTER_DOWN) g_rdr_map_buttons |= button;\n    if (g_mouse_down) { g_mouse_down = 0; dm_touch_set(NULL, 0); }\n",
+      "new": "        ? e.scrollingDeltaY / (e.hasPreciseScrollingDeltas ? 12.f : 1.f) : 0;\n    context = nt_rdr_wheel_map_event(kind, button, x, y, e.deltaX, e.deltaY, scroll, now);\n    if (context == NT_RDR_MOUSE_NONE) return NO;\n    bool pointer_move = kind == NT_RDR_POINTER_MOVE && (e.deltaX || e.deltaY);\n    bool active_move = context == NT_RDR_MOUSE_WHEEL || (g_rdr_map_buttons & button);\n    if (kind == NT_RDR_POINTER_DOWN || (pointer_move && active_move) || scroll)\n        nt_rdr_prompts_keyboard();\n\n    if (context == NT_RDR_MOUSE_MAP && kind == NT_RDR_POINTER_DOWN) g_rdr_map_buttons |= button;\n    if (g_mouse_down) { g_mouse_down = 0; dm_touch_set(NULL, 0); }\n"
+    },
+    {
+      "old": "                                     b.size.width, b.size.height, g_picture_aspect, &hit);\n    if (edge == NT_RDR_UI_DOWN) {\n        if (!nt_rdr_ui_mouse_menu_active(now)) return NO;\n        g_rdr_ui_left = 1;\n    } else if (edge == NT_RDR_UI_UP) {\n        if (!g_rdr_ui_left) return NO;\n        g_rdr_ui_left = 0;\n    }\n    nt_rdr_ui_mouse_feed(edge, inside ? hit.x / NT_MOUSE_PANEL_W : -1,\n                         inside ? hit.y / NT_MOUSE_PANEL_H : -1, now);\n",
+      "new": "                                     b.size.width, b.size.height, g_picture_aspect, &hit);\n    if (edge == NT_RDR_UI_DOWN) {\n        if (!nt_rdr_ui_mouse_menu_active(now)) return NO;\n        if (inside) nt_rdr_prompts_keyboard();\n        g_rdr_ui_left = 1;\n    } else if (edge == NT_RDR_UI_UP) {\n        if (!g_rdr_ui_left) return NO;\n        g_rdr_ui_left = 0;\n    } else if (inside && (e.deltaX || e.deltaY) && nt_rdr_ui_mouse_menu_active(now)) {\n        nt_rdr_prompts_keyboard();\n    }\n    nt_rdr_ui_mouse_feed(edge, inside ? hit.x / NT_MOUSE_PANEL_W : -1,\n                         inside ? hit.y / NT_MOUSE_PANEL_H : -1, now);\n"
+    },
+    {
+      "old": "            g_rdr_ui_left = 0;\n            g_rdr_map_buttons = 0;\n            g_mouse_look_captured = 1;\n            display_sleep_touch();\n            return;  // The capture click has no trigger action.\n        }\n        g_mouse_look_buttons |= e.type == NSEventTypeRightMouseDown ? DM_BTN_ZL : DM_BTN_ZR;\n        push();\n        return;\n",
+      "new": "            g_rdr_ui_left = 0;\n            g_rdr_map_buttons = 0;\n            g_mouse_look_captured = 1;\n            nt_rdr_prompts_keyboard();\n            display_sleep_touch();\n            return;  // The capture click has no trigger action.\n        }\n        nt_rdr_prompts_keyboard();\n        g_mouse_look_buttons |= e.type == NSEventTypeRightMouseDown ? DM_BTN_ZL : DM_BTN_ZR;\n        push();\n        return;\n"
+    },
+    {
+      "old": "            !s2pad_blocked() && !nt_overlay_input_blocked() && !nt_rdr_physical_active()) {\n            float units = nt_rdr_wheel_units(e.scrollingDeltaY, e.hasPreciseScrollingDeltas);\n            if (units) {\n                if (mini == NT_RDR_MINIUI_EULA) nt_rdr_eula_wheel(units);\n                else nt_rdr_menu_wheel(units, mini);\n                display_sleep_touch();\n            }\n        }\n",
+      "new": "            !s2pad_blocked() && !nt_overlay_input_blocked() && !nt_rdr_physical_active()) {\n            float units = nt_rdr_wheel_units(e.scrollingDeltaY, e.hasPreciseScrollingDeltas);\n            if (units) {\n                if (mini == NT_RDR_MINIUI_EULA) {\n                    nt_rdr_eula_wheel(units);\n                    nt_rdr_prompts_keyboard();\n                } else nt_rdr_menu_wheel(units, mini);\n                display_sleep_touch();\n            }\n        }\n"
+    }
+  ]
+}

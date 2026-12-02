@@ -1,0 +1,37 @@
+{
+  "file": "dm/host/front_mac.m",
+  "replacements": [
+    {
+      "old": "static bool nt_rdr_prepare_pointer(void) {\n    if (strcmp(DM_GAME_ID, NT_RDR_TITLE_ID)) return false;\n    uint64_t now = now_ns();\n    bool menu = nt_rdr_miniui_blocks_capture(nt_rdr_miniui_mode()) ||\n                nt_rdr_menu(now) != NT_RDR_MENU_NONE ||\n                nt_rdr_wheel_map_context(now) == NT_RDR_MOUSE_WHEEL;\n    if (menu && g_mouse_look_captured) nt_mouse_look_release();\n    return menu;\n}\n",
+      "new": "static void nt_rdr_center_wheel_cursor(void) {\n    NSView *view = g_win.contentView;\n    NSScreen *screen = g_win.screen;\n    if (!view || !screen || !g_win.isKeyWindow || !NSApp.isActive) return;\n    NSNumber *number = screen.deviceDescription[@\"NSScreenNumber\"];\n    if (!number) return;\n    NSPoint middle = NSMakePoint(NSMidX(view.bounds), NSMidY(view.bounds));\n    NSPoint point = [view convertPoint:middle toView:nil];\n    NSRect location = [g_win convertRectToScreen:NSMakeRect(point.x, point.y, 0, 0)];\n    NSRect frame = screen.frame;\n    if (NSPointInRect(location.origin, frame)) {\n        CGDisplayMoveCursorToPoint(number.unsignedIntValue,\n            CGPointMake(location.origin.x - NSMinX(frame), NSMaxY(frame) - location.origin.y));\n    }\n}\n\nstatic bool nt_rdr_prepare_pointer(void) {\n    if (strcmp(DM_GAME_ID, NT_RDR_TITLE_ID)) return false;\n    uint64_t now = now_ns();\n    bool wheel = nt_rdr_wheel_map_context(now) == NT_RDR_MOUSE_WHEEL;\n    bool menu = wheel || nt_rdr_miniui_blocks_capture(nt_rdr_miniui_mode()) ||\n                nt_rdr_menu(now) != NT_RDR_MENU_NONE;\n    if (menu && g_mouse_look_captured) {\n        nt_mouse_look_release();\n        if (wheel && nt_rdr_wheel_map_active()) nt_rdr_center_wheel_cursor();\n    }\n    return menu;\n}\n"
+    },
+    {
+      "old": "    if (context == NT_RDR_MOUSE_NONE || (kind == NT_RDR_POINTER_DOWN && !button) ||\n        kind == NT_RDR_POINTER_UP) return NO;\n\n    if (g_mouse_look_captured) nt_mouse_look_release();\n    NSRect bounds = self.bounds;\n",
+      "new": "    if (context == NT_RDR_MOUSE_NONE) return NO;\n    if (context == NT_RDR_MOUSE_WHEEL) {\n        // Tab/L release applies the guest selection. A click must not reach SWF or fire a weapon.\n        if (g_mouse_look_captured) {\n            nt_rdr_prepare_pointer();\n            return YES;  // This event predates recentering; its position belongs to the old capture.\n        }\n        if (kind != NT_RDR_POINTER_MOVE) return YES;\n    }\n    if ((kind == NT_RDR_POINTER_DOWN && !button) || kind == NT_RDR_POINTER_UP) return NO;\n\n    if (g_mouse_look_captured) nt_mouse_look_release();\n    NSRect bounds = self.bounds;\n"
+    },
+    {
+      "old": "    if (!g_rdr_map_buttons && !NSPointInRect(p, bounds)) return NO;\n",
+      "new": "    const bool inside_picture = fabsf(x) <= g_picture_aspect && fabsf(y) <= 1.f;\n    const bool dragging_map = context == NT_RDR_MOUSE_MAP && kind == NT_RDR_POINTER_MOVE &&\n                              (g_rdr_map_buttons & button);\n    if (!inside_picture && !dragging_map) return YES;\n"
+    },
+    {
+      "old": "    if (!g_mouse_look_captured && !g_rdr_map_buttons) nt_rdr_wheel_map_clear();\n",
+      "new": "    if (!g_mouse_look_captured && !g_rdr_map_buttons &&\n        nt_rdr_wheel_map_context(now_ns()) != NT_RDR_MOUSE_WHEEL) nt_rdr_wheel_map_clear();\n"
+    },
+    {
+      "old": "- (void)mouseDown:(NSEvent *)e {\n    bool menu = nt_rdr_prepare_pointer();\n    if ([self nt_rdr_wheel_map_event:e kind:NT_RDR_POINTER_DOWN]) return;\n",
+      "new": "- (void)mouseDown:(NSEvent *)e {\n    if ([self nt_rdr_wheel_map_event:e kind:NT_RDR_POINTER_DOWN]) return;\n    bool menu = nt_rdr_prepare_pointer();\n"
+    },
+    {
+      "old": "- (void)mouseUp:(NSEvent *)e {\n    bool menu = nt_rdr_prepare_pointer();\n    if ([self nt_rdr_wheel_map_event:e kind:NT_RDR_POINTER_UP]) return;\n",
+      "new": "- (void)mouseUp:(NSEvent *)e {\n    if ([self nt_rdr_wheel_map_event:e kind:NT_RDR_POINTER_UP]) return;\n    bool menu = nt_rdr_prepare_pointer();\n"
+    },
+    {
+      "old": "- (void)mouseMoved:(NSEvent *)e {\n    bool menu = nt_rdr_prepare_pointer();\n    if ([self nt_rdr_wheel_map_event:e kind:NT_RDR_POINTER_MOVE]) return;\n",
+      "new": "- (void)mouseMoved:(NSEvent *)e {\n    if ([self nt_rdr_wheel_map_event:e kind:NT_RDR_POINTER_MOVE]) return;\n    bool menu = nt_rdr_prepare_pointer();\n"
+    },
+    {
+      "old": "- (void)mouseDragged:(NSEvent *)e {\n    bool menu = nt_rdr_prepare_pointer();\n    if ([self nt_rdr_wheel_map_event:e kind:NT_RDR_POINTER_MOVE]) return;\n",
+      "new": "- (void)mouseDragged:(NSEvent *)e {\n    if ([self nt_rdr_wheel_map_event:e kind:NT_RDR_POINTER_MOVE]) return;\n    bool menu = nt_rdr_prepare_pointer();\n"
+    }
+  ]
+}

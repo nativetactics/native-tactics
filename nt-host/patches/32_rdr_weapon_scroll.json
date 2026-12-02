@@ -1,0 +1,33 @@
+{
+  "file": "dm/host/front_mac.m",
+  "replacements": [
+    {
+      "old": "        if (kind != NT_RDR_POINTER_MOVE) return YES;\n",
+      "new": "        if (kind == NT_RDR_POINTER_SCROLL && e.momentumPhase != NSEventPhaseNone) return YES;\n        if (kind != NT_RDR_POINTER_MOVE && kind != NT_RDR_POINTER_SCROLL) return YES;\n"
+    }
+  ],
+  "additional_files": [
+    {
+      "file": "dm/host/hle_hid.c",
+      "replacements": [
+        {
+          "old": "#include \"nt_game_title.h\"\n",
+          "new": "#include \"nt_game_title.h\"\n#include \"nt_rdr_wheel_map.h\"\n"
+        },
+        {
+          "old": "        b = kbd_b | pad_b | sc_b;\n",
+          "new": "        b = kbd_b | pad_b | sc_b;\n#if TARGET_OS_OSX\n        int cycle = nt_rdr_wheel_cycle(now_ns(), (b & DM_BTN_L) && !atomic_load(&g_hold),\n                                       (b & (DM_BTN_LEFT | DM_BTN_RIGHT)) != 0);\n        if (cycle) b |= cycle > 0 ? DM_BTN_LEFT : DM_BTN_RIGHT;\n#endif\n"
+        }
+      ]
+    },
+    {
+      "file": "dm/host/tests/t_hid.c",
+      "replacements": [
+        {
+          "old": "bool nt_rdr_pc_keys_active(void) { return test_rdr_input; }\n",
+          "new": "bool nt_rdr_pc_keys_active(void) { return test_rdr_input; }\nint nt_rdr_wheel_cycle(uint64_t now, bool wheel_held, bool direction_held) {\n    (void)now; (void)wheel_held; (void)direction_held; return 0;\n}\n"
+        }
+      ]
+    }
+  ]
+}

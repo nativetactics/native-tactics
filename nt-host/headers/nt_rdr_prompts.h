@@ -31,6 +31,7 @@ static inline NtRdrPromptMode nt_rdr_prompt_mode_for_hid_vendor(int vendor_id) {
 }
 
 bool nt_rdr_prompts_auto(void);
+NtRdrPromptMode nt_rdr_prompts_current(void);
 void nt_rdr_prompts_device(bool sony);
 void nt_rdr_prompts_set_kbm(void);
 
@@ -49,6 +50,7 @@ static void nt_rdr_prompts_start(NtRdrPromptMode mode) {
 }
 
 bool nt_rdr_prompts_auto(void) { return atomic_load(&g_nt_rdr_prompts_auto); }
+NtRdrPromptMode nt_rdr_prompts_current(void) { return atomic_load(&g_nt_rdr_prompts_active); }
 
 void nt_rdr_prompts_device(bool sony) {
     if (nt_rdr_prompts_auto())

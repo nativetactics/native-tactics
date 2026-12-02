@@ -1,0 +1,32 @@
+{
+  "file": "dm/host/tests/t_oe.c",
+  "replacements": [
+    {
+      "old": "#include <sys/wait.h>\n",
+      "new": "#include <sys/wait.h>\n#include <sys/stat.h>\n"
+    },
+    {
+      "old": "void dm_host_shutdown_then(const char *why, void (*then)(void *), void *arg) { (void)why; (void)then; (void)arg; }   // oe_start, which never returns: this test checks its plan (oe_plan)\nvoid dm_host_shutdown(const char *why) { (void)why; }\n",
+      "new": "void dm_cheats_exit(void) {}\nvoid dm_gfx_quit(int wait_ms) { (void)wait_ms; }\nvoid hlecount_flush(void) {}\nvoid dm_rec_finish(void) {}\n"
+    },
+    {
+      "old": "int main(void) {\n    unsetenv(\"DM_OE_SCRIPT\"); reset();\n",
+      "new": "static int lifecycle_child(const char *mode) {\n    alarm(5);\n    if (!strcmp(mode, \"restart\") && getenv(\"DM_LAUNCH_PARAM\"))\n        return file_is(getenv(\"DM_LAUNCH_PARAM\"), \"oe\", 2) ? 42 : 99;\n    unsetenv(\"DM_PROGRAMS\");\n    unsetenv(\"DM_EXEC_OUT\");\n    unsetenv(\"DM_LAUNCH_PARAM\");\n    if (!strcmp(mode, \"quit\")) dm_host_shutdown(\"test quit\");\n    if (!strcmp(mode, \"table\")) setenv(\"DM_PROGRAMS\", \"nonexistent.tsv\", 1);\n    if (!strcmp(mode, \"cannot-write\") && mkdir(\"launch_param.bin\", 0700)) return 98;\n    int current = (int)(DM_GAME_PROGRAM_ID & 0xfff);\n    if (!strcmp(mode, \"unavailable\")) dm_oe_execute(current + 1, NULL, 0);\n    dm_oe_execute(current, \"oe\", 2);\n    return 99;\n}\n\nstatic void lifecycle_checks(void) {\n    char dir[] = \"/tmp/t_oe_exit.XXXXXX\", self[4096], param[4200];\n    uint32_t size = sizeof self;\n    if (_NSGetExecutablePath(self, &size) || !mkdtemp(dir)) { CHECK(0, \"handoff scratch directory\"); return; }\n    const struct { const char *mode; int status; } cases[] = {\n        {\"cannot-write\", 1}, {\"table\", 1}, {\"unavailable\", 0}, {\"quit\", 0}, {\"restart\", 42},\n    };\n    snprintf(param, sizeof param, \"%s/launch_param.bin\", dir);\n    unsetenv(\"DM_LAUNCH_PARAM\");\n    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {\n        fflush(stdout);\n        pid_t child = fork();\n        if (!child) {\n            if (chdir(dir)) _exit(97);\n            execl(self, self, \"--lifecycle\", cases[i].mode, (char *)NULL);\n            _exit(97);\n        }\n        int status = 0;\n        CHECK(child > 0 && waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == cases[i].status,\n              cases[i].mode);\n        if (rmdir(param)) unlink(param);\n    }\n    rmdir(dir);\n}\n\nint main(int argc, char **argv) {\n    if (argc == 3 && !strcmp(argv[1], \"--lifecycle\")) return lifecycle_child(argv[2]);\n    unsetenv(\"DM_OE_SCRIPT\"); reset();\n"
+    },
+    {
+      "old": "    plan_checks();\n",
+      "new": "    plan_checks();\n    lifecycle_checks();\n"
+    }
+  ],
+  "additional_files": [
+    {
+      "file": "dm/host/tests/Makefile",
+      "replacements": [
+        {
+          "old": "$(B)/t_oe: t_oe.c ../hle_oe.c ../hle.h ../dm.h $(GAME_H) | $(B)\n\t$(CLANG) -O1 -Wno-unused-function -I.. $(GINC) -o $@ t_oe.c\n",
+          "new": "$(B)/t_oe: t_oe.c ../hle_oe.c ../hle_lifecycle.c ../hle.h ../dm.h $(GAME_H) | $(B)\n\t$(CLANG) -O1 -fblocks -Wno-unused-function -I.. $(GINC) -o $@ t_oe.c ../hle_lifecycle.c\n"
+        }
+      ]
+    }
+  ]
+}

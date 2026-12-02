@@ -1,0 +1,46 @@
+{
+  "file": "dm/games/01007820196A6000/patches.py",
+  "replacements": [
+    {
+      "old": "_rdr_wheel_map_sites = (\n    (0xe4452c, '8108241ee028211e'),\n    (0x12fd8fc, '1b000014'),\n    (0x12fd964, '4091800f0103231e'),\n)\n",
+      "new": "_rdr_wheel_map_sites = (\n    (0xe4452c, '8108241ee028211e'),\n    (0x12fd8fc, '1b000014'),\n    (0x12fd964, '4091800f0103231e'),\n    (0x12fdd2c, '5a430191'),\n    (0x12fe8fc, 'cf000014'),\n)\n"
+    },
+    {
+      "old": "    neutral, scaled = (site for site, _ in _rdr_wheel_map_sites[1:])\n",
+      "new": "    neutral, scaled, map_cursor_site, wp_retarget_site = (site for site, _ in _rdr_wheel_map_sites[1:])\n"
+    },
+    {
+      "old": "    ctx.put(neutral, [B(neutral, common)], 'Native Tactics: map mouse input with neutral stick')\n    ctx.put(scaled, [B(scaled, stub.start)], 'Native Tactics: map mouse input with active stick')\n",
+      "new": "    ctx.put(neutral, [B(neutral, common)], 'Native Tactics: map mouse input with neutral stick')\n    ctx.put(scaled, [B(scaled, stub.start)], 'Native Tactics: map mouse input with active stick')\n\n    cursor_slot = _rdr_host_slot(ctx, b'NTRDRMCP')\n    def map_cursor(stub):\n        # Original guest sp is at sp + local + 16. centerX=[sp+0x30], centerY=[sp+0x38], mapHeight=s11.\n        # x21+0xbe0 = g_MapCursorPos (0x4d9fbbe0), 0x4d9d9b70 = g_MapCursorPosTarget, x19+0x58 = cursorAlpha.\n        frame = local + 16\n        stub.emit(_rdr_stack_word(8, frame + 0x30, True), _rdr_stack_word(8, local))\n        stub.emit(_rdr_stack_word(8, frame + 0x38, True), _rdr_stack_word(8, local + 4))\n        stub.emit(0xbd000000 | (((local + 8) // 4) << 10) | (31 << 5) | 11)  # str s11, [sp, local+8]\n        stub.emit(ADDI(0, 21, 0xbe0))\n        stub.address(1, 0x4d9d9b70)\n        stub.emit(ADDI(2, 19, 0x58), ADDI(3, 31, local), BLR(16))\n    stub = _RdrStub(ctx.here())\n    _rdr_host_hook(stub, cursor_slot, local + 16, map_cursor)\n    stub.emit(0x9101435a)  # displaced add x26, x26, #0x50\n    stub.emit(B(stub.here(), map_cursor_site + 4))\n    _rdr_emit(ctx, stub)\n    ctx.put(map_cursor_site, [B(map_cursor_site, stub.start)], 'Native Tactics: map mouse cursor projection')\n\n    retarget_slot = _rdr_host_slot(ctx, b'NTRDRWPT')\n    stub = _RdrStub(ctx.here())\n    stub.emit(STP_PRE(16, 17, 31, -16))\n    stub.address(16, retarget_slot)\n    stub.emit(LDRX(16, 16, 0))\n    stub.branch(lambda pc, dst: _rdr_cbz(pc, dst) | 0x80000010, 'wpt_skip')  # cbz x16, wpt_skip\n    stub.emit(LDP_POST(16, 17, 31, 16))\n    _rdr_save(stub, local)\n    stub.address(16, retarget_slot)\n    stub.emit(LDRX(16, 16, 0), BLR(16))\n    stub.branch(_rdr_cbz, 'wpt_toggle_off')\n    _rdr_restore(stub)\n    stub.emit(ADDI(31, 31, local))\n    stub.emit(B(stub.here(), 0x12fe90c))\n    stub.mark('wpt_toggle_off')\n    _rdr_restore(stub)\n    stub.emit(ADDI(31, 31, local))\n    stub.emit(B(stub.here(), 0x12fec38))\n    stub.mark('wpt_skip')\n    stub.emit(LDP_POST(16, 17, 31, 16))\n    stub.emit(B(stub.here(), 0x12fec38))\n    _rdr_emit(ctx, stub)\n    ctx.put(wp_retarget_site, [B(wp_retarget_site, stub.start)], 'Native Tactics: map mouse waypoint move')\n"
+    }
+  ],
+  "additional_files": [
+    {
+      "file": "dm/host/loader.c",
+      "replacements": [
+        {
+          "old": "static void nt_rdr_map_hook(const uint8_t sticks[4], NtRdrMapInput *input) {\n    if (nt_rdr_map_sample(now_ns(), sticks, input))\n        dispatch_async_f(dispatch_get_main_queue(), NULL, nt_rdr_menu_opened);\n}\n\nstatic void nt_rdr_wheel_map_post_load(void) {\n    bool pointer = nt_rdr_wheel_map_enabled(getenv(\"DM_RDR_WHEEL_MAP_MOUSE\"), getenv(\"DM_RDR_UI_MOUSE\"));\n    if ((!pointer && !nt_rdr_menu_tracking_requested()) || !nt_rdr_is_107()) return;\n    const NtRdrHostHook hooks[] = {\n        {\"NTRDRWHL\", (uintptr_t)nt_rdr_wheel_hook},\n        {\"NTRDRMAP\", (uintptr_t)nt_rdr_map_hook},\n    };\n    uint8_t *slots[sizeof hooks / sizeof hooks[0]] = {0};\n    if (!nt_rdr_bind(hooks, sizeof slots / sizeof slots[0], slots)) {\n        LOG(\"rdr wheel/map mouse: callback slots unavailable\");\n        return;\n    }\n    atomic_store(&g_nt_rdr_wheel_map_active, pointer);\n}",
+          "new": "static void nt_rdr_map_hook(const uint8_t sticks[4], NtRdrMapInput *input) {\n    if (nt_rdr_map_sample(now_ns(), sticks, input))\n        dispatch_async_f(dispatch_get_main_queue(), NULL, nt_rdr_menu_opened);\n}\n\nstatic void nt_rdr_map_cursor_hook(float cursor_pos[2], float cursor_target[2],\n                                   float *cursor_alpha, const float center_and_height[3]) {\n    nt_rdr_map_cursor_sample(now_ns(), cursor_pos, cursor_target, cursor_alpha, center_and_height);\n}\n\nstatic int nt_rdr_map_waypoint_retarget_hook(void) {\n    return nt_rdr_map_waypoint_retarget(now_ns());\n}\n\nstatic void nt_rdr_wheel_map_post_load(void) {\n    bool pointer = nt_rdr_wheel_map_enabled(getenv(\"DM_RDR_WHEEL_MAP_MOUSE\"), getenv(\"DM_RDR_UI_MOUSE\"));\n    if ((!pointer && !nt_rdr_menu_tracking_requested()) || !nt_rdr_is_107()) return;\n    const NtRdrHostHook hooks[] = {\n        {\"NTRDRWHL\", (uintptr_t)nt_rdr_wheel_hook},\n        {\"NTRDRMAP\", (uintptr_t)nt_rdr_map_hook},\n    };\n    uint8_t *slots[sizeof hooks / sizeof hooks[0]] = {0};\n    if (!nt_rdr_bind(hooks, sizeof slots / sizeof slots[0], slots)) {\n        LOG(\"rdr wheel/map mouse: callback slots unavailable\");\n        return;\n    }\n    if (pointer) {\n        const NtRdrHostHook wp_hooks[] = {\n            {\"NTRDRMCP\", (uintptr_t)nt_rdr_map_cursor_hook},\n            {\"NTRDRWPT\", (uintptr_t)nt_rdr_map_waypoint_retarget_hook},\n        };\n        uint8_t *wp_slots[sizeof wp_hooks / sizeof wp_hooks[0]] = {0};\n        if (nt_rdr_bind(wp_hooks, sizeof wp_slots / sizeof wp_slots[0], wp_slots)) {\n            LOG(\"rdr map waypoint: cursor projection and retarget hooks bound\");\n        }\n    }\n    atomic_store(&g_nt_rdr_wheel_map_active, pointer);\n}"
+        }
+      ]
+    },
+    {
+      "file": "dm/host/hle_hid.c",
+      "replacements": [
+        {
+          "old": "        int cycle = nt_rdr_wheel_cycle(now_ns(), (b & DM_BTN_L) && !atomic_load(&g_hold),\n                                       (b & (DM_BTN_LEFT | DM_BTN_RIGHT)) != 0);\n        if (cycle) b |= cycle > 0 ? DM_BTN_LEFT : DM_BTN_RIGHT;\n",
+          "new": "        int cycle = nt_rdr_wheel_cycle(now_ns(), (b & DM_BTN_L) && !atomic_load(&g_hold),\n                                       (b & (DM_BTN_LEFT | DM_BTN_RIGHT)) != 0);\n        if (cycle) b |= cycle > 0 ? DM_BTN_LEFT : DM_BTN_RIGHT;\n        if (nt_rdr_map_waypoint_click(now_ns())) b |= DM_BTN_A;\n"
+        }
+      ]
+    },
+    {
+      "file": "dm/host/tests/t_hid.c",
+      "replacements": [
+        {
+          "old": "int nt_rdr_wheel_cycle(uint64_t now, bool wheel_held, bool direction_held) {\n    (void)now; (void)wheel_held; (void)direction_held; return 0;\n}\n",
+          "new": "int nt_rdr_wheel_cycle(uint64_t now, bool wheel_held, bool direction_held) {\n    (void)now; (void)wheel_held; (void)direction_held; return 0;\n}\nbool nt_rdr_map_waypoint_click(uint64_t now) { (void)now; return false; }\n"
+        }
+      ]
+    }
+  ]
+}

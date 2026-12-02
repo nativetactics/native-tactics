@@ -1,0 +1,37 @@
+{
+  "file": "dm/host/front_mac.m",
+  "replacements": [
+    {
+      "old": "    if (nt_rdr_miniui_mode() == NT_RDR_MINIUI_EULA) nt_rdr_eula_wheel_clear();\n",
+      "new": "    if (nt_rdr_miniui_mode() == NT_RDR_MINIUI_EULA) nt_rdr_eula_wheel_clear();\n    nt_rdr_map_toggle_clear();\n"
+    },
+    {
+      "old": "    if (rdr_pc && c == 53 && down) {\n",
+      "new": "    if (rdr_pc && c == 46 && down) {\n        if (s2pad_blocked()) return;\n        if (g_mouse_look_captured) nt_mouse_look_release();\n        uint64_t now = now_ns();\n        nt_rdr_prompts_keyboard();\n        nt_rdr_map_toggle_trigger(now, mini, menu, nt_rdr_wheel_map_context(now) == NT_RDR_MOUSE_MAP);\n        return;\n    }\n    if (rdr_pc && c == 53 && down) {\n"
+    }
+  ],
+  "additional_files": [
+    {
+      "file": "dm/host/hle_hid.c",
+      "replacements": [
+        {
+          "old": "#include \"nt_rdr_wheel_map.h\"\n",
+          "new": "#include \"nt_rdr_wheel_map.h\"\n#include \"nt_rdr_pc_keys.h\"\n"
+        },
+        {
+          "old": "        if (nt_rdr_map_waypoint_click(now_ns())) b |= DM_BTN_A;\n",
+          "new": "        uint64_t rdr_now = now_ns();\n        if (nt_rdr_map_waypoint_click(rdr_now)) b |= DM_BTN_A;\n        b |= nt_rdr_map_toggle_buttons(rdr_now, nt_rdr_fui_mode(),\n                                       nt_rdr_wheel_map_context(rdr_now) == NT_RDR_MOUSE_MAP,\n                                       nt_rdr_physical_active());\n"
+        }
+      ]
+    },
+    {
+      "file": "dm/host/tests/t_hid.c",
+      "replacements": [
+        {
+          "old": "bool nt_rdr_map_waypoint_click(uint64_t now) { (void)now; return false; }\n",
+          "new": "bool nt_rdr_map_waypoint_click(uint64_t now) { (void)now; return false; }\nNtRdrMenu nt_rdr_fui_mode(void) { return NT_RDR_MENU_NONE; }\nNtRdrMouseContext nt_rdr_wheel_map_context(uint64_t now) { (void)now; return NT_RDR_MOUSE_NONE; }\nuint64_t nt_rdr_map_toggle_buttons(uint64_t now, NtRdrMenu menu, bool on_map, bool pad_active) {\n    (void)now; (void)menu; (void)on_map; (void)pad_active; return 0;\n}\n"
+        }
+      ]
+    }
+  ]
+}

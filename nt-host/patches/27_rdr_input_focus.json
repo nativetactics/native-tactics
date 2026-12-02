@@ -1,0 +1,33 @@
+{
+  "file": "dm/host/hle_hid.c",
+  "replacements": [
+    {
+      "old": "bool nt_rdr_physical_active(void) {\n",
+      "new": "void nt_rdr_clear_front_edges(void) {\n    atomic_store(&g_latch, 0);  // Cancel unconsumed keyboard/mouse presses from the old Mac focus.\n}\n\nbool nt_rdr_physical_active(void) {\n"
+    }
+  ],
+  "additional_files": [
+    {
+      "file": "dm/host/front_mac.m",
+      "replacements": [
+        {
+          "old": "    kbd_reset();\n    if (g_mouse_down) { g_mouse_down = 0; dm_touch_set(NULL, 0); }\n",
+          "new": "    kbd_reset();\n    if (!strcmp(DM_GAME_ID, NT_RDR_TITLE_ID)) nt_rdr_clear_front_edges();\n    if (g_mouse_down) { g_mouse_down = 0; dm_touch_set(NULL, 0); }\n"
+        }
+      ]
+    },
+    {
+      "file": "dm/host/tests/t_hid.c",
+      "replacements": [
+        {
+          "old": "int main(void) {\n",
+          "new": "#if TARGET_OS_OSX\n// The runtime gets these flags from the AppKit front end, absent from this HID test.\nint nt_rdr_mouse_active(void) { return 0; }\nstatic bool test_rdr_input;\nbool nt_rdr_pc_keys_active(void) { return test_rdr_input; }\n#endif\n\nint main(void) {\n"
+        },
+        {
+          "old": "    t_bind_gap();\n",
+          "new": "    t_bind_gap();\n#if TARGET_OS_OSX\n    dm_pad_set_player(0, 0, 0, 0, 0, 0);\n    dm_pad_set_player(1, 0, 0, 0, 0, 0);\n    CHECK(!nt_rdr_camera_pad_active(), \"RDR: idle pad does not own the camera\");\n    g_mode = 1;\n    ids((uint32_t[]){0, 1}, 2);\n    dm_pad_players(3);\n    dm_pad_set_player(1, DM_BTN_ZR, 0, 0, DM_STICK_MAX, 0);\n    dm_pad_set_player(0, DM_BTN_A, DM_STICK_MAX, 0, 0, 0);\n    CHECK(!nt_rdr_camera_pad_active(), \"RDR: P1 movement, buttons and P2 aim leave the mouse available\");\n    ids((uint32_t[]){0}, 1);\n    CHECK(nt_rdr_camera_pad_active(), \"RDR: a pad merged by the game into player 1 can own its camera\");\n    ids((uint32_t[]){0, 1}, 2);\n    dm_pad_set_player(0, 0, 0, 0, 0, -DM_STICK_MAX);\n    CHECK(nt_rdr_camera_pad_active(), \"RDR: P1 right stick owns the camera while deflected\");\n    dm_pad_set_player(0, 0, 0, 0, 0, 0);\n    dm_pad_set_player(1, 0, 0, 0, 0, 0);\n    dm_pad_set_player(0, DM_BTN_A, 12000, 0, 0, 0);\n    test_rdr_input = true;\n    dm_input_set(DM_BTN_ZL | DM_BTN_ZR, 0, 24000, 1000, 0);\n    NpadState mixed = npad_of(0, STYLE_FULLKEY);\n    CHECK((mixed.buttons & 0xffff) == (DM_BTN_A | DM_BTN_ZL | DM_BTN_ZR) &&\n          mixed.lx == 12000 && !mixed.ly && mixed.rx == 1000,\n          \"RDR: pad movement preserves mouse aim/fire and arbitrates stick pairs independently\");\n    test_rdr_input = false;\n    dm_input_set(0, 0, 0, 0, 0);\n    dm_pad_set_player(0, 0, 0, 0, 0, 0);\n    dm_pad_players(0);\n    g_mode = 1;\n    buttons_of(0, STYLE_FULLKEY);\n    dm_input_set(DM_BTN_ZR, 0, 0, 0, 0);\n    dm_input_set(0, 0, 0, 0, 0);\n    script_set(DM_BTN_B, 0, 0, 0, 0);\n    nt_rdr_clear_front_edges();\n    CHECK(buttons_of(0, STYLE_FULLKEY) == DM_BTN_B, \"RDR: focus loss cancels a front-end click while preserving scripted input\");\n    script_set(0, 0, 0, 0, 0);\n    dm_input_set(DM_BTN_ZR, 0, 0, 0, 0);\n    dm_input_set(0, 0, 0, 0, 0);\n    CHECK(buttons_of(0, STYLE_FULLKEY) == DM_BTN_ZR, \"RDR: a new quick click still reaches the game\");\n#endif\n"
+        }
+      ]
+    }
+  ]
+}
