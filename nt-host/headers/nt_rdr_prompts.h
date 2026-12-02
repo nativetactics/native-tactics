@@ -24,18 +24,28 @@ static inline bool nt_rdr_prompt_sony(const char *name) {
                     !strcasecmp(name, "PlayStation") || !strcasecmp(name, "Sony Interactive Entertainment"));
 }
 
+static inline NtRdrPromptMode nt_rdr_prompt_mode_for_hid_vendor(int vendor_id) {
+    if (vendor_id == 0x054C) return NT_RDR_PROMPTS_PS4;
+    if (vendor_id == 0x057E) return NT_RDR_PROMPTS_SWITCH;
+    return NT_RDR_PROMPTS_KBM;
+}
+
 bool nt_rdr_prompts_auto(void);
 void nt_rdr_prompts_device(bool sony);
 void nt_rdr_prompts_set_kbm(void);
 
 #ifdef NT_RDR_PROMPTS_OWNER
+__attribute__((weak)) int nt_rdr_prompts_detect_hid_vendor(void) { return 0; }
 static atomic_bool g_nt_rdr_prompts_auto;
 static _Atomic NtRdrPromptMode g_nt_rdr_prompts_active;
 static _Atomic uintptr_t g_nt_rdr_ps4_font, g_nt_rdr_kbm_font;
 
 static void nt_rdr_prompts_start(NtRdrPromptMode mode) {
     atomic_store(&g_nt_rdr_prompts_auto, mode == NT_RDR_PROMPTS_AUTO);
-    atomic_store(&g_nt_rdr_prompts_active, mode == NT_RDR_PROMPTS_AUTO ? NT_RDR_PROMPTS_KBM : mode);
+    NtRdrPromptMode initial = mode == NT_RDR_PROMPTS_AUTO
+        ? nt_rdr_prompt_mode_for_hid_vendor(nt_rdr_prompts_detect_hid_vendor())
+        : mode;
+    atomic_store(&g_nt_rdr_prompts_active, initial);
 }
 
 bool nt_rdr_prompts_auto(void) { return atomic_load(&g_nt_rdr_prompts_auto); }

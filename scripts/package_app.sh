@@ -80,6 +80,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <key>CFBundleLocalizations</key><array><string>ru</string><string>en</string></array>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSLocalNetworkUsageDescription</key><string>Find a nearby Native Tactics host and join its video and P2 controller session.</string>
+<key>NSBluetoothAlwaysUsageDescription</key><string>Allow games launched from Native Tactics to connect to Bluetooth controllers (including Switch 2 controllers).</string>
 <key>NSBonjourServices</key><array><string>_nativetactics._tcp</string></array>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>

@@ -25,6 +25,12 @@ int main(void) {
     assert(!nt_rdr_prompt_sony("Switch Pro Controller"));
     assert(!nt_rdr_prompt_sony("Joy-Con (L)"));
 
+    // Synchronous HID vendor ID detection at startup (0x054C Sony, 0x057E Nintendo, 0/other KBM)
+    assert(nt_rdr_prompt_mode_for_hid_vendor(0x054C) == NT_RDR_PROMPTS_PS4);
+    assert(nt_rdr_prompt_mode_for_hid_vendor(0x057E) == NT_RDR_PROMPTS_SWITCH);
+    assert(nt_rdr_prompt_mode_for_hid_vendor(0x045E) == NT_RDR_PROMPTS_KBM);
+    assert(nt_rdr_prompt_mode_for_hid_vendor(0) == NT_RDR_PROMPTS_KBM);
+
     assert(!nt_rdr_prompts_auto());
     nt_rdr_prompts_start(NT_RDR_PROMPTS_AUTO);
     assert(nt_rdr_prompts_auto());

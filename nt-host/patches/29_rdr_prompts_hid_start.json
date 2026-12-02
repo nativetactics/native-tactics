@@ -1,0 +1,9 @@
+{
+  "file": "dm/host/front_mac.m",
+  "replacements": [
+    {
+      "old": "static void nt_rdr_prompts_keyboard(void);\n",
+      "new": "static void nt_rdr_prompts_keyboard(void);\nint nt_rdr_prompts_detect_hid_vendor(void) {\n    int found = 0;\n    IOHIDManagerRef mgr = IOHIDManagerCreate(kCFAllocatorDefault, kIOHIDOptionsTypeNone);\n    if (!mgr) return 0;\n    NSDictionary *gp = @{ @(kIOHIDDeviceUsagePageKey): @(kHIDPage_GenericDesktop), @(kIOHIDDeviceUsageKey): @(kHIDUsage_GD_GamePad) };\n    NSDictionary *ma = @{ @(kIOHIDDeviceUsagePageKey): @(kHIDPage_GenericDesktop), @(kIOHIDDeviceUsageKey): @(kHIDUsage_GD_MultiAxisController) };\n    IOHIDManagerSetDeviceMatchingMultiple(mgr, (__bridge CFArrayRef)@[gp, ma]);\n    if (IOHIDManagerOpen(mgr, kIOHIDOptionsTypeNone) == kIOReturnSuccess) {\n        CFSetRef devs = IOHIDManagerCopyDevices(mgr);\n        if (devs) {\n            for (id d in (__bridge NSSet *)devs) {\n                int vid = [(__bridge NSNumber *)IOHIDDeviceGetProperty((__bridge IOHIDDeviceRef)d, CFSTR(kIOHIDVendorIDKey)) intValue];\n                if (vid == 0x054C) { found = 0x054C; break; }\n                if (vid == 0x057E && found == 0) found = 0x057E;\n            }\n            CFRelease(devs);\n        }\n        IOHIDManagerClose(mgr, kIOHIDOptionsTypeNone);\n    }\n    CFRelease(mgr);\n    return found;\n}\n"
+    }
+  ]
+}
