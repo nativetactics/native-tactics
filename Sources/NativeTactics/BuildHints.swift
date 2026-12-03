@@ -68,7 +68,8 @@ enum BuildHints {
         return Paths.sub("staging").appendingPathComponent("\(base).\(id).building.app").path
     }
 
-    /// Publish staging → final. Uses replace when final exists (APFS-atomic); otherwise move.
+    /// Publish staging → final. Uses replace when final exists (APFS-atomic on same volume,
+    /// or stages a sibling on the target volume first when publishing to an external disk); otherwise move.
     /// Returns nil on success, or an error message.
     static func publish(staging: String, final outApp: String) -> String? {
         let fm = FileManager.default
@@ -78,14 +79,31 @@ enum BuildHints {
         }
         let stagingURL = URL(fileURLWithPath: staging)
         let outURL = URL(fileURLWithPath: outApp)
+        let outParent = outURL.deletingLastPathComponent()
         do {
             if fm.fileExists(atPath: outApp) {
-                let _ = try fm.replaceItemAt(outURL, withItemAt: stagingURL, backupItemName: nil, options: .usingNewMetadataOnly)
+                let stageVol = (try? stagingURL.resourceValues(forKeys: [.volumeIdentifierKey]))?.volumeIdentifier as? NSObject
+                let outVol = (try? outParent.resourceValues(forKeys: [.volumeIdentifierKey]))?.volumeIdentifier as? NSObject
+                let sameVolume = (stageVol != nil && outVol != nil && stageVol == outVol)
+                if sameVolume {
+                    _ = try fm.replaceItemAt(outURL, withItemAt: stagingURL, backupItemName: nil, options: .usingNewMetadataOnly)
+                } else {
+                    let sibling = outParent.appendingPathComponent(".\(outURL.lastPathComponent).\(UUID().uuidString).incoming.app")
+                    try? fm.removeItem(at: sibling)
+                    do {
+                        try fm.copyItem(at: stagingURL, to: sibling)
+                        _ = try fm.replaceItemAt(outURL, withItemAt: sibling, backupItemName: nil, options: .usingNewMetadataOnly)
+                        try? fm.removeItem(at: sibling)
+                    } catch {
+                        try? fm.removeItem(at: sibling)
+                        throw error
+                    }
+                }
             } else {
                 try fm.moveItem(at: stagingURL, to: outURL)
             }
-            // Leftover staging (replace may leave it on some paths)
-            if fm.fileExists(atPath: staging) { try? fm.removeItem(atPath: staging) }
+            // Leftover staging (replace or cross-volume copy may leave it)
+            removeStaging(staging)
             return nil
         } catch {
             return L.t("Could not publish app (\(error.localizedDescription)). Staging left at \(staging)",
@@ -94,8 +112,9 @@ enum BuildHints {
     }
 
     static func removeStaging(_ path: String) {
-        if FileManager.default.fileExists(atPath: path) {
-            try? FileManager.default.removeItem(atPath: path)
+        let fm = FileManager.default
+        for candidate in [path, path + ".partial"] where fm.fileExists(atPath: candidate) {
+            try? fm.removeItem(atPath: candidate)
         }
     }
 }

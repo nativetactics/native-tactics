@@ -21,10 +21,16 @@ enum Sh {
 /// when it no longer starts. Never touches the engine checkout.
 enum PythonEnv {
     static let dirs = ["/opt/homebrew/bin", "/usr/local/bin", "/Library/Frameworks/Python.framework/Versions/Current/bin"]
-    /// python3.15 / python3.14 with compression.zstd (the SDF/RomFS tools read zstd with the standard library).
+    /// python3.15 / python3.14 (or PATH / engine venv) with compression.zstd (the SDF/RomFS tools read zstd with the standard library).
     static var base: String? {
         if let c = cachedBase { return c }
-        for v in ["python3.15", "python3.14"] { for d in dirs {
+        var searchDirs = dirs
+        if let pathEnv = ProcessInfo.processInfo.environment["PATH"] {
+            for d in pathEnv.split(separator: ":").map(String.init) where !d.isEmpty && !searchDirs.contains(d) {
+                searchDirs.append(d)
+            }
+        }
+        for v in ["python3.15", "python3.14", "python3"] { for d in searchDirs {
             let p = (d as NSString).appendingPathComponent(v)
             if Sh.ok([p, "-c", "import compression.zstd"]) { cachedBase = p; return p }
         } }
@@ -32,6 +38,7 @@ enum PythonEnv {
     }
     private static var cachedBase: String?
     private static var cachedInspector: String?
+    static var lastInspectorHint: String?
     static var venv: URL { Paths.sub("python").appendingPathComponent("venv") }
     static func healthy(_ py: String, imports: String = "cryptography, compression.zstd") -> Bool { Sh.ok([py, "-c", "import \(imports)"]) }
 
@@ -57,24 +64,47 @@ enum PythonEnv {
             }
         }
         let candidates = configured == "python3" ? venvPaths + configuredPaths : configuredPaths + venvPaths
-        let probe = needsNSZ ? "import nsz" : "import sys"
-        var tried: Set<String> = []
-        return candidates.first { python in
-            tried.insert(python).inserted && FileManager.default.isExecutableFile(atPath: python)
-                && Sh.run([python, "-B", "-c", probe], env: env, cwd: engine.path) == 0
+        let probes = needsNSZ ? ["import nsz"] : ["import lz4, capstone", "import sys"]
+        for probe in probes {
+            var tried: Set<String> = []
+            if let hit = candidates.first(where: { python in
+                tried.insert(python).inserted && FileManager.default.isExecutableFile(atPath: python)
+                    && Sh.run([python, "-B", "-c", probe], env: env, cwd: engine.path) == 0
+            }) {
+                return hit
+            }
         }
+        return nil
     }
 
     /// Managed venv with cryptography (pinned in tools/requirements-inspect.txt); created or rebuilt on demand.
+    /// Also reuses a healthy engine `.venv` before trying to bootstrap a new venv via pip.
     static func inspector(onLine: ((String) -> Void)? = nil) -> String? {
         if let c = cachedInspector { return c }
         let py = venv.appendingPathComponent("bin/python").path
         if healthy(py) { cachedInspector = py; return py }
-        guard let b = base else { onLine?("python: no python3.15/3.14 with compression.zstd (brew install python@3.15)"); return nil }
+        for e in EngineRegistry.shared.engines where e.available {
+            let root = URL(fileURLWithPath: e.path, isDirectory: true)
+            for rel in [".venv/bin/python3", ".venv/bin/python", "venv/bin/python3", "venv/bin/python",
+                        "../.venv/bin/python3", "../venv/bin/python3"] {
+                let cand = root.appendingPathComponent(rel).standardizedFileURL.path
+                if FileManager.default.isExecutableFile(atPath: cand), healthy(cand) {
+                    cachedInspector = cand; return cand
+                }
+            }
+        }
+        guard let b = base else {
+            let msg = "python: no python3.15/3.14 with compression.zstd (brew install python@3.15)"
+            lastInspectorHint = msg
+            onLine?(msg)
+            return nil
+        }
+        lastInspectorHint = nil
         onLine?("python: (re)creating \(venv.path) from \(b)")
-        guard Sh.run([b, "-m", "venv", "--clear", venv.path], onLine: onLine) == 0 else { return nil }
+        guard Sh.run([b, "-m", "venv", "--clear", venv.path], onLine: { lastInspectorHint = $0; onLine?($0) }) == 0 else { return nil }
         let req = Paths.resources.appendingPathComponent("tools/requirements-inspect.txt").path
-        guard Sh.run([py, "-m", "pip", "install", "--disable-pip-version-check", "-q", "-r", req], onLine: onLine) == 0, healthy(py) else { return nil }
+        guard Sh.run([py, "-m", "pip", "install", "--disable-pip-version-check", "-q", "-r", req], onLine: { lastInspectorHint = $0; onLine?($0) }) == 0, healthy(py) else { return nil }
+        lastInspectorHint = nil
         cachedInspector = py; return py
     }
 

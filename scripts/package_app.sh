@@ -32,7 +32,12 @@ fi
 swift build --disable-sandbox --build-system native -debug-info-format none -c release
 BIN=$(swift build --disable-sandbox --build-system native -debug-info-format none -c release --show-bin-path)/NativeTactics
 if [ -n "$release_ref" ]; then validate_release_tree; fi
-APP="$OUT/Native Tactics.app"
+FINAL_APP="$OUT/Native Tactics.app"
+APP="$OUT/.Native Tactics.app.staging.$$"
+BACKUP_APP="$OUT/.Native Tactics.app.prev.$$"
+cleanup_stage() { rm -rf "$APP"; }
+trap cleanup_stage EXIT
+mkdir -p "$OUT"
 rm -rf "$APP"; mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/NativeTactics"
 if [ "${NATIVETACTICS_RELEASE_BUILD:-0}" = 1 ]; then
@@ -115,4 +120,20 @@ codesign --verify --deep --strict "$APP"
 if [ -f scripts/build_receipt.py ]; then
   python3 -B scripts/build_receipt.py verify "$APP" --strict
 fi
-echo "$APP"
+# Atomically replace any previous app only after signing and receipt verification pass.
+rm -rf "$BACKUP_APP"
+HAD_PREV=0
+if [ -e "$FINAL_APP" ]; then
+  mv "$FINAL_APP" "$BACKUP_APP"
+  HAD_PREV=1
+fi
+if mv "$APP" "$FINAL_APP"; then
+  trap - EXIT
+  rm -rf "$BACKUP_APP"
+else
+  if [ "$HAD_PREV" = 1 ] && [ -e "$BACKUP_APP" ] && [ ! -e "$FINAL_APP" ]; then
+    mv "$BACKUP_APP" "$FINAL_APP" || true
+  fi
+  exit 1
+fi
+echo "$FINAL_APP"

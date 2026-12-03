@@ -409,7 +409,9 @@ final class WizardModel: ObservableObject {
         let midWizard = !setupDone
         beginOp()
         Setup.queue.async { [weak self] in
-            let title = FileManager.default.fileExists(atPath: titleCandidate) && !Setup.same(titleCandidate, Setup.titleKeysPath) ? titleCandidate : nil
+            var isTitleDir: ObjCBool = false
+            let fm = FileManager.default
+            let title = fm.fileExists(atPath: titleCandidate, isDirectory: &isTitleDir) && !isTitleDir.boolValue && fm.isReadableFile(atPath: titleCandidate) && !Setup.same(titleCandidate, Setup.titleKeysPath) ? titleCandidate : nil
             do {
                 let r = try Setup.installKeys(path, titleKeys: title)
                 let snap = WizardModel.computeSetupSnapshot(accepted: true)
@@ -882,8 +884,8 @@ final class WizardModel: ObservableObject {
         baseGen += 1; updateGen += 1; dlcGen += 1
         let gen = baseGen
         let tok = beginInspect()
-        if NxNativeInput.keysOptional(path) {
-            inspectQueue.async { [weak self] in
+        inspectQueue.async { [weak self] in
+            if NxNativeInput.keysOptional(path) {
                 let raw = Inspector.game(path, keys: "")
                 let kind = NxNativeInput.kind(path)
                 let hasDLC = kind == .nup && NxNativeInput.nupHasEmbeddedDLC(path)
@@ -903,11 +905,12 @@ final class WizardModel: ObservableObject {
                     }
                     self.rebuildCachedRequest()
                 }
+                return
             }
-            return
-        }
-        guard let k = keysPath else { endInspect(tok); return }
-        inspectQueue.async { [weak self] in
+            guard let k = keysPath else {
+                DispatchQueue.main.async { self?.endInspect(tok) }
+                return
+            }
             let (baseG, updateG, dlcG) = GameFolder.scan(path, keys: k)
             let c = baseG.flatMap { $0.error == nil ? EngineRegistry.shared.compat(applicationID: $0.applicationID, preferredEngine: pref) : nil } ?? .none
             DispatchQueue.main.async {

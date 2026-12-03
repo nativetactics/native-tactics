@@ -107,6 +107,9 @@ final class Builder {
     static func command(_ r: BuildRequest, scratch: BuildScratch = BuildScratch()) throws -> (exe: String, args: [String], env: [String: String], cwd: String) {
         guard let e = r.compat.engine, r.compat.buildable else { throw BuildError.message(L.t("this title cannot be built here", "эту игру здесь собрать нельзя")) }
         let configuredPath = r.enginePath ?? e.path
+        if r.enginePath == nil, let stale = e.staleDerivedReason(from: configuredPath) {
+            throw BuildError.message(stale)
+        }
         let enginePath = r.enginePath ?? e.preferredBuildPath(from: configuredPath)
         guard e.available(at: enginePath) else { throw BuildError.message(L.t("engine checkout not found: \(enginePath)", "не найдена папка движка: \(enginePath)")) }
         let kind = NxNativeInput.kind(r.base)

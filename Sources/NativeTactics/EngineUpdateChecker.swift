@@ -241,6 +241,9 @@ enum EngineUpdateChecker {
 
         let dmhostURL = entry.url.appendingPathComponent("Contents/MacOS/dmhost")
         let builtDate = (try? dmhostURL.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+        let stampURL = repo.deletingLastPathComponent().appendingPathComponent("derived-nxnative/.nt-host-stamp")
+        let stampDate = (try? stampURL.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+        let ntHostUpdated = (builtDate != nil && stampDate != nil && stampDate! > builtDate!.addingTimeInterval(60))
 
         var gitArgs = ["log", "--max-count=120", "--name-only", "--date=short", "--pretty=format:\(recordSep)%h\(fieldSep)%ad\(fieldSep)%s"]
         var usedFallback = false
@@ -259,14 +262,22 @@ enum EngineUpdateChecker {
 
         let rawLog = runGit(repo: repo, args: gitArgs) ?? ""
         let parsed = parseGitLog(rawLog)
-        let buckets = classify(commits: parsed, titleID: titleID, gameTitle: entry.title)
+        var buckets = classify(commits: parsed, titleID: titleID, gameTitle: entry.title)
+        if ntHostUpdated {
+            let stampEntry = EngineCommitSummary(
+                sha: "nt-host",
+                date: ISO8601DateFormatter().string(from: stampDate ?? Date()).prefix(10).description,
+                subject: L.t("Updated Native Tactics host patches (derived-nxnative)", "Обновлены патчи хоста Native Tactics (derived-nxnative)")
+            )
+            buckets.host.insert(stampEntry, at: 0)
+        }
         return EngineUpdateReport(
             gameTitle: entry.title,
             titleID: titleID,
             builtCommit: resolvedCommit,
             builtDate: builtDate,
             latestCommit: latest,
-            totalCommits: parsed.count,
+            totalCommits: parsed.count + (ntHostUpdated ? 1 : 0),
             profileCommits: buckets.profile,
             hostCommits: buckets.host,
             shaderCommits: buckets.shaders,

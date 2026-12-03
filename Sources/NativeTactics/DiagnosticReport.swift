@@ -114,8 +114,11 @@ enum DiagnosticReport {
     private static let usersPathRegex = try! NSRegularExpression(
         pattern: #"/Users/[A-Za-z0-9._\-]+"#
     )
+    private static let volumesPathRegex = try! NSRegularExpression(
+        pattern: #"/Volumes/[^/\r\n"':;]+"#
+    )
 
-    /// Removes home paths, macOS usernames, email addresses, and auth tokens from text.
+    /// Removes home paths, external volume names, macOS usernames, email addresses, and auth tokens from text.
     static func scrub(_ text: String, extraRedactions: [String] = []) -> String {
         var s = text
         let home = NSHomeDirectory()
@@ -123,6 +126,7 @@ enum DiagnosticReport {
             s = s.replacingOccurrences(of: home, with: "~")
         }
         s = replace(usersPathRegex, in: s, with: "/Users/<user>")
+        s = replace(volumesPathRegex, in: s, with: "/Volumes/<volume>")
         s = replace(tokenRegex, in: s, with: "<redacted-token>")
         s = replace(bearerRegex, in: s, with: "Bearer <redacted>")
         s = replace(emailRegex, in: s, with: "<email>")
@@ -136,6 +140,15 @@ enum DiagnosticReport {
             s = s.replacingOccurrences(of: item, with: "<user>")
         }
         return s
+    }
+
+    private static func safeArchiveName(_ original: String, index: Int, fallbackPrefix: String) -> String {
+        let scrubbed = scrub(original)
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: ":", with: "_")
+        let clean = scrubbed.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty, clean != ".", clean != ".." else { return "\(fallbackPrefix)-\(index).log" }
+        return clean
     }
 
     private static func replace(_ regex: NSRegularExpression, in text: String, with template: String) -> String {
@@ -229,8 +242,14 @@ enum DiagnosticReport {
 
         let outZip: URL
         if let dst = destinationURL {
-            try fm.createDirectory(at: dst.deletingLastPathComponent(), withIntermediateDirectories: true)
-            outZip = dst
+            var isDir: ObjCBool = false
+            if (fm.fileExists(atPath: dst.path, isDirectory: &isDir) && isDir.boolValue) || dst.hasDirectoryPath {
+                try fm.createDirectory(at: dst, withIntermediateDirectories: true)
+                outZip = dst.appendingPathComponent("nt-report-\(stamp).zip")
+            } else {
+                try fm.createDirectory(at: dst.deletingLastPathComponent(), withIntermediateDirectories: true)
+                outZip = dst
+            }
         } else {
             try fm.createDirectory(at: RollingLog.reportsDir, withIntermediateDirectories: true)
             outZip = RollingLog.reportsDir.appendingPathComponent("nt-report-\(stamp).zip")
@@ -269,7 +288,8 @@ enum DiagnosticReport {
                     guard let raw = try? Data(contentsOf: src) else { continue }
                     let capped = raw.count > (256 << 10) ? raw.prefix(256 << 10) : raw
                     let text = scrub(String(decoding: capped, as: UTF8.self))
-                    let dst = cdir.appendingPathComponent(src.lastPathComponent)
+                    let safeName = safeArchiveName(src.lastPathComponent, index: crashCount + 1, fallbackPrefix: "crash")
+                    let dst = cdir.appendingPathComponent(safeName)
                     try text.write(to: dst, atomically: true, encoding: .utf8)
                     crashCount += 1
                 }
@@ -295,13 +315,14 @@ enum DiagnosticReport {
                     .split(separator: "\n", omittingEmptySubsequences: false)
                     .filter { !$0.localizedCaseInsensitiveContains("prod.keys") && !$0.localizedCaseInsensitiveContains("title.keys") }
                     .joined(separator: "\n")
-                try text.write(to: gdir.appendingPathComponent(src.lastPathComponent), atomically: true, encoding: .utf8)
+                let safeName = safeArchiveName(src.lastPathComponent, index: gameLogCount + 1, fallbackPrefix: "game")
+                try text.write(to: gdir.appendingPathComponent(safeName), atomically: true, encoding: .utf8)
                 gameLogCount += 1
                 for line in text.split(separator: "\n") {
                     let low = line.lowercased()
                     if (low.contains("fatal") || low.contains("signal=") || low.contains("host abort") || low.contains("panic")) &&
                         !low.contains("crash observer initialized") {
-                        errorDigestLines.append("\(src.lastPathComponent): \(line)")
+                        errorDigestLines.append("\(safeName): \(line)")
                         if errorDigestLines.count >= 200 { break }
                     }
                 }
@@ -354,15 +375,27 @@ enum DiagnosticReport {
         """
         try readme.write(to: bundleDir.appendingPathComponent("README.txt"), atomically: true, encoding: .utf8)
 
-        if fm.fileExists(atPath: outZip.path) { try fm.removeItem(at: outZip) }
+        let tmpZip = outZip.deletingLastPathComponent()
+            .appendingPathComponent(".\(outZip.lastPathComponent).tmp.\(UUID().uuidString)")
+        defer { try? fm.removeItem(at: tmpZip) }
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
-        proc.arguments = ["-c", "-k", "--sequesterRsrc", "--keepParent", bundleDir.path, outZip.path]
+        proc.arguments = ["-c", "-k", "--sequesterRsrc", "--keepParent", bundleDir.path, tmpZip.path]
         try proc.run()
         proc.waitUntilExit()
         guard proc.terminationStatus == 0 else {
             throw NSError(domain: "DiagnosticReport", code: Int(proc.terminationStatus),
                           userInfo: [NSLocalizedDescriptionKey: "ditto failed with exit code \(proc.terminationStatus)"])
+        }
+        var targetIsDir: ObjCBool = false
+        if fm.fileExists(atPath: outZip.path, isDirectory: &targetIsDir) {
+            guard !targetIsDir.boolValue else {
+                throw NSError(domain: "DiagnosticReport", code: Int(EISDIR),
+                              userInfo: [NSLocalizedDescriptionKey: "Refusing to overwrite directory: \(outZip.path)"])
+            }
+            _ = try fm.replaceItemAt(outZip, withItemAt: tmpZip)
+        } else {
+            try fm.moveItem(at: tmpZip, to: outZip)
         }
 
         let attrs = try fm.attributesOfItem(atPath: outZip.path)

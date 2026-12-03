@@ -278,18 +278,31 @@ def main(argv: list[str] | None = None) -> int:
         if backup.exists():
             shutil.rmtree(backup)
         had_prev = target_derived.exists()
-        if had_prev:
-            os.replace(target_derived, backup)
-        try:
-            os.replace(stage, target_derived)
-        except Exception:
-            if had_prev and backup.exists() and not target_derived.exists():
-                os.replace(backup, target_derived)
-            raise
-        finally:
-            if backup.exists():
-                shutil.rmtree(backup, ignore_errors=True)
-    except Exception:
+        published = False
+        if had_prev and sys.platform == "darwin":
+            import ctypes
+            libc = ctypes.CDLL(None, use_errno=True)
+            libc.renamex_np.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint]
+            libc.renamex_np.restype = ctypes.c_int
+            if libc.renamex_np(os.fsencode(stage), os.fsencode(target_derived), 0x00000002) != 0:
+                err = ctypes.get_errno()
+                raise OSError(err, os.strerror(err))
+            published = True
+            shutil.rmtree(stage, ignore_errors=True)
+        else:
+            if had_prev:
+                os.replace(target_derived, backup)
+            try:
+                os.replace(stage, target_derived)
+                published = True
+            except BaseException:
+                if had_prev and backup.exists() and not target_derived.exists():
+                    os.replace(backup, target_derived)
+                raise
+            finally:
+                if published and backup.exists():
+                    shutil.rmtree(backup, ignore_errors=True)
+    except BaseException:
         if stage.exists():
             shutil.rmtree(stage, ignore_errors=True)
         raise

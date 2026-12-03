@@ -477,6 +477,7 @@ struct SetupSettingsView: View {
             p.standardError = pipe
             do {
                 try p.run()
+                _ = pipe.fileHandleForReading.readDataToEndOfFile()
                 p.waitUntilExit()
                 let ok = p.terminationStatus == 0 && RcloneCloudBackend.findBinary() != nil
                 DispatchQueue.main.async {
@@ -689,7 +690,7 @@ struct MetalNoticeView: View {
                                 } else {
                                     Button(L.t("Get Xcode in the App Store", "Xcode в App Store")) { NSWorkspace.shared.open(MetalToolchain.appStore) }
                                 }
-                                if !m.metalSkipped {
+                                if !m.metalSkipped && m.preferredEngine == "macnativegames" {
                                     Button(L.t("Continue without it", "Продолжить без него")) { m.skipMetal() }.disabled(m.metalInstalling)
                                 }
                                 Spacer()

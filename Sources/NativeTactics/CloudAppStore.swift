@@ -899,14 +899,34 @@ enum CloudAppStore {
         }
     }
 
-    private static func isPartAlreadyUploaded(dirFD: Int32, dirURL: URL, name: String, expectedSize: Int64) -> Bool {
+    private static func isPartAlreadyUploaded(dirFD: Int32, dirURL: URL, name: String,
+                                              sourceFD: Int32, start: Int64, expectedSize: Int64) -> Bool {
         var st = stat()
         guard fstatat(dirFD, name, &st, AT_SYMLINK_NOFOLLOW) == 0,
               st.st_mode & S_IFMT == S_IFREG,
               Int64(st.st_size) == expectedSize else {
             return false
         }
-        return checkCloudUploadState(dirURL.appendingPathComponent(name)) == .uploaded
+        guard checkCloudUploadState(dirURL.appendingPathComponent(name)) == .uploaded else { return false }
+        let partFD = openat(dirFD, name, O_RDONLY | O_NOFOLLOW)
+        guard partFD >= 0 else { return false }
+        defer { close(partFD) }
+        var partHash = SHA256()
+        var srcHash = SHA256()
+        var buf = [UInt8](repeating: 0, count: 256 * 1024)
+        var offset: Int64 = 0
+        while offset < expectedSize {
+            if isUploadCancelled() { return false }
+            let want = Int(min(Int64(buf.count), expectedSize - offset))
+            let n1 = buf.withUnsafeMutableBytes { pread(partFD, $0.baseAddress, want, off_t(offset)) }
+            guard n1 == want else { return false }
+            partHash.update(data: buf[..<n1])
+            let n2 = buf.withUnsafeMutableBytes { pread(sourceFD, $0.baseAddress, want, off_t(start + offset)) }
+            guard n2 == want else { return false }
+            srcHash.update(data: buf[..<n2])
+            offset += Int64(want)
+        }
+        return !isUploadCancelled() && Data(partHash.finalize()) == Data(srcHash.finalize())
     }
 
     private static func publishArchiveToTarget(
@@ -964,8 +984,9 @@ enum CloudAppStore {
                 let end = start + partLen
                 let url = target.dir.appendingPathComponent(name)
 
-                // Resume: skip parts that are already confirmed uploaded with exact expected size.
-                if isPartAlreadyUploaded(dirFD: target.dirFD, dirURL: target.dir, name: name, expectedSize: partLen) {
+                // Resume: skip parts that are already confirmed uploaded with exact expected size AND SHA-256 match.
+                if isPartAlreadyUploaded(dirFD: target.dirFD, dirURL: target.dir, name: name,
+                                         sourceFD: sourceFD, start: start, expectedSize: partLen) {
                     confirmedCount += 1
                     confirmedBytes += partLen
                     resumedBytes += partLen

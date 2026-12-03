@@ -6104,6 +6104,23 @@
         }
       }
     },
+    "The prepared derived-nxnative tree is out of date with upstream-nxnative. Re-run nt-host/apply_nt_host.py before building so Native Tactics patches are not lost.": {
+      "comment": "Engines.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The prepared derived-nxnative tree is out of date with upstream-nxnative. Re-run nt-host/apply_nt_host.py before building so Native Tactics patches are not lost."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подготовленная папка derived-nxnative устарела относительно upstream-nxnative. Перезапустите nt-host/apply_nt_host.py перед сборкой, чтобы не потерять патчи Native Tactics."
+          }
+        }
+      }
+    },
     "The selected folder or archive contains no save files.": {
       "comment": "SaveTransfer.swift",
       "localizations": {
@@ -6410,6 +6427,23 @@
         }
       }
     },
+    "Updated Native Tactics host patches (derived-nxnative)": {
+      "comment": "EngineUpdateChecker.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Updated Native Tactics host patches (derived-nxnative)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Обновлены патчи хоста Native Tactics (derived-nxnative)"
+          }
+        }
+      }
+    },
     "Updates": {
       "comment": "Views.swift",
       "localizations": {
@@ -6678,6 +6712,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Версия"
+          }
+        }
+      }
+    },
+    "Wait for the current cloud transfer to finish before removing another archive.": {
+      "comment": "Library.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wait for the current cloud transfer to finish before removing another archive."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Дождитесь завершения текущей облачной передачи, прежде чем удалять другой архив."
           }
         }
       }
@@ -7919,6 +7970,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "title.keys (необяз.)"
+          }
+        }
+      }
+    },
+    "title.keys is not a readable file": {
+      "comment": "Setup.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "title.keys is not a readable file"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "title.keys не является читаемым файлом"
           }
         }
       }

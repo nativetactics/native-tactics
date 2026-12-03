@@ -1222,6 +1222,11 @@ final class LibraryStore: ObservableObject {
     }
     func deleteFromCloud(_ entry: LibraryEntry, provider: CloudProvider? = nil) {
         guard let tid = entry.titleID else { return }
+        guard cloudAppBusyTitleID == nil else {
+            message = L.t("Wait for the current cloud transfer to finish before removing another archive.",
+                          "Дождитесь завершения текущей облачной передачи, прежде чем удалять другой архив.")
+            return
+        }
         let targetProvider = provider ?? confirmDeleteCloudAppProvider
         let providerLabel = targetProvider?.displayName ?? L.t("cloud", "облака")
         cloudAppBusyTitleID = tid
@@ -1232,13 +1237,13 @@ final class LibraryStore: ObservableObject {
             do {
                 try CloudAppStore.deleteApp(titleID: tid, provider: targetProvider)
                 DispatchQueue.main.async {
-                    self?.cloudAppBusyTitleID = nil
+                    if self?.cloudAppBusyTitleID == tid { self?.cloudAppBusyTitleID = nil }
                     self?.message = L.t("Removed from \(providerLabel)", "Удалено из \(providerLabel)")
                     self?.refreshMetadata()
                 }
             } catch {
                 DispatchQueue.main.async {
-                    self?.cloudAppBusyTitleID = nil
+                    if self?.cloudAppBusyTitleID == tid { self?.cloudAppBusyTitleID = nil }
                     self?.message = error.localizedDescription
                 }
             }
@@ -1308,14 +1313,20 @@ final class LibraryStore: ObservableObject {
             }
             return
         }
-        do {
-            let res = try DiagnosticReport.collect()
-            NSWorkspace.shared.activateFileViewerSelecting([res.zipURL])
-            message = L.t("Diagnostic report saved: \(res.zipURL.lastPathComponent)",
-                          "Отчёт о проблеме сохранён: \(res.zipURL.lastPathComponent)")
-        } catch {
-            message = L.t("Could not collect diagnostic report: \(error.localizedDescription)",
-                          "Не удалось собрать отчёт: \(error.localizedDescription)")
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            do {
+                let res = try DiagnosticReport.collect()
+                DispatchQueue.main.async {
+                    NSWorkspace.shared.activateFileViewerSelecting([res.zipURL])
+                    self?.message = L.t("Diagnostic report saved: \(res.zipURL.lastPathComponent)",
+                                        "Отчёт о проблеме сохранён: \(res.zipURL.lastPathComponent)")
+                }
+            } catch {
+                DispatchQueue.main.async {
+                    self?.message = L.t("Could not collect diagnostic report: \(error.localizedDescription)",
+                                        "Не удалось собрать отчёт: \(error.localizedDescription)")
+                }
+            }
         }
     }
 
@@ -1403,11 +1414,10 @@ final class LibraryStore: ObservableObject {
             let syncTitle = verified.titleID ?? expectedTitle
             let cloudOn = CloudSync.status().enabled
             if cloudOn {
-                // Second verify only after a real pull.
+                // Second verify only after a real pull; a cloud error must warn rather than block playing a verified local app.
                 CloudSync.automatic(direction: "pull", title: syncTitle) { error in
                     if let error {
-                        DispatchQueue.main.async { self.message = error; completion?() }
-                        return
+                        DispatchQueue.main.async { self.cloudMessage = error }
                     }
                     self.queue.async {
                         self.openAfterVerify(path: verified.path, expectedBundleID: verified.bundleID,

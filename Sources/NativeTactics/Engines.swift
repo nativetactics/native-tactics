@@ -62,12 +62,33 @@ struct EngineManifest: Codable, Hashable, Identifiable {
         return derived.path
     }
 
+    /// Returns an actionable error if a sibling `derived-nxnative` exists (nt-host patch layer)
+    /// but its `.nt-host-stamp` no longer matches `upstream-nxnative` HEAD, so we never silently
+    /// strip Native Tactics patches on rebuild.
+    func staleDerivedReason(from configuredPath: String) -> String? {
+        let upstream = URL(fileURLWithPath: configuredPath, isDirectory: true).standardizedFileURL
+        guard id == "nxnative", upstream.lastPathComponent == "upstream-nxnative",
+              FileManager.default.fileExists(atPath: upstream.appendingPathComponent(".git").path) else { return nil }
+        let derived = upstream.deletingLastPathComponent().appendingPathComponent("derived-nxnative", isDirectory: true)
+        guard FileManager.default.fileExists(atPath: derived.path) else { return nil }
+        guard preferredBuildPath(from: configuredPath) != derived.path else { return nil }
+        return L.t(
+            "The prepared derived-nxnative tree is out of date with upstream-nxnative. Re-run nt-host/apply_nt_host.py before building so Native Tactics patches are not lost.",
+            "Подготовленная папка derived-nxnative устарела относительно upstream-nxnative. Перезапустите nt-host/apply_nt_host.py перед сборкой, чтобы не потерять патчи Native Tactics."
+        )
+    }
+
     /// Python with the engine's dependencies (cryptography) for read-only inspection.
     /// `pathOverride` is a temporary CLI `--engine-path` checkout (Prefs not written yet).
     func inspectPython(at pathOverride: String? = nil) -> String? {
         let root = pathOverride ?? path
-        for rel in inspect_python ?? [] {
-            let p = (root as NSString).appendingPathComponent(rel)
+        let candidates = (inspect_python ?? []) + [
+            ".venv/bin/python3", ".venv/bin/python",
+            "venv/bin/python3", "venv/bin/python",
+            "../.venv/bin/python3", "../venv/bin/python3",
+        ]
+        for rel in candidates {
+            let p = URL(fileURLWithPath: root, isDirectory: true).appendingPathComponent(rel).standardizedFileURL.path
             if FileManager.default.isExecutableFile(atPath: p), PythonEnv.healthy(p, imports: "cryptography") { return p }
         }
         // the checkout's .venv is missing or broken (e.g. linked to a removed python3.14): the wizard's own venv

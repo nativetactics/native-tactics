@@ -61,6 +61,17 @@ enum SaveTransfer {
         guard fm.fileExists(atPath: saveDir.path) else { throw TransferError.noSavesToExport }
         let files = try collectRegularFiles(in: saveDir)
         guard !files.isEmpty else { throw TransferError.noSavesToExport }
+        var total: Int64 = 0
+        for item in files {
+            var st = stat()
+            guard lstat(item.url.path, &st) == 0, st.st_mode & S_IFMT == S_IFREG else {
+                throw TransferError.unsafeFile(item.relative)
+            }
+            let sz = Int64(st.st_size)
+            guard sz <= maxFileBytes else { throw TransferError.unsafeFile(item.relative) }
+            total += sz
+            guard total <= maxBytes else { throw TransferError.tooLarge }
+        }
 
         // Stage on the destination volume so publication is a single atomic rename.
         let stageDir = try fm.url(for: .itemReplacementDirectory, in: .userDomainMask,
@@ -332,15 +343,24 @@ enum SaveTransfer {
         guard count > 0 else { throw TransferError.emptySource }
     }
 
-    /// If a folder/ZIP contains a single top-level directory (e.g. `010067300059A000/` or `save/`),
-    /// unwrap one level so imported files land directly inside the game's `save/` folder.
+    /// If a folder/ZIP contains a single top-level wrapper directory (e.g. `010067300059A000/`,
+    /// `save/`, `saves/`, or a JKSV/backup wrapper), unwrap one level so imported files land directly
+    /// inside the game's `save/` folder, while preserving game-internal subdirectories like `slot1/`.
+    private static func isWrapperDirName(_ name: String) -> Bool {
+        let low = name.lowercased()
+        if low == "save" || low == "saves" { return true }
+        if name.count == 16 && name.allSatisfy(\.isHexDigit) { return true }
+        if low.contains("jksv") || low.contains("backup") || low.contains("export") { return true }
+        return false
+    }
+
     private static func unwrapSingleRootDir(_ dir: URL) -> URL {
         let children = ((try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey], options: [.skipsHiddenFiles])) ?? [])
             .filter { $0.lastPathComponent != "__MACOSX" && $0.lastPathComponent != ".DS_Store" }
         guard children.count == 1 else { return dir }
         let only = children[0]
         let vals = try? only.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
-        if vals?.isDirectory == true && vals?.isSymbolicLink != true {
+        if vals?.isDirectory == true && vals?.isSymbolicLink != true && isWrapperDirName(only.lastPathComponent) {
             return only
         }
         return dir

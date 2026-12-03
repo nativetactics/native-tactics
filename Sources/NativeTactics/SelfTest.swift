@@ -3543,6 +3543,41 @@ enum SelfTest {
             check("Paths.defaultGamesDir keeps built apps out of ~/Applications",
                   Paths.defaultGamesDir.lastPathComponent == "Games" &&
                   !Paths.defaultGamesDir.path.contains("/Applications"))
+
+            // Audit v0.4.19 regression tests:
+            // 1) DiagnosticReport.collect(to: existingDir) preserves directory & writes ZIP inside it
+            let diagKeepDir = diagTmp.appendingPathComponent("diag-keep-dir", isDirectory: true)
+            try fm.createDirectory(at: diagKeepDir, withIntermediateDirectories: true)
+            let diagKeepSentinel = diagKeepDir.appendingPathComponent("important.txt")
+            try Data("keep-me".utf8).write(to: diagKeepSentinel)
+            let dirDiagRes = try DiagnosticReport.collect(to: diagKeepDir, includeCrashLogs: false)
+            check("DiagnosticReport.collect preserves existing directory and places ZIP inside",
+                  fm.fileExists(atPath: diagKeepSentinel.path) &&
+                  dirDiagRes.zipURL.deletingLastPathComponent().standardizedFileURL == diagKeepDir.standardizedFileURL &&
+                  fm.fileExists(atPath: dirDiagRes.zipURL.path))
+            // 2) DiagnosticReport.scrub redacts /Volumes/<name> (including names with spaces)
+            let volScrubbed = DiagnosticReport.scrub("data at /Volumes/Private Client SSD/Saves/game.sav")
+            check("DiagnosticReport.scrub redacts /Volumes/<volume>",
+                  !volScrubbed.contains("Private") && !volScrubbed.contains("Client SSD") &&
+                  volScrubbed.contains("/Volumes/<volume>/Saves/game.sav"))
+            // 3) SaveTransfer preserves game-internal subdirectory slot1/state.sav across ZIP round-trip
+            let nestedSrc = diagTmp.appendingPathComponent("nested-save-src/save", isDirectory: true)
+            let nestedDst = diagTmp.appendingPathComponent("nested-save-dst/save", isDirectory: true)
+            try fm.createDirectory(at: nestedSrc.appendingPathComponent("slot1"), withIntermediateDirectories: true)
+            try Data("slot1-data".utf8).write(to: nestedSrc.appendingPathComponent("slot1/state.sav"))
+            let nestedZip = diagTmp.appendingPathComponent("nested-save.zip")
+            _ = try SaveTransfer.exportSave(saveDir: nestedSrc, to: nestedZip)
+            _ = try SaveTransfer.importSave(from: nestedZip, into: nestedDst)
+            check("SaveTransfer preserves game-internal subdirectory slot1/state.sav on round-trip",
+                  (try? Data(contentsOf: nestedDst.appendingPathComponent("slot1/state.sav"))) == Data("slot1-data".utf8))
+            // 4) BuildHints.removeStaging cleans up .partial sibling left by failed codesign
+            let partialBase = diagTmp.appendingPathComponent("Dummy.building.app")
+            let partialSib = URL(fileURLWithPath: partialBase.path + ".partial")
+            try fm.createDirectory(at: partialBase, withIntermediateDirectories: true)
+            try fm.createDirectory(at: partialSib, withIntermediateDirectories: true)
+            BuildHints.removeStaging(partialBase.path)
+            check("BuildHints.removeStaging removes both staging and .partial sibling",
+                  !fm.fileExists(atPath: partialBase.path) && !fm.fileExists(atPath: partialSib.path))
         } catch {
             check("DiagnosticReport/L10n suite threw: \(error.localizedDescription)", false)
         }

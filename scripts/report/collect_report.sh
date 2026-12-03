@@ -69,10 +69,11 @@ command_file() {     # STM_REPORT_COMMAND_FILE: tests only
   f=$(env_value $root/game_env.json TOTK_INPUT_FILE); [[ -n $f ]] && { print -r -- $f; return; }
   data=$(data_dir $root); [[ -n $data ]] && print -r -- "$data/input.txt"
 }
-is_running() {     # is_running <App.app>
-  local exe
-  for exe in "$1"/${~RUNTIME_GLOB}(N); do pgrep -f -- "$exe" >/dev/null 2>&1 && return 0; done
-  [[ -x "$1/Contents/MacOS/dmhost" ]] && pgrep -f -- "$1/Contents/MacOS/dmhost" >/dev/null 2>&1 && return 0
+is_running() {     # is_running <App.app> (fixed-string match so '+' in "Mario + Rabbids" works)
+  local exe procs
+  procs=$(ps -ax -o command= 2>/dev/null) || return 1
+  for exe in "$1"/${~RUNTIME_GLOB}(N); do print -r -- "$procs" | grep -F -q -- "$exe" && return 0; done
+  [[ -x "$1/Contents/MacOS/dmhost" ]] && print -r -- "$procs" | grep -F -q -- "$1/Contents/MacOS/dmhost" && return 0
   return 1
 }
 supports() {       # supports <App.app> <command>: the runtime binary knows this exact diagnostic command
@@ -88,11 +89,12 @@ send() {           # send <App.app> <line>: append one command line to the game'
   [[ -n $cf && -f $cf ]] || return 1
   print -r -- "$2" >> "$cf"
 }
-redact() {         # strict PII scrubber: home -> ~, /Users/<name>, username, emails, tokens, key files
+redact() {         # strict PII scrubber: home -> ~, /Users/<name>, /Volumes/<volume>, username, emails, tokens, key files
   local u=${USER:-$(id -un 2>/dev/null || print "")}
   sed -E \
     -e "s|$HOME|~|g" \
     -e 's|/Users/[A-Za-z0-9._-]+|/Users/<user>|g' \
+    -e 's|/Volumes/[^/"'\'':;]+|/Volumes/<volume>|g' \
     -e 's|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}|<email>|g' \
     -e 's|gh[pous]_[A-Za-z0-9_]{10,}|<redacted-token>|g' \
     -e 's|github_pat_[A-Za-z0-9_]{10,}|<redacted-token>|g' \

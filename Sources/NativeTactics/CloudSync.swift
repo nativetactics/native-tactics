@@ -1753,6 +1753,8 @@ enum CloudSync {
             do {
                 var displaced: (CloudManifest, [String: Data])?
                 if lc && cc && !local.0.same(cloud.0) {
+                    // Pre-launch pull must never push/overwrite cloud saves.
+                    if direction == "pull" { return conflicts }
                     let localWins = local.0.newest >= cloud.0.newest
                     let loser = localWins ? cloud : local
                     let tag = "\(Int(Date().timeIntervalSince1970 * 1000))-\(device)-\(UUID().uuidString)"
@@ -1769,7 +1771,7 @@ enum CloudSync {
                 } else if cc && !local.0.same(cloud.0) {
                     if direction == "push" { return conflicts }
                     let merged = union(cloud, local); try backup(id, local); try localSet(id, merged)
-                    if !merged.0.same(cloud.0) { displaced = try cloudSet(id, merged, expectedRemote: cloud.0, ctx: ctx) }
+                    if direction != "pull" && !merged.0.same(cloud.0) { displaced = try cloudSet(id, merged, expectedRemote: cloud.0, ctx: ctx) }
                 }
                 if let displaced {
                     // Displaced set already saved under conflicts/<id>/displaced-*; count the conflict and union any unique files.

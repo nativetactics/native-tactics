@@ -113,18 +113,53 @@ enum Setup {
     /// `enginePathOverride` is a temporary CLI `--engine-path` checkout (Prefs not written yet).
     @discardableResult
     static func installKeys(_ src: String, titleKeys: String? = nil, sample: String? = nil, enginePathOverride: String? = nil) throws -> KeysReport {
+        let fm = FileManager.default
         var r = Keys.parse(src)
         Keys.verify(&r, against: sample ?? (firmwareReady ? firmwareDir.path : nil), enginePathOverride: enginePathOverride)
         guard r.ok else { throw SetupError.invalid(r.summary) }
-        try SecureStore.store(SecureStore.read(URL(fileURLWithPath: src)), at: URL(fileURLWithPath: keysPath))
-        var s = load()
-        if let t = titleKeys { try SecureStore.store(SecureStore.read(URL(fileURLWithPath: t)), at: URL(fileURLWithPath: titleKeysPath)); s.titleKeys = true }
-        r.path = keysPath
-        s.keysFingerprint = fingerprint(keysPath); s.keysCount = r.count
-        s.masterKeyMax = r.masterKeys.max().map { String(format: "%02x", $0) }
-        if !same(src, keysPath) { s.keysSource = src }
-        save(s)
-        return r
+
+        // Read and validate all inputs BEFORE mutating stored key files or settings.json.
+        let prodData = try SecureStore.read(URL(fileURLWithPath: src))
+        let titleData: Data?
+        if let t = titleKeys {
+            var isDir: ObjCBool = false
+            guard fm.fileExists(atPath: t, isDirectory: &isDir), !isDir.boolValue else {
+                throw SetupError.invalid(L.t("title.keys is not a readable file", "title.keys не является читаемым файлом"))
+            }
+            titleData = try SecureStore.read(URL(fileURLWithPath: t))
+        } else {
+            titleData = nil
+        }
+
+        let keysURL = URL(fileURLWithPath: keysPath)
+        let titleURL = URL(fileURLWithPath: titleKeysPath)
+        let hadPrevKeys = fm.fileExists(atPath: keysURL.path)
+        let hadPrevTitle = fm.fileExists(atPath: titleURL.path)
+        let prevKeysData = hadPrevKeys ? (try? Data(contentsOf: keysURL)) : nil
+        let prevTitleData = hadPrevTitle ? (try? Data(contentsOf: titleURL)) : nil
+
+        do {
+            try SecureStore.store(prodData, at: keysURL)
+            var s = load()
+            if let td = titleData {
+                try SecureStore.store(td, at: titleURL)
+                s.titleKeys = true
+            }
+            r.path = keysPath
+            s.keysFingerprint = fingerprint(keysPath); s.keysCount = r.count
+            s.masterKeyMax = r.masterKeys.max().map { String(format: "%02x", $0) }
+            if !same(src, keysPath) { s.keysSource = src }
+            try saveStrict(s)
+            return r
+        } catch {
+            if let prevKeysData { try? prevKeysData.write(to: keysURL, options: .atomic) }
+            else if !hadPrevKeys { try? fm.removeItem(at: keysURL) }
+            if titleData != nil {
+                if let prevTitleData { try? prevTitleData.write(to: titleURL, options: .atomic) }
+                else if !hadPrevTitle { try? fm.removeItem(at: titleURL) }
+            }
+            throw error
+        }
     }
 
     /// Copy only what builds use (SystemVersion + shared-font data NCAs, ~18 MB of a ~300 MB dump) into firmware/.
@@ -133,7 +168,10 @@ enum Setup {
     static func installFirmware(_ src: String, keys: String = Setup.keysPath, enginePathOverride: String? = nil) throws -> FirmwareInfo {
         let fm = FileManager.default
         if same(src, firmwareDir.path) { return try revalidateFirmware(keys: keys, enginePathOverride: enginePathOverride) }
-        guard let j = Inspector.run(["firmware", src], keys: keys, enginePathOverride: enginePathOverride) else { throw SetupError.invalid(L.t("inspection unavailable", "чтение недоступно")) }
+        guard let j = Inspector.run(["firmware", src], keys: keys, enginePathOverride: enginePathOverride) else {
+            let detail = PythonEnv.lastInspectorHint.map { " (\($0))" } ?? ""
+            throw SetupError.invalid(L.t("inspection unavailable", "чтение недоступно") + detail)
+        }
         if let e = j["error"] as? String { throw SetupError.invalid(e) }
         guard let v = j["version"] as? String else { throw SetupError.invalid(L.t("no firmware version found (is this an unpacked firmware NCA folder?)", "не найдена версия прошивки (это папка с NCA прошивки?)")) }
         let needed = (j["needed"] as? [[String: Any]]) ?? []

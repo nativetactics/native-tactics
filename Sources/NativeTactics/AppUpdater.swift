@@ -133,11 +133,38 @@ final class AppUpdater: ObservableObject {
             Prefs.d.set(cur, forKey: "lastSeenAppVersion")
             showWhatsNew = true
         }
+        if let cached = loadCachedRelease(),
+           Self.isNewer(cached.version, than: cur),
+           Prefs.d.string(forKey: "dismissedUpdateVersion") != cached.version {
+            availableUpdate = cached
+        }
         let lastCheck = Prefs.d.double(forKey: "lastUpdateCheckAt")
         let now = Date().timeIntervalSince1970
         if now - lastCheck >= 6 * 3600 {
             checkForUpdates(manual: false)
         }
+    }
+
+    private func cacheRelease(_ rel: ReleaseInfo?) {
+        guard let rel else {
+            Prefs.d.removeObject(forKey: "cachedUpdateRelease")
+            return
+        }
+        var dict: [String: String] = [
+            "version": rel.version,
+            "htmlURL": rel.htmlURL.absoluteString,
+            "notes": rel.notes
+        ]
+        if let dmg = rel.dmgURL { dict["dmgURL"] = dmg.absoluteString }
+        Prefs.d.set(dict, forKey: "cachedUpdateRelease")
+    }
+
+    private func loadCachedRelease() -> ReleaseInfo? {
+        guard let dict = Prefs.d.dictionary(forKey: "cachedUpdateRelease") as? [String: String],
+              let version = dict["version"],
+              let htmlStr = dict["htmlURL"], let htmlURL = URL(string: htmlStr) else { return nil }
+        let dmgURL = dict["dmgURL"].flatMap { URL(string: $0) }
+        return ReleaseInfo(version: version, htmlURL: htmlURL, dmgURL: dmgURL, notes: dict["notes"] ?? "")
     }
 
     func checkForUpdates(manual: Bool) {
@@ -154,7 +181,6 @@ final class AppUpdater: ObservableObject {
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.checking = false
-                Prefs.d.set(Date().timeIntervalSince1970, forKey: "lastUpdateCheckAt")
                 if let error {
                     if manual {
                         self.statusText = L.t("Could not check updates: \(FriendlyError.describe(error))",
@@ -170,7 +196,9 @@ final class AppUpdater: ObservableObject {
                     }
                     return
                 }
+                Prefs.d.set(Date().timeIntervalSince1970, forKey: "lastUpdateCheckAt")
                 if Self.isNewer(rel.version, than: Self.currentVersion) {
+                    self.cacheRelease(rel)
                     let dismissed = Prefs.d.string(forKey: "dismissedUpdateVersion")
                     if manual || dismissed != rel.version {
                         self.availableUpdate = rel
@@ -178,6 +206,7 @@ final class AppUpdater: ObservableObject {
                     self.statusText = L.t("New version available: v\(rel.version)",
                                           "Доступна новая версия: v\(rel.version)")
                 } else {
+                    self.cacheRelease(nil)
                     self.availableUpdate = nil
                     if manual {
                         self.statusText = L.t("You're up to date (v\(Self.currentVersion)).",
