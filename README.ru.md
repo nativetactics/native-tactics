@@ -16,7 +16,7 @@ Native Tactics — мастер и лаунчер для macOS, который �
 
 Поддержать: [Boosty](https://boosty.to/nativetactics)
 
-### Текущая сборка: [v0.4.19](https://github.com/nativetactics/native-tactics/releases/latest)
+### Текущая сборка: [v0.4.20](https://github.com/nativetactics/native-tactics/releases/latest)
 
 Скачайте [`.dmg` или `.zip`](https://github.com/nativetactics/native-tactics/releases/latest) со страницы релизов GitHub или установите через Homebrew ниже.
 
