@@ -57,7 +57,9 @@ enum SaveTransfer {
         let files = try collectRegularFiles(in: saveDir)
         guard !files.isEmpty else { throw TransferError.noSavesToExport }
 
-        let stageDir = fm.temporaryDirectory.appendingPathComponent("nt-save-export-\(UUID().uuidString)", isDirectory: true)
+        // Stage on the destination volume so publication is a single atomic rename.
+        let stageDir = try fm.url(for: .itemReplacementDirectory, in: .userDomainMask,
+                                  appropriateFor: zipURL.deletingLastPathComponent(), create: true)
         defer { try? fm.removeItem(at: stageDir) }
         try SecureStore.privateDir(stageDir)
         let stageZip = stageDir.appendingPathComponent("save.zip")
@@ -71,10 +73,7 @@ enum SaveTransfer {
             throw TransferError.archiveFailed
         }
 
-        if fm.fileExists(atPath: zipURL.path) {
-            try fm.removeItem(at: zipURL)
-        }
-        try fm.moveItem(at: stageZip, to: zipURL)
+        guard Darwin.rename(stageZip.path, zipURL.path) == 0 else { throw posixError() }
         return files.count
     }
 

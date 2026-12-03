@@ -3226,6 +3226,21 @@ enum SelfTest {
             check("SaveTransfer.importSave round-trips from exported ZIP", zipImpRes.importedFiles == 1 && restoredFromZip == oldData)
             check("SaveTransfer.importSave clears stale nxnative save.work sibling", !fm.fileExists(atPath: staleWork.path))
 
+            let replacementCount = try SaveTransfer.exportSave(saveDir: importSrc, to: exportedZip)
+            let replacementSave = stDir.appendingPathComponent("replacement-export-check/save", isDirectory: true)
+            let replacementImport = try SaveTransfer.importSave(from: exportedZip, into: replacementSave)
+            let replacementData = try Data(contentsOf: replacementSave.appendingPathComponent("slot0.sav"))
+            check("SaveTransfer.exportSave replaces an existing ZIP with the new save",
+                  replacementCount == 1 && replacementImport.importedFiles == 1 && replacementData == newData)
+
+            let blockedExport = stDir.appendingPathComponent("blocked.zip", isDirectory: true)
+            try fm.createDirectory(at: blockedExport, withIntermediateDirectories: false)
+            let blockedSentinel = blockedExport.appendingPathComponent("keep.sav")
+            try oldData.write(to: blockedSentinel)
+            let failedExport = Result { try SaveTransfer.exportSave(saveDir: importSrc, to: blockedExport) }
+            check("SaveTransfer.exportSave preserves the destination when publication fails",
+                  (try? failedExport.get()) == nil && (try? Data(contentsOf: blockedSentinel)) == oldData)
+
             try fm.createDirectory(at: staleWork, withIntermediateDirectories: true)
             let workFile = staleWork.appendingPathComponent("work.sav")
             try newData.write(to: workFile)
