@@ -21,5 +21,16 @@
       "old": "    info['DMModuleFiles'] = [p.name for p in mods]\n",
       "new": "    info['DMModuleFiles'] = [p.name for p in mods]\n    if required_modules is not None: info['DMRequiredModules'] = required_modules\n"
     }
+  ],
+  "additional_files": [
+    {
+      "file": "dm/tools/tests/test_nsp_mac_app.py",
+      "replacements": [
+        {
+          "old": "        (t / 'profile/shader_pairs.tsv').write_text(",
+          "new": "        (t / 'profile/game.tsv').write_text('modules\\tmain\\n')\n        (t / 'profile/shader_pairs.tsv').write_text("
+        }
+      ]
+    }
   ]
 }
