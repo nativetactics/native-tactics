@@ -1,0 +1,103 @@
+{
+  "file": "dm/host/front_mac.m",
+  "copy_into": [
+    {"src": "headers/nt_naruto_prompts.h", "dst": "dm/host/nt_naruto_prompts.h"},
+    {"src": "tests/test_naruto_prompts.c", "dst": "dm/host/tests/test_naruto_prompts.c"}
+  ],
+  "replacements": [
+    {
+      "old": "#include \"nt_rdr_prompts.h\"\n",
+      "new": "#include \"nt_rdr_prompts.h\"\n#include \"nt_naruto_prompts.h\"\n"
+    },
+    {
+      "old": "static void nt_rdr_prompts_pad(const void *owner, GCController *controller) {\n    g_rdr_prompt_owner = owner;\n    g_rdr_prompt_keyboard = false;\n    nt_rdr_prompts_device(nt_rdr_prompts_is_sony(controller));\n}\n\nstatic void nt_rdr_prompts_keyboard(void) {\n    if (!nt_rdr_prompts_auto()) return;\n    g_rdr_prompt_owner = NULL;\n    g_rdr_prompt_keyboard = true;\n    nt_rdr_prompts_set_kbm();\n}\n\nstatic void nt_rdr_prompts_pads_changed(GCController *gone) {\n    if (!nt_rdr_prompts_auto() || g_rdr_prompt_keyboard || (g_rdr_prompt_owner &&\n        (__bridge const void *)gone != g_rdr_prompt_owner)) return;\n    GCController *first = nil;\n    if (g_merge) {\n        for (GCController *c in GCController.controllers) {\n            if (c != gone && c.extendedGamepad) { first = c; break; }\n        }\n    } else {\n        first = g_held[0] == gone ? nil : g_held[0];\n    }\n    if (first) nt_rdr_prompts_pad((__bridge const void *)first, first);\n    else nt_rdr_prompts_keyboard();\n}\n",
+      "new": "static bool g_naruto_prompt_kbd;\nstatic bool g_naruto_in_pads_changed;\n\nstatic void nt_naruto_prompts_pad_live(GCController *controller) {\n    if (!nt_naruto_is_title(DM_GAME_ID)) return;\n    if (g_naruto_in_pads_changed && g_naruto_prompt_kbd) return;\n    g_naruto_prompt_kbd = false;\n    nt_naruto_prompts_set_live(nt_rdr_prompts_is_sony(controller) ? NT_NARUTO_PROMPTS_PS : NT_NARUTO_PROMPTS_SWITCH);\n}\n\nstatic void nt_rdr_prompts_pad(const void *owner, GCController *controller) {\n    g_rdr_prompt_owner = owner;\n    g_rdr_prompt_keyboard = false;\n    nt_rdr_prompts_device(nt_rdr_prompts_is_sony(controller));\n    nt_naruto_prompts_pad_live(controller);\n}\n\nstatic void nt_rdr_prompts_keyboard(void) {\n    if (nt_naruto_is_title(DM_GAME_ID)) {\n        g_naruto_prompt_kbd = true;\n        nt_naruto_prompts_set_live(NT_NARUTO_PROMPTS_KBM);\n    }\n    if (!nt_rdr_prompts_auto()) return;\n    g_rdr_prompt_owner = NULL;\n    g_rdr_prompt_keyboard = true;\n    nt_rdr_prompts_set_kbm();\n}\n\nstatic void nt_rdr_prompts_pads_changed(GCController *gone) {\n    GCController *first = nil;\n    if (g_merge) {\n        for (GCController *c in GCController.controllers) {\n            if (c != gone && c.extendedGamepad) { first = c; break; }\n        }\n    } else {\n        first = g_held[0] == gone ? nil : g_held[0];\n    }\n    if (nt_naruto_is_title(DM_GAME_ID) && nt_naruto_prompts_is_auto() && !g_naruto_prompt_kbd) {\n        if (first) nt_naruto_prompts_pad_live(first);\n        else if (gone) {\n            g_naruto_prompt_kbd = true;\n            nt_naruto_prompts_set_live(NT_NARUTO_PROMPTS_KBM);\n        }\n    }\n    if (!nt_rdr_prompts_auto() || g_rdr_prompt_keyboard || (g_rdr_prompt_owner &&\n        (__bridge const void *)gone != g_rdr_prompt_owner)) return;\n    if (first) nt_rdr_prompts_pad((__bridge const void *)first, first);\n    else nt_rdr_prompts_keyboard();\n}\n"
+    },
+    {
+      "old": "        if (p == 0 && nt_rdr_prompts_auto() && owner != g_rdr_prompt_owner) {\n            GCController *controller = nil;\n            for (GCController *c in GCController.controllers) {\n                if ((__bridge const void *)c == owner) { controller = c; break; }\n            }\n            nt_rdr_prompts_pad(owner, controller);\n        }\n",
+      "new": "        if (p == 0 && ((nt_rdr_prompts_auto() && owner != g_rdr_prompt_owner) || (nt_naruto_is_title(DM_GAME_ID) && nt_naruto_prompts_is_auto()))) {\n            GCController *controller = nil;\n            for (GCController *c in GCController.controllers) {\n                if ((__bridge const void *)c == owner) { controller = c; break; }\n            }\n            if (nt_rdr_prompts_auto() && owner != g_rdr_prompt_owner) nt_rdr_prompts_pad(owner, controller);\n            else nt_naruto_prompts_pad_live(controller);\n        }\n"
+    },
+    {
+      "old": "    K(g.buttonMenu, DM_BTN_PLUS); K(g.buttonOptions, DM_BTN_MINUS); K(g.leftThumbstickButton, DM_BTN_LS); K(g.rightThumbstickButton, DM_BTN_RS);   // nil on pads without them: not pressed\n",
+      "new": "    K(g.buttonMenu, DM_BTN_PLUS); K(g.buttonOptions, DM_BTN_MINUS); K(g.leftThumbstickButton, DM_BTN_LS); K(g.rightThumbstickButton, DM_BTN_RS);   // nil on pads without them: not pressed\n    if (nt_naruto_is_title(DM_GAME_ID)) {\n        if ([g isKindOfClass:GCDualSenseGamepad.class]) { K(((GCDualSenseGamepad *)g).touchpadButton, DM_BTN_MINUS); }\n        else if ([g isKindOfClass:GCDualShockGamepad.class]) { K(((GCDualShockGamepad *)g).touchpadButton, DM_BTN_MINUS); }\n    }\n"
+    },
+    {
+      "old": "static void pad_lights(GCController *c, int p) {\n    if (dm_pad_lights(c, p)) LOG(\"controller '%s': player lights %d\", pad_name(c), p + 1);\n    else if (p >= 0) LOG(\"controller '%s': player lights off (only players 1-4 have them)\", pad_name(c));\n}\n",
+      "new": "static void pad_lights(GCController *c, int p) {\n    int lit = dm_pad_lights(c, p);\n    if (nt_naruto_is_title(DM_GAME_ID) && c && c.light) {\n        static const float k_rgb[4][3] = {\n            {0.05f, 0.35f, 1.00f},\n            {1.00f, 0.12f, 0.12f},\n            {0.12f, 0.85f, 0.25f},\n            {0.85f, 0.25f, 0.90f},\n        };\n        if (lit) c.light.color = [[GCColor alloc] initWithRed:k_rgb[p][0] green:k_rgb[p][1] blue:k_rgb[p][2]];\n        else c.light.color = [[GCColor alloc] initWithRed:0.0f green:0.0f blue:0.0f];\n    }\n    if (lit) LOG(\"controller '%s': player lights %d\", pad_name(c), p + 1);\n    else if (p >= 0) LOG(\"controller '%s': player lights off (only players 1-4 have them)\", pad_name(c));\n}\n"
+    },
+    {
+      "old": "            dm_motion_attach(c, 0);   // every controller is player 1: the last one moved drives its six-axis sensor\n            pad_read(c.extendedGamepad);\n",
+      "new": "            dm_motion_attach(c, 0);   // every controller is player 1: the last one moved drives its six-axis sensor\n            g_naruto_in_pads_changed = true;\n            pad_read(c.extendedGamepad);\n            g_naruto_in_pads_changed = false;\n"
+    }
+  ],
+  "additional_files": [
+    {
+      "file": "dm/host/loader.c",
+      "replacements": [
+        {
+          "old": "#include <dispatch/dispatch.h>\n#endif\n",
+          "new": "#include <dispatch/dispatch.h>\n#endif\n#define NT_NARUTO_PROMPTS_OWNER\n#include \"nt_naruto_prompts.h\"\n"
+        },
+        {
+          "old": "    nt_rdr_prompts_start(mode);\n}\n#endif\n",
+          "new": "    nt_rdr_prompts_start(mode);\n}\n\nstatic void nt_naruto_prompts_post_load(void) {\n    if (!nt_naruto_is_title(DM_GAME_ID)) return;\n    NtNarutoPromptMode cfg = nt_naruto_parse_mode(getenv(\"DM_NARUTO_PROMPTS\"));\n    NtNarutoPromptMode initial = NT_NARUTO_PROMPTS_KBM;\n    if (cfg == NT_NARUTO_PROMPTS_AUTO) {\n        int vid = nt_rdr_prompts_detect_hid_vendor();\n        if (vid == 0x054C) initial = NT_NARUTO_PROMPTS_PS;\n        else if (vid == 0x057E) initial = NT_NARUTO_PROMPTS_SWITCH;\n        else initial = NT_NARUTO_PROMPTS_KBM;\n    } else {\n        initial = cfg;\n    }\n    nt_naruto_prompts_init(cfg, initial);\n    LOG(\"naruto prompts: mode=%d active=%d (DM_NARUTO_PROMPTS=%s)\", (int)cfg, (int)initial,\n        getenv(\"DM_NARUTO_PROMPTS\") ? getenv(\"DM_NARUTO_PROMPTS\") : \"auto\");\n}\n#endif\n"
+        },
+        {
+          "old": "    nt_rdr_prompts_post_load();\n",
+          "new": "    nt_rdr_prompts_post_load();\n    nt_naruto_prompts_post_load();\n"
+        }
+      ]
+    },
+    {
+      "file": "dm/gfx/gl/hle_gl.m",
+      "replacements": [
+        {
+          "old": "#include \"../../host/hle.h\"\n",
+          "new": "#include \"../../host/hle.h\"\n#include \"../../host/nt_naruto_prompts.h\"\n"
+        },
+        {
+          "old": "static void tex_drop(tex_t *t) { for (int f = 0; f < 6; f++) for (int l = 0; l < MAXLV; l++) lv_free(&t->pend[f][l]); t->tex = t->linear_rt = nil; t->made = 0; t->defined = 0; t->levels = 0; t->gen++; }\n",
+          "new": "typedef struct {\n    tex_t *tex;\n    NtNarutoAtlasKind kind;\n    uint32_t w, h;\n    uint8_t *bc3;\n    size_t bc3_size;\n    int last_mode;\n} NtNarutoGlAtlas;\n#define NT_NARUTO_GL_MAX 16\nstatic NtNarutoGlAtlas g_nt_naruto_gl[NT_NARUTO_GL_MAX];\nstatic int g_nt_naruto_gl_n;\n\nstatic NtNarutoGlAtlas *nt_naruto_gl_find(tex_t *t) {\n    for (int i = 0; i < g_nt_naruto_gl_n; i++) if (g_nt_naruto_gl[i].tex == t) return &g_nt_naruto_gl[i];\n    return NULL;\n}\nstatic void nt_naruto_gl_untrack(tex_t *t) {\n    for (int i = 0; i < g_nt_naruto_gl_n; i++) {\n        if (g_nt_naruto_gl[i].tex != t) continue;\n        free(g_nt_naruto_gl[i].bc3);\n        g_nt_naruto_gl[i] = g_nt_naruto_gl[--g_nt_naruto_gl_n];\n        return;\n    }\n}\nstatic void nt_naruto_gl_track(tex_t *t, NtNarutoAtlasKind kind, uint32_t w, uint32_t h, const void *bc3, size_t sz, int mode) {\n    nt_naruto_gl_untrack(t);\n    if (g_nt_naruto_gl_n >= NT_NARUTO_GL_MAX) return;\n    uint8_t *copy = (uint8_t *)malloc(sz);\n    if (!copy) return;\n    memcpy(copy, bc3, sz);\n    g_nt_naruto_gl[g_nt_naruto_gl_n++] = (NtNarutoGlAtlas){t, kind, w, h, copy, sz, mode};\n}\nstatic void tex_drop(tex_t *t) { nt_naruto_gl_untrack(t); for (int f = 0; f < 6; f++) for (int l = 0; l < MAXLV; l++) lv_free(&t->pend[f][l]); t->tex = t->linear_rt = nil; t->made = 0; t->defined = 0; t->levels = 0; t->gen++; }\n"
+        },
+        {
+          "old": "static void tex_image(tex_t *t, GLenum target, GLint level, GLint ifmt, int f, uint32_t w, uint32_t h, uint32_t depth, void *conv, size_t pitch) {\n    int face = tex_image_cube_face(target) ? (int)(target - GL_TEXTURE_CUBE_MAP_POSITIVE_X) : 0;\n    if (!t || level < 0 || level >= MAXLV) { RED1(\"glTexImage2D target %#x level %d with no texture bound\", target, level); free(conv); return; }\n    uint32_t w0 = level ? w << level : w, h0 = level ? h << level : h;\n    if (level == 0 && (t->fmt != f || t->w != w || t->h != h || t->d != depth) && (t->made || t->defined)) tex_drop(t);   // level 0 respecified: a new texture\n",
+          "new": "static void tex_image(tex_t *t, GLenum target, GLint level, GLint ifmt, int f, uint32_t w, uint32_t h, uint32_t depth, void *conv, size_t pitch) {\n    int face = tex_image_cube_face(target) ? (int)(target - GL_TEXTURE_CUBE_MAP_POSITIVE_X) : 0;\n    if (!t || level < 0 || level >= MAXLV) { RED1(\"glTexImage2D target %#x level %d with no texture bound\", target, level); free(conv); return; }\n    NtNarutoAtlasKind nt_kind = NT_NARUTO_ATLAS_NONE;\n    void *nt_bc3 = NULL; size_t nt_bc3_sz = 0; int nt_mode = 0;\n    if (nt_naruto_is_title(DM_GAME_ID) && nt_naruto_prompts_enabled() && target == GL_TEXTURE_2D && depth == 1) {\n        if (level > 0 && nt_naruto_gl_find(t)) { free(conv); return; }\n        if (level == 0 && (f == F_BC3 || f == F_BC3_SRGB) && conv) {\n            size_t bc3_sz = pitch * fmt_rows(f, h);\n            nt_kind = nt_naruto_match_atlas(w, h, (const uint8_t *)conv, bc3_sz);\n            if (nt_kind != NT_NARUTO_ATLAS_NONE) {\n                NtNarutoPromptMode mode = nt_naruto_prompts_effective();\n                size_t rgba_sz = (size_t)w * (size_t)h * 4u;\n                uint8_t *rgba = (uint8_t *)zalloc(rgba_sz);\n                nt_naruto_render_atlas(nt_kind, mode, (const uint8_t *)conv, w, h, rgba);\n                nt_bc3 = conv; nt_bc3_sz = bc3_sz; nt_mode = (int)mode;\n                conv = rgba; pitch = (size_t)w * 4u;\n                ifmt = (f == F_BC3_SRGB) ? GL_SRGB8_ALPHA8 : GL_RGBA8;\n                f = (f == F_BC3_SRGB) ? F_SRGBA8 : F_RGBA8;\n            }\n        }\n    }\n    uint32_t w0 = level ? w << level : w, h0 = level ? h << level : h;\n    if (level == 0 && (t->fmt != f || t->w != w || t->h != h || t->d != depth) && (t->made || t->defined)) tex_drop(t);   // level 0 respecified: a new texture\n    if (level == 0 && nt_kind == NT_NARUTO_ATLAS_NONE && nt_naruto_gl_find(t)) tex_drop(t);\n    if (nt_kind != NT_NARUTO_ATLAS_NONE && nt_bc3) {\n        nt_naruto_gl_track(t, nt_kind, w, h, nt_bc3, nt_bc3_sz, nt_mode);\n        free(nt_bc3);\n        GLOG(\"naruto prompts: replaced atlas kind=%d (%ux%u) mode=%d\", (int)nt_kind, w, h, nt_mode);\n    }\n"
+        },
+        {
+          "old": "static void draw_arrays(GLenum mode, GLint first, GLsizei count, GLsizei inst) {\n",
+          "new": "static void nt_naruto_gl_sync_live(void) {\n    if (!g_nt_naruto_gl_n) return;\n    int cur = (int)nt_naruto_prompts_effective();\n    for (int i = 0; i < g_nt_naruto_gl_n; i++) {\n        NtNarutoGlAtlas *e = &g_nt_naruto_gl[i];\n        if (e->last_mode == cur || !e->tex) continue;\n        size_t rgba_sz = (size_t)e->w * (size_t)e->h * 4u;\n        uint8_t *rgba = (uint8_t *)malloc(rgba_sz);\n        if (!rgba) continue;\n        nt_naruto_render_atlas(e->kind, (NtNarutoPromptMode)cur, e->bc3, e->w, e->h, rgba);\n        if (e->tex->made && e->tex->tex) {\n            tex_write(e->tex, 0, 0, 0, 0, 0, e->w, e->h, rgba, (size_t)e->w * 4u);\n            free(rgba);\n        } else {\n            level_t *lv = &e->tex->pend[0][0];\n            free(lv->data);\n            lv->data = rgba; lv->pitch = (size_t)e->w * 4u; lv->size = rgba_sz; lv->w = e->w; lv->h = e->h;\n        }\n        e->last_mode = cur;\n    }\n}\nstatic void draw_arrays(GLenum mode, GLint first, GLsizei count, GLsizei inst) {\n    nt_naruto_gl_sync_live();\n"
+        },
+        {
+          "old": "static void draw_elements(GLenum mode, GLsizei count, GLenum type, const void *indices, GLint base, GLsizei inst) {\n",
+          "new": "static void draw_elements(GLenum mode, GLsizei count, GLenum type, const void *indices, GLint base, GLsizei inst) {\n    nt_naruto_gl_sync_live();\n"
+        },
+        {
+          "old": "GLB(glFlush, void, void) { if (g_pend_clear.bits) clears_flush(); dm_gfx_enter(); cb_commit(); dm_gfx_leave(); }\nGLB(glFinish, void, void) { if (g_pend_clear.bits) clears_flush(); dm_gfx_enter(); id<MTLCommandBuffer> cb = cb_get(); cb_commit(); [cb waitUntilCompleted]; dm_gfx_leave(); }\n",
+          "new": "GLB(glFlush, void, void) { nt_naruto_gl_sync_live(); if (g_pend_clear.bits) clears_flush(); dm_gfx_enter(); cb_commit(); dm_gfx_leave(); }\nGLB(glFinish, void, void) { nt_naruto_gl_sync_live(); if (g_pend_clear.bits) clears_flush(); dm_gfx_enter(); id<MTLCommandBuffer> cb = cb_get(); cb_commit(); [cb waitUntilCompleted]; dm_gfx_leave(); }\n"
+        },
+        {
+          "old": "        if (!t) { gl_error(GL_INVALID_OPERATION); return; }\n        if (!a->sub) {\n",
+          "new": "        if (!t) { gl_error(GL_INVALID_OPERATION); return; }\n        if (nt_naruto_is_title(DM_GAME_ID) && nt_naruto_prompts_enabled() && a->sub) {\n            if (a->level > 0 && nt_naruto_gl_find(t)) return;\n            if (a->level == 0 && a->dims == 2 && target == GL_TEXTURE_2D && a->d == 1 && (f == F_BC3 || f == F_BC3_SRGB) && data &&\n                a->x == 0 && a->y == 0 && (uint32_t)a->w == t->w && (uint32_t)a->h == t->h) {\n                NtNarutoAtlasKind kind = nt_naruto_match_atlas((uint32_t)a->w, (uint32_t)a->h, (const uint8_t *)data, (size_t)a->size);\n                if (kind != NT_NARUTO_ATLAS_NONE) {\n                    tex_drop(t); t->slevels = 0;\n                    void *copy = zalloc((size_t)a->size); memcpy(copy, data, (size_t)a->size);\n                    tex_image(t, target, 0, a->format, f, (uint32_t)a->w, (uint32_t)a->h, 1, copy, pitch);\n                    return;\n                }\n            }\n        }\n        if (!a->sub) {\n"
+        }
+      ]
+    },
+    {
+      "file": "dm/games/settings.tsv",
+      "replacements": [
+        {
+          "old": "DM_RUMBLE\ttoggle\t-\t1\talways\tControls\tGame rumble\t\tlevel=basic\n",
+          "new": "DM_NARUTO_PROMPTS\tchoice\tauto=Automatic,ps=PlayStation (DualSense),kbm=Keyboard,switch=Nintendo Switch\tauto\tplatform:mac\tControls\tButton prompts\tShows PlayStation/DualSense or Keyboard button icons instead of Switch icons.\tlevel=basic\nDM_RUMBLE\ttoggle\t-\t1\talways\tControls\tGame rumble\t\tlevel=basic\n"
+        }
+      ]
+    },
+    {
+      "file": "dm/games/settings.py",
+      "replacements": [
+        {
+          "old": "        if var == 'DM_RENDER_SCALE' and g.id == '01007820196A6000' and platform != 'mac': continue\n",
+          "new": "        if var == 'DM_NARUTO_PROMPTS' and g.id not in ('01005A20190A6000', '0100D2D0190A4000'): continue\n        if var == 'DM_RENDER_SCALE' and g.id == '01007820196A6000' and platform != 'mac': continue\n"
+        }
+      ]
+    }
+  ]
+}

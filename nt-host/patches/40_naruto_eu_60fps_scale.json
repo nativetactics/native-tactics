@@ -1,0 +1,33 @@
+{
+  "file": "dm/host/loader.c",
+  "copy_into": [
+    {"src": "games/01005A20190A6000/game.tsv", "dst": "dm/games/01005A20190A6000/game.tsv"},
+    {"src": "games/01005A20190A6000/patches.py", "dst": "dm/games/01005A20190A6000/patches.py"},
+    {"src": "games/01005A20190A6000/gl_capture.tsv", "dst": "dm/games/01005A20190A6000/gl_capture.tsv"}
+  ],
+  "replacements": [
+    {
+      "old": "static void nt_rdr_prompts_post_load(void) {",
+      "new": "static void nt_naruto_render_scale_post_load(void) {\n    if (!nt_naruto_is_title(DM_GAME_ID)) return;\n    const char *rs = getenv(\"DM_RENDER_SCALE\");\n    if (!rs || !*rs) return;\n    char *end;\n    float sc = strtof(rs, &end);\n    if (end == rs || *end || !(sc >= 0.8f && sc <= 1.2f)) {\n        LOG(\"[RED] DM_RENDER_SCALE=%s: must be 0.8 to 1.2; keeping the game's size (1600x900)\", rs);\n        return;\n    }\n    uintptr_t idx = 15;\n    unsigned rw = 1600, rh = 900;\n    if (sc < 0.9f) { idx = 10; rw = 1280; rh = 720; }\n    else if (sc > 1.1f) { idx = 8; rw = 1920; rh = 1080; }\n    else return;\n    const NtRdrHostHook hooks[] = {{\"NTNRSCL0\", idx}};\n    uint8_t *slots[1] = {0};\n    if (!nt_rdr_bind(hooks, 1, slots)) {\n        LOG(\"naruto render scale: slot unavailable, keeping 1600x900\");\n        return;\n    }\n    LOG(\"main: 3D views rendered at %ux%u (DM_RENDER_SCALE=%.2f, nucc idx=%lu)\", rw, rh, sc, (unsigned long)idx);\n}\n\nstatic void nt_rdr_prompts_post_load(void) {"
+    },
+    {
+      "old": "    nt_rdr_render_scale_post_load();\n",
+      "new": "    nt_rdr_render_scale_post_load();\n    nt_naruto_render_scale_post_load();\n"
+    }
+  ],
+  "additional_files": [
+    {
+      "file": "dm/games/settings.py",
+      "replacements": [
+        {
+          "old": "        if var == 'DM_RENDER_SCALE' and g.id == '01007820196A6000' and platform != 'mac': continue\n",
+          "new": "        if var == 'DM_RENDER_SCALE' and g.id in ('01007820196A6000', '01005A20190A6000', '0100D2D0190A4000') and platform != 'mac': continue\n"
+        },
+        {
+          "old": "                if g.id == '01007820196A6000': hi, st = min(hi, 1.5), 0.1\n",
+          "new": "                if g.id == '01007820196A6000': hi, st = min(hi, 1.5), 0.1\n                if g.id in ('01005A20190A6000', '0100D2D0190A4000'): lo, hi, st = 0.8, 1.2, 0.2\n"
+        }
+      ]
+    }
+  ]
+}
