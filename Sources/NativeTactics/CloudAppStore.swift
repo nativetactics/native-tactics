@@ -143,16 +143,60 @@ enum CloudAppStore {
         let chunkSizeBytes: Int64
     }
 
-    private static func appSignature(at appURL: URL) -> String {
-        var parts: [String] = [appURL.lastPathComponent]
-        for rel in ["Contents/Info.plist", "Contents/MacOS/dmhost", "Contents/MacOS/nxnative", "Contents/MacOS/SwitchToMac"] {
-            let p = appURL.appendingPathComponent(rel).path
+    /// Fingerprint the entire bundle without reading GB-sized resources. lstat captures inode,
+    /// mode, size and nanosecond mtime/ctime (including same-size writes and metadata changes).
+    /// Do not traverse resource symlinks: ditto archives them as links, not their targets.
+    static func uploadSourceSignature(at appURL: URL) throws -> String {
+        let source = appURL.standardizedFileURL
+        var rootStat = stat()
+        guard lstat(source.path, &rootStat) == 0, (rootStat.st_mode & S_IFMT) == S_IFDIR else {
+            throw StoreError.invalid
+        }
+        let root = source.resolvingSymlinksInPath()
+        var records: [(String, [String])] = []
+        func record(_ url: URL, relative: String) throws -> Bool {
             var st = stat()
-            if lstat(p, &st) == 0 {
-                parts.append("\(rel):\(st.st_size):\(st.st_mtimespec.tv_sec)")
+            guard lstat(url.path, &st) == 0 else { throw StoreError.unavailable }
+            let kind = st.st_mode & S_IFMT
+            guard kind == S_IFREG || kind == S_IFDIR || kind == S_IFLNK else { throw StoreError.invalid }
+            let link = kind == S_IFLNK ? try fm.destinationOfSymbolicLink(atPath: url.path) : ""
+            records.append((relative, [
+                relative, String(st.st_dev), String(st.st_ino), String(st.st_mode), String(st.st_uid),
+                String(st.st_gid), String(st.st_flags), String(st.st_size),
+                String(st.st_mtimespec.tv_sec), String(st.st_mtimespec.tv_nsec),
+                String(st.st_ctimespec.tv_sec), String(st.st_ctimespec.tv_nsec), link
+            ]))
+            return kind == S_IFDIR
+        }
+        _ = try record(root, relative: root.lastPathComponent)
+        var directories: [(URL, String)] = [(root, "")]
+        while let (directory, parent) = directories.popLast() {
+            for child in try fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil, options: []) {
+                let name = child.lastPathComponent
+                let relative = parent.isEmpty ? name : parent + "/" + name
+                if try record(child, relative: relative) { directories.append((child, relative)) }
             }
         }
-        return parts.joined(separator: "|")
+        var digest = SHA256()
+        for (_, fields) in records.sorted(by: { $0.0 < $1.0 }) {
+            // Length-prefix each value to cover arbitrary legal file names and link targets.
+            for field in fields {
+                let bytes = Data(field.utf8)
+                digest.update(data: Data("\(bytes.count):".utf8))
+                digest.update(data: bytes)
+            }
+        }
+        return "tree-v1:" + digest.finalize().map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// Reject corrupt staging files, including changes that preserve the stored size.
+    static func matchesUploadArchive(_ file: URL, expectedSHA256: String, expectedSize: Int64,
+                                     progress: ((Double) -> Void)? = nil) throws -> Bool {
+        var st = stat()
+        guard expectedSize > 0, lstat(file.path, &st) == 0, (st.st_mode & S_IFMT) == S_IFREG,
+              Int64(st.st_size) == expectedSize else { return false }
+        let computed = try streamingSHA256(of: file, onProgress: progress, checkCancellation: true)
+        return computed.sizeBytes == expectedSize && computed.sha256 == expectedSHA256
     }
 
     private static func formatElapsed(_ seconds: TimeInterval) -> String {
@@ -535,7 +579,8 @@ enum CloudAppStore {
         return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
-    private static func streamingSHA256(of file: URL, onProgress: ((Double) -> Void)? = nil) throws -> (sha256: String, sizeBytes: Int64) {
+    private static func streamingSHA256(of file: URL, onProgress: ((Double) -> Void)? = nil,
+                                        checkCancellation: Bool = false) throws -> (sha256: String, sizeBytes: Int64) {
         let fd = open(file.path, O_RDONLY | O_NOFOLLOW)
         guard fd >= 0 else { throw StoreError.unavailable }
         defer { close(fd) }
@@ -547,6 +592,7 @@ enum CloudAppStore {
         var lastReported: Int64 = 0
         var buffer = [UInt8](repeating: 0, count: 1024 * 1024)
         while true {
+            if checkCancellation && isUploadCancelled() { throw StoreError.cancelled }
             let n = buffer.withUnsafeMutableBytes { read(fd, $0.baseAddress, $0.count) }
             if n < 0 {
                 if errno == EINTR { continue }
@@ -1056,11 +1102,98 @@ enum CloudAppStore {
         }
     }
 
+    // Only canonical app folders get automatic cleanup. Custom paths still upload normally.
+    private static func rcloneCleanupTarget(remote: String, backendType: String, provider: CloudProvider) -> String? {
+        guard RcloneCloudBackend.validateRemote(remote) == remote, let colon = remote.firstIndex(of: ":"),
+              String(remote[remote.index(after: colon)...]) == "Native Tactics/Apps",
+              RcloneCloudBackend.shouldUseRclone(for: provider, backendType: backendType)
+        else { return nil }
+        return CloudSync.hash(Data("rclone-generation-v1:\(backendType):\(remote)".utf8))
+    }
+
+    /// Check ownership, immutable generations, byte-for-byte readback, and exact old object names.
+    static func rcloneCleanupNames(previous: [String: Any], previousVerified: Bool,
+                                   current: [String: Any], published: Data, readBack: Data?,
+                                   titleID: String, target: String) -> [String] {
+        guard previousVerified, readBack == published,
+              previous["schema"] as? Int == schema, current["schema"] as? Int == schema,
+              previous["titleID"] as? String == titleID, current["titleID"] as? String == titleID,
+              previous["rcloneGenerationTarget"] as? String == target,
+              current["rcloneGenerationTarget"] as? String == target,
+              let bundleID = current["bundleID"] as? String, previous["bundleID"] as? String == bundleID,
+              let engine = current["engine"] as? String, previous["engine"] as? String == engine
+        else { return [] }
+        func names(_ manifest: [String: Any]) -> [String]? {
+            guard let generation = manifest["rcloneGeneration"] as? String,
+                  generation.count == 32, generation.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }),
+                  let zip = manifest["zipFileName"] as? String, zip == "\(titleID)-\(generation).zip" else { return nil }
+            guard let raw = manifest["parts"] else { return [zip] }
+            guard let parts = raw as? [String], !parts.isEmpty, parts.count <= maxParts,
+                  parts.enumerated().allSatisfy({ validatePartFileName($0.element, zipName: zip, number: $0.offset + 1) })
+            else { return nil }
+            return parts
+        }
+        guard let old = names(previous), let fresh = names(current), Set(old).isDisjoint(with: fresh) else { return [] }
+        return old
+    }
+
+    private static func rcloneMetadataCommand(binaryPath: String, arguments: [String], capture: Bool) -> Data? {
+        let p = Process()
+        let pipe = Pipe()
+        p.executableURL = URL(fileURLWithPath: binaryPath)
+        p.arguments = arguments + ["--contimeout", "5s", "--timeout", "15s", "--retries", "1", "--low-level-retries", "1"]
+        p.standardOutput = capture ? pipe : FileHandle.nullDevice
+        p.standardError = FileHandle.nullDevice
+        do {
+            try p.run()
+            let data = capture ? pipe.fileHandleForReading.readDataToEndOfFile() : Data()
+            p.waitUntilExit()
+            guard p.terminationStatus == 0, data.count <= maxMetaBytes else { return nil }
+            return data
+        } catch { return nil }
+    }
+
+    private static func rcloneManifestData(binaryPath: String, remote: String, name: String) -> Data? {
+        rcloneMetadataCommand(binaryPath: binaryPath,
+                              arguments: ["cat", remote + "/" + name, "--count", String(maxMetaBytes + 1)], capture: true)
+    }
+
+    private static func authenticatedUploadManifest(_ fields: [String: Any]) throws -> Data {
+        var meta = fields
+        if let key = manifestKey(create: true) {
+            let payload = try JSONSerialization.data(withJSONObject: meta, options: [.sortedKeys])
+            meta["originHMAC"] = [
+                "keyID": manifestKeyID(key),
+                "tag": Data(HMAC<SHA256>.authenticationCode(for: payload, using: key)).base64EncodedString()
+            ]
+        }
+        let bytes = try JSONSerialization.data(withJSONObject: meta, options: [.prettyPrinted, .sortedKeys])
+        guard bytes.count <= maxMetaBytes else { throw StoreError.invalid }
+        return bytes
+    }
+
     private static func publishArchiveViaRclone(
-        binaryPath: String, remote: String, stageDir: URL, stageZip: URL,
-        titleID: String, archiveNames: [String], size: Int64, chunkSizeBytes: Int64,
-        metaData: Data, progress: @escaping (Int64, String) -> Void
+        binaryPath: String, remote: String, backendType: String, provider: CloudProvider, stageDir: URL, stageZip: URL,
+        titleID: String, size: Int64, chunkSizeBytes: Int64, manifest: [String: Any],
+        progress: @escaping (Int64, String) -> Void
     ) throws -> Bool {
+        // A retry can reuse its local ZIP, but it never republishes a generation that
+        // another device may have retired. Each remote publication has new names.
+        let generation = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+        let zipName = "\(titleID)-\(generation).zip"
+        let partCount = (size - 1) / chunkSizeBytes + 1
+        guard partCount <= maxParts else { throw StoreError.invalid }
+        let parts = partCount > 1 ? (1...Int(partCount)).map { partFileName(zipName: zipName, number: $0) } : []
+        let archiveNames = parts.isEmpty ? [zipName] : parts
+        var fields = manifest
+        fields["zipFileName"] = zipName
+        fields["parts"] = parts.isEmpty ? nil : parts
+        let cleanupTarget = rcloneCleanupTarget(remote: remote, backendType: backendType, provider: provider)
+        if let cleanupTarget {
+            fields["rcloneGenerationTarget"] = cleanupTarget
+            fields["rcloneGeneration"] = generation
+        }
+        let metaData = try authenticatedUploadManifest(fields)
         let partsStage = stageDir.appendingPathComponent("rclone-parts", isDirectory: true)
         try? fm.removeItem(at: partsStage)
         try SecureStore.privateDir(partsStage)
@@ -1079,20 +1212,40 @@ enum CloudAppStore {
             try writeArchivePart(sourceFD: sourceFD, dirFD: partsDirFD, name: name, start: start, end: end, replacingExisting: true, buffer: &buffer)
         }
         try RcloneCloudBackend.uploadFiles(
-            binaryPath: binaryPath, sourceDir: partsStage, fileNames: archiveNames, remote: remote, totalBytes: size
+            binaryPath: binaryPath, sourceDir: partsStage, fileNames: archiveNames, remote: remote,
+            backendType: backendType, totalBytes: size
         ) { frac, status in
             let done = Int64(Double(size) * (frac ?? 0))
             progress(done, status)
         }
 
         let manifestName = metaName(titleID: titleID)
+        let previous = cleanupTarget.flatMap { _ in
+            rcloneManifestData(binaryPath: binaryPath, remote: remote, name: manifestName)
+        }.flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }
         try publishCloudFile(dirFD: partsDirFD, name: manifestName, replacingExisting: true) { fd in
             try metaData.withUnsafeBytes { try writeAll($0, to: fd) }
         }
         try RcloneCloudBackend.uploadFiles(
-            binaryPath: binaryPath, sourceDir: partsStage, fileNames: [manifestName], remote: remote, totalBytes: Int64(metaData.count)
+            binaryPath: binaryPath, sourceDir: partsStage, fileNames: [manifestName], remote: remote,
+            backendType: backendType, totalBytes: Int64(metaData.count)
         ) { _, status in
             progress(size, status)
+        }
+        if let cleanupTarget, let previous, !isUploadCancelled(),
+           manifestOrigin(previous, titleID: titleID) == .verified,
+           let current = (try? JSONSerialization.jsonObject(with: metaData)) as? [String: Any],
+           manifestOrigin(current, titleID: titleID) == .verified,
+           RcloneCloudBackend.configuredRemote() == remote,
+           RcloneCloudBackend.detectBackendType(binaryPath: binaryPath, remote: remote) == backendType {
+            let readBack = rcloneManifestData(binaryPath: binaryPath, remote: remote, name: manifestName)
+            let retired = rcloneCleanupNames(previous: previous, previousVerified: true, current: current,
+                                             published: metaData, readBack: readBack, titleID: titleID, target: cleanupTarget)
+            for name in retired {
+                guard !isUploadCancelled(), RcloneCloudBackend.configuredRemote() == remote,
+                      rcloneMetadataCommand(binaryPath: binaryPath, arguments: ["deletefile", remote + "/" + name],
+                                            capture: false) != nil else { break }
+            }
         }
         return true
     }
@@ -1142,7 +1295,7 @@ enum CloudAppStore {
 
         let stageZip = stageDir.appendingPathComponent("archive.zip")
         let checkpointURL = stageDir.appendingPathComponent("checkpoint.json")
-        let sig = appSignature(at: appURL)
+        let sig = try uploadSourceSignature(at: appURL)
         let archiveCap = 0.70
         let hashStart = archiveCap + 0.02
         let hashSpan = 0.10
@@ -1155,13 +1308,21 @@ enum CloudAppStore {
         if let cpData = try? Data(contentsOf: checkpointURL),
            let cp = try? JSONDecoder().decode(UploadCheckpoint.self, from: cpData),
            cp.appSignature == sig, cp.chunkSizeBytes == chunkSizeBytes, cp.size > 0 {
-            var st = stat()
-            if lstat(stageZip.path, &st) == 0, Int64(st.st_size) == cp.size {
-                sha = cp.sha256
-                size = cp.size
-                versionTag = cp.versionTag
-                reusedCheckpoint = true
-                progress?(hashStart + hashSpan, L.t("Resuming previous upload for \(namesLabel)…", "Продолжение прошлой выгрузки в \(namesLabel)…"))
+            progress?(hashStart, L.t("Verifying integrity (SHA-256)…", "Проверка целостности (SHA-256)…"))
+            do {
+                if try matchesUploadArchive(stageZip, expectedSHA256: cp.sha256, expectedSize: cp.size, progress: { frac in
+                    progress?(hashStart + hashSpan * frac, L.t("Verifying integrity (SHA-256)…", "Проверка целостности (SHA-256)…"))
+                }), try uploadSourceSignature(at: appURL) == sig {
+                    sha = cp.sha256
+                    size = cp.size
+                    versionTag = cp.versionTag
+                    reusedCheckpoint = true
+                    progress?(hashStart + hashSpan, L.t("Resuming previous upload for \(namesLabel)…", "Продолжение прошлой выгрузки в \(namesLabel)…"))
+                }
+            } catch StoreError.cancelled {
+                throw StoreError.cancelled
+            } catch {
+                // Incomplete or unreadable staging is not reusable; build a fresh archive.
             }
         }
 
@@ -1194,8 +1355,11 @@ enum CloudAppStore {
             guard proc.terminationStatus == 0 else { throw StoreError.io("ditto failed") }
 
             progress?(hashStart, L.t("Verifying integrity (SHA-256)…", "Проверка целостности (SHA-256)…"))
-            let computed = try streamingSHA256(of: stageZip) { frac in
+            let computed = try streamingSHA256(of: stageZip, onProgress: { frac in
                 progress?(hashStart + hashSpan * frac, L.t("Verifying integrity (SHA-256)…", "Проверка целостности (SHA-256)…"))
+            }, checkCancellation: true)
+            guard try uploadSourceSignature(at: appURL) == sig else {
+                throw StoreError.invalid
             }
             sha = computed.0
             size = computed.1
@@ -1231,30 +1395,20 @@ enum CloudAppStore {
             meta["hostBinarySHA256"] = stamp.hostBinarySHA256
             meta["hostModifiedAt"] = formatISO8601(stamp.modifiedAt)
         }
-        if let key = manifestKey(create: true) {
-            let payload = try JSONSerialization.data(withJSONObject: meta, options: [.sortedKeys])
-            meta["originHMAC"] = [
-                "keyID": manifestKeyID(key),
-                "tag": Data(HMAC<SHA256>.authenticationCode(for: payload, using: key)).base64EncodedString()
-            ]
-        }
-        let metaData = try JSONSerialization.data(withJSONObject: meta, options: [.prettyPrinted, .sortedKeys])
-        guard metaData.count <= maxMetaBytes else { throw StoreError.invalid }
+        let metaData = try authenticatedUploadManifest(meta)
 
         let copyStart = hashStart + hashSpan
         let copySpan = 0.96 - copyStart
         var confirmed = true
-        let rcloneBin = RcloneCloudBackend.findBinary()
-        let rcloneRemote = RcloneCloudBackend.configuredRemote()
+        let transfer = RcloneCloudBackend.configuredTransfer()
 
         for (index, target) in openTargets.enumerated() {
             let delivered: Bool
-            let useRclone = RcloneCloudBackend.shouldUseRclone(for: target.provider, remote: rcloneRemote, binaryPath: rcloneBin)
-            if useRclone, let rcloneBin, let rcloneRemote {
+            if let transfer, RcloneCloudBackend.shouldUseRclone(for: target.provider, backendType: transfer.backendType) {
                 delivered = try publishArchiveViaRclone(
-                    binaryPath: rcloneBin, remote: rcloneRemote, stageDir: stageDir, stageZip: stageZip,
-                    titleID: tid, archiveNames: archiveNames, size: size, chunkSizeBytes: chunkSizeBytes,
-                    metaData: metaData
+                    binaryPath: transfer.binaryPath, remote: transfer.remote, backendType: transfer.backendType,
+                    provider: target.provider, stageDir: stageDir, stageZip: stageZip,
+                    titleID: tid, size: size, chunkSizeBytes: chunkSizeBytes, manifest: meta
                 ) { copied, status in
                     let fraction = (Double(index) + Double(copied) / Double(size)) / Double(openTargets.count)
                     progress?(copyStart + copySpan * fraction, status)
@@ -1372,14 +1526,14 @@ enum CloudAppStore {
         progress?(0.02, L.t("Copying and verifying from \(found.info.providerName)…", "Чтение и проверка SHA-256 из \(found.info.providerName)…"))
         let privateZip = archiveDir.appendingPathComponent("archive.zip")
         let sha: String
-        if let rcloneBin = RcloneCloudBackend.findBinary(),
-           let rcloneRemote = RcloneCloudBackend.configuredRemote(),
-           RcloneCloudBackend.shouldUseRclone(for: found.info.provider, remote: rcloneRemote, binaryPath: rcloneBin) {
+        if let transfer = RcloneCloudBackend.configuredTransfer(),
+           RcloneCloudBackend.shouldUseRclone(for: found.info.provider, backendType: transfer.backendType) {
             let rcloneParts = archiveDir.appendingPathComponent("rclone-parts", isDirectory: true)
             try SecureStore.privateDir(rcloneParts)
             try RcloneCloudBackend.downloadFiles(
-                binaryPath: rcloneBin,
-                remote: rcloneRemote,
+                binaryPath: transfer.binaryPath,
+                remote: transfer.remote,
+                backendType: transfer.backendType,
                 fileNames: found.info.archiveFileNames,
                 destinationDir: rcloneParts,
                 totalBytes: found.info.sizeBytes

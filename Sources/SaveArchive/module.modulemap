@@ -1,0 +1,5 @@
+module SaveArchive [system] {
+    header "archive_bridge.h"
+    link "archive"
+    export *
+}

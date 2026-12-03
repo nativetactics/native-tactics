@@ -2918,6 +2918,59 @@ enum SelfTest {
                   (try? failedManifest.get()) == nil && attempted != nil && attempted?.zipFileName != pendingInfo.zipFileName
                   && pendingInfo.parts.allSatisfy { fm.fileExists(atPath: appsSubdir.appendingPathComponent($0).path) })
 
+            let checkpointFixture = appsSubdir.deletingLastPathComponent().appendingPathComponent("checkpoint-fixture.app")
+            let checkpointResources = checkpointFixture.appendingPathComponent("Contents/Resources", isDirectory: true)
+            try fm.createDirectory(at: checkpointResources, withIntermediateDirectories: true)
+            defer { try? fm.removeItem(at: checkpointFixture) }
+            let checkpointResource = checkpointResources.appendingPathComponent("shader.fixture")
+            try Data("before".utf8).write(to: checkpointResource)
+            let checkpointOriginal = try CloudAppStore.uploadSourceSignature(at: checkpointFixture)
+            let checkpointUnchanged = try CloudAppStore.uploadSourceSignature(at: checkpointFixture)
+            try Data("after resources changed".utf8).write(to: checkpointResource)
+            let checkpointUpdated = try CloudAppStore.uploadSourceSignature(at: checkpointFixture)
+            check("CloudAppStore checkpoint tracks resource-only bundle changes",
+                  checkpointOriginal == checkpointUnchanged && checkpointOriginal != checkpointUpdated)
+            let checkpointZIP = checkpointResources.appendingPathComponent("archive.fixture")
+            let checkpointBytes = Data("abcde".utf8)
+            try checkpointBytes.write(to: checkpointZIP)
+            let checkpointSHA = CloudSync.hash(checkpointBytes)
+            let checkpointValid = try CloudAppStore.matchesUploadArchive(checkpointZIP, expectedSHA256: checkpointSHA, expectedSize: 5)
+            try Data("ABCDE".utf8).write(to: checkpointZIP)
+            let checkpointCorrupt = try CloudAppStore.matchesUploadArchive(checkpointZIP, expectedSHA256: checkpointSHA, expectedSize: 5)
+            check("CloudAppStore rejects a same-size modified staging ZIP", checkpointValid && !checkpointCorrupt)
+
+            let cleanupOldID = String(repeating: "a", count: 32)
+            let cleanupNewID = String(repeating: "b", count: 32)
+            let cleanupOldZIP = "\(tid)-\(cleanupOldID).zip"
+            let cleanupOldParts = [cleanupOldZIP + ".001", cleanupOldZIP + ".002"]
+            let cleanupOld: [String: Any] = ["schema": legacyManifest["schema"] ?? 1, "titleID": tid, "bundleID": "test.cleanup",
+                "engine": "nxnative", "rcloneGenerationTarget": "canonical-fixture", "rcloneGeneration": cleanupOldID,
+                "zipFileName": cleanupOldZIP, "parts": cleanupOldParts]
+            var cleanupNew = cleanupOld
+            cleanupNew["rcloneGeneration"] = cleanupNewID
+            cleanupNew["zipFileName"] = "\(tid)-\(cleanupNewID).zip"
+            cleanupNew.removeValue(forKey: "parts")
+            let cleanupPublished = try JSONSerialization.data(withJSONObject: cleanupNew, options: [.sortedKeys])
+            func cleanupPlan(_ old: [String: Any], _ verified: Bool, _ readBack: Data?) -> [String] {
+                CloudAppStore.rcloneCleanupNames(previous: old, previousVerified: verified, current: cleanupNew,
+                    published: cleanupPublished, readBack: readBack, titleID: tid, target: "canonical-fixture")
+            }
+            var cleanupLegacy = cleanupOld
+            cleanupLegacy.removeValue(forKey: "rcloneGeneration")
+            var cleanupOtherTarget = cleanupOld
+            cleanupOtherTarget["rcloneGenerationTarget"] = "different-target"
+            var cleanupOtherPath = cleanupOld
+            cleanupOtherPath["parts"] = ["unrelated.zip.001"]
+            check("CloudAppStore rclone retires only exact authenticated superseded generation objects after readback",
+                  cleanupPlan(cleanupOld, true, cleanupPublished) == cleanupOldParts
+                  && cleanupPlan(cleanupOld, false, cleanupPublished).isEmpty
+                  && cleanupPlan(cleanupLegacy, true, cleanupPublished).isEmpty
+                  && cleanupPlan(cleanupOtherTarget, true, cleanupPublished).isEmpty
+                  && cleanupPlan(cleanupOtherPath, true, cleanupPublished).isEmpty
+                  && cleanupPlan(cleanupNew, true, cleanupPublished).isEmpty
+                  && cleanupPlan(cleanupOld, true, Data("different".utf8)).isEmpty
+                  && cleanupPlan(cleanupOld, true, nil).isEmpty)
+
             // Resumable pipelined upload: 3-part concurrent window + skip already-uploaded parts on resume
             let savedStageBase = CloudAppStore.uploadStageBaseURL
             let savedDepth = CloudAppStore.uploadPipelineDepth
@@ -3007,6 +3060,17 @@ enum SelfTest {
                   && RcloneCloudBackend.parseBackendType(from: remotesOutput, remoteName: "missing") == nil
                   && RcloneCloudBackend.configuredBackendType(for: "gdrive:Native Tactics/Apps", in: remotesMap) == "drive"
                   && RcloneCloudBackend.configuredBackendType(for: "unknown:Apps", in: remotesMap) == nil)
+            let routingRemotes = RcloneCloudBackend.parseRemotesMap(from: "icloud: drive\nfamily: iclouddrive\nFamily: drive\nother: s3\n")
+            let route = { (p: CloudProvider, remote: String) in
+                RcloneCloudBackend.shouldUseRclone(for: p, backendType: RcloneCloudBackend.configuredBackendType(for: remote, in: routingRemotes))
+            }
+            check("Rclone discovers the provider type independently of the remote name",
+                  route(.googleDrive, "icloud:Apps") && !route(.icloud, "icloud:Apps") &&
+                  route(.icloud, "family:Apps") && !route(.googleDrive, "family:Apps"))
+            check("Rclone respects exact names and falls back on unknown types",
+                  route(.googleDrive, "Family:Apps") && !route(.googleDrive, "FAMILY:Apps") &&
+                  !route(.googleDrive, "other:Apps") && !route(.icloud, "missing:Apps"))
+
             let driveAutoArgs = RcloneCloudBackend.buildCopyArgs(
                 sourceDir: URL(fileURLWithPath: "/tmp/src"),
                 remote: "gdrive:Apps",
@@ -3247,6 +3311,13 @@ enum SelfTest {
             let liveFile = saveDir.appendingPathComponent("slot0.sav")
             func originalSaveAndWorkIntact() -> Bool {
                 (try? Data(contentsOf: liveFile)) == oldData && (try? Data(contentsOf: workFile)) == newData
+            }
+            for source in [importSrc, importSrc.appendingPathComponent("slot0.sav"), exportedZip] {
+                let rejected = Result { try SaveTransfer.importSave(from: source, into: saveDir, byteLimit: 1) }
+                check("SaveTransfer bounds import before replacing save (\(source.lastPathComponent))", {
+                    if case .failure(SaveTransfer.TransferError.tooLarge) = rejected { return originalSaveAndWorkIntact() }
+                    return false
+                }())
             }
             do {
                 setenv("NATIVETACTICS_TEST_RUNNING_GAME", "1", 1)
