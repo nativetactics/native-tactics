@@ -3360,6 +3360,21 @@ enum SelfTest {
             check("FriendlyError preserves Native Tactics domain error descriptions",
                   FriendlyError.describe(SaveTransfer.TransferError.noSavesToExport) == SaveTransfer.TransferError.noSavesToExport.localizedDescription)
 
+            func wrapFriendlyError(_ error: NSError) -> NSError {
+                NSError(domain: "local.nativetactics.test-wrapper", code: 1,
+                        userInfo: [NSUnderlyingErrorKey: error])
+            }
+            let cocoaSpace = NSError(domain: NSCocoaErrorDomain, code: NSFileWriteOutOfSpaceError)
+            check("FriendlyError explains nested Cocoa disk-space errors",
+                  FriendlyError.describe(wrapFriendlyError(wrapFriendlyError(cocoaSpace))) == FriendlyError.describe(enospc))
+            let posixMissing = NSError(domain: NSPOSIXErrorDomain, code: Int(ENOENT))
+            check("FriendlyError explains nested POSIX missing destinations",
+                  FriendlyError.describe(wrapFriendlyError(wrapFriendlyError(posixMissing))) == FriendlyError.describe(posixMissing))
+            let largeCode = NSError(domain: NSPOSIXErrorDomain, code: Int.max,
+                                    userInfo: [NSLocalizedDescriptionKey: "unknown filesystem error"])
+            check("FriendlyError safely falls back for an out-of-range POSIX code",
+                  FriendlyError.describe(largeCode) == largeCode.localizedDescription)
+
             // LibrarySortOrder: all 6 sort modes + Prefs persistence
             let t1 = Date(timeIntervalSince1970: 1_700_000_000)
             let t2 = Date(timeIntervalSince1970: 1_700_100_000)

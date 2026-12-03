@@ -15,23 +15,20 @@ enum FriendlyError {
         }
 
         let ns = error as NSError
-        // Unwrap underlying POSIX/Cocoa/URL error if present.
-        let underlying = (ns.userInfo[NSUnderlyingErrorKey] as? NSError) ?? ns
+        var chain = [ns]
+        // Keep actionable causes through Foundation wrappers; bound depth and stop on cycles.
+        for _ in 0..<7 {
+            guard let next = chain.last?.userInfo[NSUnderlyingErrorKey] as? NSError,
+                  !chain.contains(where: { $0 === next }) else { break }
+            chain.append(next)
+        }
 
-        if underlying.domain == NSPOSIXErrorDomain {
-            if let msg = posixMessage(Int32(underlying.code)) { return msg }
+        for candidate in Array(chain.dropFirst()) + [ns] where candidate.domain == NSPOSIXErrorDomain {
+            if let code = Int32(exactly: candidate.code), let msg = posixMessage(code) { return msg }
         }
-        if ns.domain == NSPOSIXErrorDomain {
-            if let msg = posixMessage(Int32(ns.code)) { return msg }
-        }
-        if ns.domain == NSCocoaErrorDomain {
-            if let msg = cocoaMessage(ns.code) { return msg }
-        }
-        if ns.domain == NSURLErrorDomain {
-            if let msg = urlMessage(ns.code) { return msg }
-        }
-        if underlying.domain == NSURLErrorDomain {
-            if let msg = urlMessage(underlying.code) { return msg }
+        for candidate in chain {
+            if candidate.domain == NSCocoaErrorDomain, let msg = cocoaMessage(candidate.code) { return msg }
+            if candidate.domain == NSURLErrorDomain, let msg = urlMessage(candidate.code) { return msg }
         }
         return error.localizedDescription
     }
