@@ -1,0 +1,59 @@
+{
+  "file": "dm/games/01007820196A6000/patches.py",
+  "replacements": [
+    {
+      "old": "# 1.0.4 and 1.0.7 share main. The host binds the UI callback only for NACP 1.0.7.\nSTUBS = {'37531419da7654ec3f5b586693f7f331': rdr_stubs}\n",
+      "new": "_rdr_render_scale_sites = (\n    (0x3e8b8, '08f08052280000b908878052480000b9c0035fd6'),\n    (0x38a38, 'ced15094e00313aa'),\n    (0x39178, 'fecf5094680240f9'),\n)\n\n\ndef rdr_render_scale_stubs(ctx):\n    for site, expected in _rdr_render_scale_sites:\n        ctx.site(site, expected)\n    here, emit, put = ctx.here, ctx.emit, ctx.put\n    # Host-bound float slot (NTRDRSCL, 0.0 = unbound/1.0x). Kept in STUBS rather than\n    # FRAME_STEP so RDR keeps display-mode presentation without frame-step pacing.\n    # Clamped to 1.5x (2880x1620) because RAGE's general allocator chunk cap is 32 MB\n    # (a 4K 3840x2160 render target requests 31.88 MB and fails allocation).\n    slot = _rdr_host_slot(ctx, b'NTRDRSCL')\n\n    def ldr_s16_slot():\n        disp = (slot - here()) // 4\n        assert -(1 << 18) <= disp < (1 << 18), f'RDR render scale slot out of range: {disp}'\n        return 0x1c000010 | ((disp & 0x7ffff) << 5)\n\n    # 1) d11::NvnDevice_c::GetMaxResolution(void*, int* outW, int* outH) at 0x3e8b8\n    s1 = here()\n    emit(ldr_s16_slot())\n    for w in (\n        0x1e2e1011,  # fmov s17, #1.0\n        0x1e312200,  # fcmp s16, s17\n        0x54000240,  # b.eq orig\n        0x1e202208,  # fcmp s16, #0.0\n        0x5400020d,  # b.le orig\n        0x1e2f1011,  # fmov s17, #1.5\n        0x1e317a10,  # fminnm s16, s16, s17    clamp <= 1.5x (safe under 32 MB RT slab)\n        0x52803c11,  # mov w17, #480           (1920 / 4)\n        0x1e220231,  # scvtf s17, w17\n        0x1e300a31,  # fmul s17, s17, s16\n        0x1e200231,  # fcvtns w17, s17\n        0x531e7631,  # lsl w17, w17, #2        multiple of 4 (1.5x -> 2880)\n        0x528021d0,  # mov w16, #270           (1080 / 4)\n        0x1e220212,  # scvtf s18, w16\n        0x1e300a52,  # fmul s18, s18, s16\n        0x1e200250,  # fcvtns w16, s18\n        0x531e7610,  # lsl w16, w16, #2        multiple of 4 (1.5x -> 1620)\n        0xb9000031,  # str w17, [x1]\n        0xb9000050,  # str w16, [x2]\n        0xd65f03c0,  # ret\n        # orig:\n        0x5280f008,  # mov w8, #0x780\n        0xb9000028,  # str w8, [x1]\n        0x52808708,  # mov w8, #0x438\n        0xb9000048,  # str w8, [x2]\n        0xd65f03c0,  # ret\n    ):\n        emit(w)\n    put(0x3e8b8, [B(0x3e8b8, s1)], 'Native Tactics: RDR GetMaxResolution render scale (0.5x..1.5x)')\n\n    # 2) d11::NvnDisplay_c::Init (0x38a3c) & CheckResolutionChange (0x3917c)\n    for site, w_off, h_off, orig_insn in (\n        (0x38a3c, 0x4c, 0x48, 0xaa1303e0),  # mov x0, x19\n        (0x3917c, 0x0c, 0x08, 0xf9400268),  # ldr x8, [x19]\n    ):\n        st = here()\n        emit(ldr_s16_slot())\n        for w in (\n            0x1e2e1011,  # fmov s17, #1.0\n            0x1e312200,  # fcmp s16, s17\n            0x54000260,  # b.eq orig\n            0x1e202208,  # fcmp s16, #0.0\n            0x5400022d,  # b.le orig\n            0x1e2f1011,  # fmov s17, #1.5\n            0x1e317a10,  # fminnm s16, s16, s17\n            0xb94003f1 | ((w_off // 4) << 10),  # ldr w17, [sp, #w_off]\n            0x53027e31,  # lsr w17, w17, #2\n            0x1e220231,  # scvtf s17, w17\n            0x1e300a31,  # fmul s17, s17, s16\n            0x1e200231,  # fcvtns w17, s17\n            0x531e7631,  # lsl w17, w17, #2\n            0xb90003f1 | ((w_off // 4) << 10),  # str w17, [sp, #w_off]\n            0xb94003f0 | ((h_off // 4) << 10),  # ldr w16, [sp, #h_off]\n            0x53027e10,  # lsr w16, w16, #2\n            0x1e220212,  # scvtf s18, w16\n            0x1e300a52,  # fmul s18, s18, s16\n            0x1e200250,  # fcvtns w16, s18\n            0x531e7610,  # lsl w16, w16, #2\n            0xb90003f0 | ((h_off // 4) << 10),  # str w16, [sp, #h_off]\n            orig_insn,\n        ):\n            emit(w)\n        emit(B(here(), site + 4))\n        put(site, [B(site, st)], 'Native Tactics: RDR GetDefaultDisplayResolution render scale (0.5x..1.5x)')\n    ctx.render_scale = 2\n\n\n# 1.0.4 and 1.0.7 share main. The host binds the UI callback only for NACP 1.0.7.\nSTUBS = {'37531419da7654ec3f5b586693f7f331': rdr_stubs}\n"
+    },
+    {
+      "old": "    rdr_prompts_stubs(ctx)\n",
+      "new": "    rdr_prompts_stubs(ctx)\n    rdr_render_scale_stubs(ctx)\n"
+    }
+  ],
+  "additional_files": [
+    {
+      "file": "dm/tools/patch_nso.py",
+      "replacements": [
+        {
+          "old": "                              found=STUB_MATCH[3] if STUB_MATCH else None, fps_ready=False, unity_qs=UNITY_FPS.get('qs'))\n    (STUB_MATCH[0]['stub'] if STUB_MATCH else STUBS[BUILD_ID])(st)\n    if st.fps_ready: NATIVE_FPS_BLOCKED = False\n",
+          "new": "                              found=STUB_MATCH[3] if STUB_MATCH else None, fps_ready=False, render_scale=0, unity_qs=UNITY_FPS.get('qs'))\n    (STUB_MATCH[0]['stub'] if STUB_MATCH else STUBS[BUILD_ID])(st)\n    if st.fps_ready: NATIVE_FPS_BLOCKED = False\n    if st.render_scale: RENDER_SCALE = st.render_scale\n"
+        }
+      ]
+    },
+    {
+      "file": "dm/host/loader.c",
+      "replacements": [
+        {
+          "old": "static void nt_rdr_prompts_post_load(void) {",
+          "new": "static void nt_rdr_render_scale_post_load(void) {\n    if (strcmp(DM_GAME_ID, NT_RDR_TITLE_ID) || strcmp(dm_main_build(), NT_RDR_MAIN_BUILD)) return;\n    const char *rs = getenv(\"DM_RENDER_SCALE\");\n    if (!rs || !*rs) return;\n    char *end;\n    float sc = strtof(rs, &end);\n    if (end == rs || *end || !(sc >= 0.5f && sc <= 1.5f)) {\n        LOG(\"[RED] DM_RENDER_SCALE=%s: must be 0.5 to 1.5; keeping the game's size\", rs);\n        return;\n    }\n    if (sc == 1.0f) return;\n    uint32_t bits = 0;\n    memcpy(&bits, &sc, sizeof bits);\n    const NtRdrHostHook hooks[] = {{\"NTRDRSCL\", (uintptr_t)bits}};\n    uint8_t *slots[1] = {0};\n    if (!nt_rdr_bind(hooks, 1, slots)) {\n        LOG(\"rdr render scale: slot unavailable, keeping the game's size\");\n        return;\n    }\n    LOG(\"main: 3D views rendered at %.2f of the game's size (DM_RENDER_SCALE)\", sc);\n}\n\nstatic void nt_rdr_prompts_post_load(void) {"
+        },
+        {
+          "old": "    nt_rdr_prompts_post_load();\n",
+          "new": "    nt_rdr_render_scale_post_load();\n    nt_rdr_prompts_post_load();\n"
+        }
+      ]
+    },
+    {
+      "file": "dm/games/01007820196A6000/game.tsv",
+      "replacements": [
+        {
+          "old": "fps_target\t60\n",
+          "new": "render_base\t1920x1080 1280x720\nfps_target\t60\n"
+        }
+      ]
+    },
+    {
+      "file": "dm/games/settings.py",
+      "replacements": [
+        {
+          "old": "        if not shown(cond, n): continue\n",
+          "new": "        if not shown(cond, n): continue\n        if var == 'DM_RENDER_SCALE' and g.id == '01007820196A6000' and platform != 'mac': continue\n"
+        },
+        {
+          "old": "            if var == 'DM_RENDER_SCALE' and keys.get('RENDER_SCALE', '1') != '1':   # a stub that also raises the size: up to its largest scale (the rewriter's RENDER_SCALE, hex as every header value)\n                hi = float(int(keys['RENDER_SCALE'], 16))\n",
+          "new": "            if var == 'DM_RENDER_SCALE' and keys.get('RENDER_SCALE', '1') != '1':   # a stub that also raises the size: up to its largest scale (the rewriter's RENDER_SCALE, hex as every header value)\n                hi = float(int(keys['RENDER_SCALE'], 16))\n                if g.id == '01007820196A6000': hi, st = min(hi, 1.5), 0.1\n"
+        }
+      ]
+    }
+  ]
+}
