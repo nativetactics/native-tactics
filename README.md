@@ -4,7 +4,7 @@
 
 ![Native Tactics](docs/social-preview.png)
 
-Native Tactics is a macOS wizard and game launcher that builds a native Mac app from a game dump you already own. It uses [seedds/nxnative](https://github.com/seedds/nxnative) (MIT License, Metal 4) and has optional support for [ly05010419/MacNativeGames](https://github.com/ly05010419/MacNativeGames) (MIT License). This is a public testing build: **one profile** is tested so far, and it currently uses the MacNativeGames engine. nxnative also targets Switch 2 dumps, but we have not tested a Switch 2 title in Native Tactics yet.
+Native Tactics is a macOS wizard and game launcher that builds a native Mac app from a game dump you already own. It uses [seedds/nxnative](https://github.com/seedds/nxnative) (MIT License, Metal 4) and has optional support for [ly05010419/MacNativeGames](https://github.com/ly05010419/MacNativeGames) (MIT License). This is a public testing build. **Mario + Rabbids Kingdom Battle** is verified on nxnative. **Red Dead Redemption** (Switch 1.0.7) is experimental, with mouse and keyboard controls. Other title profiles exist in the engine manifests but are not tested in Native Tactics yet. nxnative also targets Switch 2 dumps, but we have not tested a Switch 2 title in Native Tactics yet.
 
 It provides a local game library with shortcuts, custom achievements, LAN remote play for a second player (coming soon), offline diagnostic reports, and optional save and achievement sync through iCloud Drive and Google Drive for Desktop. Keys and firmware stay on your Mac by default in a Keychain-backed encrypted store (AES-256-GCM). For multi-Mac setups there is an optional client-side vault: PBKDF2-HMAC-SHA256 (600,000 iterations) + AES-256-GCM, with a master passphrase of at least 12 characters.
 
@@ -17,14 +17,20 @@ This repository does **not** include games, encryption keys, firmware, or save d
 Support / Поддержать: [Boosty](https://boosty.to/nativetactics)
 
 ### Current build: [v0.4.19](https://github.com/nativetactics/native-tactics/releases/latest)
-- **60 fps at 1080p** in Mario + Rabbids Kingdom Battle.
-- **Mouse & keyboard** controls plus **DualSense** support.
+
+Download the [`.dmg` or `.zip`](https://github.com/nativetactics/native-tactics/releases/latest) from GitHub Releases, or install with Homebrew below.
+
+- **Mario + Rabbids Kingdom Battle** (1.9.0 / v589824): **60 fps at 1080p**, mouse & keyboard, and DualSense support. Verified on nxnative. The bundled default profile still uses MacNativeGames until M5; prefer `--engine nxnative`.
+- **Red Dead Redemption** (Switch 1.0.7, experimental): mouse and keyboard for look/aim, menus, the weapon wheel, and the map ([demo](https://youtu.be/B77meSEGNVI)). v0.4.19 adds a native **Render scale** (`0.5×–1.5×`, up to `2880×1620` at 60 fps) in Basic settings, alongside MetalFX upscaling, HDR, and texture filtering (`2x–16x`).
 - **One-click save import** (`Saves ▸`): JKSV, Checkpoint, a Ryujinx save folder or a `.zip`, with an automatic backup of your current save.
 
-**Testers wanted!** If you have an Apple Silicon Mac and your own copy of the game, join the [r/macgaming testers thread](https://www.reddit.com/r/macgaming/comments/1y90sky/looking_for_testers_mario_rabbids_kingdom_battle/).
+**Testers wanted!** If you have an Apple Silicon Mac and your own dump, we want feedback on both titles: the [Mario + Rabbids testers thread](https://www.reddit.com/r/macgaming/comments/1y90sky/looking_for_testers_mario_rabbids_kingdom_battle/), and the Red Dead Redemption posts on [r/macgaming](https://www.reddit.com/r/macgaming/comments/1ybk9py/) and [r/reddeadredemption](https://www.reddit.com/r/reddeadredemption/comments/1ybkjrv/).
 
 ### Status & Feedback
-- **Mario + Rabbids Kingdom Battle** profile & custom PC controls are **still under active testing** (especially rare screens, DLC edge cases, P2 DualSense). LAN Remote Play is coming soon and not ready yet.
+- **Mario + Rabbids Kingdom Battle** profile & custom PC controls are **still under active testing** (especially rare screens, DLC edge cases, P2 DualSense).
+- **Red Dead Redemption** (1.0.7) remains **experimental** — please report what works and what breaks.
+- Other title profiles in `Resources/engines/*.json` are marked `profile_available` only and are **not tested** here.
+- LAN Remote Play is coming soon and not ready yet.
 - Found a bug or have an idea/feature request? Please open an issue at **[GitHub Issues](https://github.com/nativetactics/native-tactics/issues)**! You can attach a scrubbed offline report from **Settings → General → Diagnostics → Collect Diagnostic Report…** (no personal paths or keys are included).
 
 ### Credits & Upstream Projects
@@ -66,10 +72,11 @@ swift build -c release
 
 ### Fast Cloud Uploads (optional `rclone`)
 
-Large game archives (10–26 GB) upload much faster and more reliably via [rclone](https://github.com/rclone/rclone) (bypasses macOS FileProvider, uses 4 parallel streams, 128 MB resumable chunks, and supports 70+ cloud providers including Google Drive, OneDrive, Dropbox, S3, SFTP, Yandex Disk, and experimental iCloud Drive):
+Large game archives (10–26 GB) upload and download much faster and more reliably via [rclone](https://github.com/rclone/rclone), which bypasses macOS FileProvider and supports 70+ providers including Google Drive, OneDrive, Dropbox, S3, SFTP, Yandex Disk, and experimental iCloud Drive.
 
-- **Google Drive (recommended, 1-click):** `rclone config create gdrive drive scope=drive` → set `gdrive:Native Tactics/Apps` in *Settings → Keys & Cloud*.
-- **iCloud Drive (experimental in rclone, requires Apple ID + 2FA):** `rclone config create icloud iclouddrive` → set `icloud:Native Tactics/Apps`.
+In *Settings → Keys & Cloud* you can install rclone and use the one-click **Connect Google Drive** button, or optionally connect iCloud Drive (experimental in rclone, requires Apple ID + 2FA). A configured remote shows a Connected badge. Chunk size defaults to Auto (tuned per provider); you can also set it manually (`8 MB`–`128 MB`).
+
+If you already have an rclone remote, set something like `gdrive:Native Tactics/Apps` or `icloud:Native Tactics/Apps` in the same settings pane.
 
 ### nxnative keyboard fix
 

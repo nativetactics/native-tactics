@@ -4,7 +4,7 @@
 
 ![Native Tactics](docs/social-preview.png)
 
-Native Tactics — мастер и лаунчер для macOS, который собирает нативное приложение Mac из вашего собственного дампа игры. Основной движок — [seedds/nxnative](https://github.com/seedds/nxnative) (лицензия MIT, Metal 4), плюс дополнительная поддержка [ly05010419/MacNativeGames](https://github.com/ly05010419/MacNativeGames) (лицензия MIT). Это тестовая сборка: **пока проверен один профиль**, и сейчас он работает на движке MacNativeGames. У nxnative есть поддержка дампов Switch 2, но мы такой тайтл в Native Tactics ещё не тестировали.
+Native Tactics — мастер и лаунчер для macOS, который собирает нативное приложение Mac из вашего собственного дампа игры. Основной движок — [seedds/nxnative](https://github.com/seedds/nxnative) (лицензия MIT, Metal 4), плюс дополнительная поддержка [ly05010419/MacNativeGames](https://github.com/ly05010419/MacNativeGames) (лицензия MIT). Это тестовая сборка. **Mario + Rabbids Kingdom Battle** проверен на nxnative. **Red Dead Redemption** (Switch 1.0.7) — экспериментальный профиль с управлением мышью и клавиатурой. Другие профили есть в манифестах движков, но в Native Tactics они ещё не тестировались. У nxnative есть поддержка дампов Switch 2, но мы такой тайтл в Native Tactics ещё не тестировали.
 
 Включает локальную библиотеку игр с ярлыками, достижения, удалённую игру по локальной сети для второго игрока (скоро), офлайн-отчёты диагностики и опциональную синхронизацию сохранений и достижений через iCloud Drive и Google Диск для Mac. Ключи и прошивка по умолчанию хранятся только на этом Mac в зашифрованном хранилище со связкой ключей (AES-256-GCM). Для нескольких Mac есть опциональный клиентский сейф: PBKDF2-HMAC-SHA256 (600 000 итераций) + AES-256-GCM, мастер-фраза не короче 12 символов.
 
@@ -13,17 +13,24 @@ Native Tactics — мастер и лаунчер для macOS, который �
 Это независимый проект. Он не связан с Nintendo, а также с авторами `nxnative`, `MacNativeGames` и `steamac`, кроме использования их открытых движков и заимствования инженерных идей.
 
 В репозитории **нет** игр, ключей шифрования, прошивки и сохранений. Их нужно взять со своей консоли и из своих покупок.
+
 Поддержать: [Boosty](https://boosty.to/nativetactics)
 
 ### Текущая сборка: [v0.4.19](https://github.com/nativetactics/native-tactics/releases/latest)
-- **60 fps в 1080p** в Mario + Rabbids Kingdom Battle.
-- Управление **мышью и клавиатурой**, плюс поддержка **DualSense**.
+
+Скачайте [`.dmg` или `.zip`](https://github.com/nativetactics/native-tactics/releases/latest) со страницы релизов GitHub или установите через Homebrew ниже.
+
+- **Mario + Rabbids Kingdom Battle** (1.9.0 / v589824): **60 fps в 1080p**, управление мышью и клавиатурой, поддержка DualSense. Проверен на nxnative. Встроенный профиль по умолчанию пока использует MacNativeGames до M5; лучше явно указать `--engine nxnative`.
+- **Red Dead Redemption** (Switch 1.0.7, экспериментально): мышь и клавиатура для обзора и прицела, меню, колеса оружия и карты ([демо](https://youtu.be/B77meSEGNVI)). В v0.4.19 добавлен нативный **масштаб отрисовки** (`0.5×–1.5×`, до `2880×1620` при 60 fps) в основных настройках, рядом с апскейлом MetalFX, HDR и фильтрацией текстур (`2x–16x`).
 - **Импорт сейва в один клик** (`Saves ▸`): JKSV, Checkpoint, папка сохранений Ryujinx или `.zip`, с автоматическим бэкапом текущего сейва.
 
-**Ищем тестеров!** Если у вас Mac на Apple Silicon и своя копия игры, присоединяйтесь к [теме для тестеров в r/macgaming](https://www.reddit.com/r/macgaming/comments/1y90sky/looking_for_testers_mario_rabbids_kingdom_battle/).
+**Ищем тестеров!** Если у вас Mac на Apple Silicon и свой дамп, будем рады отзывам по обеим играм: [тема для тестеров Mario + Rabbids в r/macgaming](https://www.reddit.com/r/macgaming/comments/1y90sky/looking_for_testers_mario_rabbids_kingdom_battle/), а также посты про Red Dead Redemption в [r/macgaming](https://www.reddit.com/r/macgaming/comments/1ybk9py/) и [r/reddeadredemption](https://www.reddit.com/r/reddeadredemption/comments/1ybkjrv/).
 
 ### Статус и обратная связь
-- Профиль и ПК-управление для **Mario + Rabbids Kingdom Battle всё ещё находятся в активном тестировании** (редкие экраны, отдельные места DLC, второй игрок на DualSense). Сетевая игра по LAN скоро появится, пока она не готова.
+- Профиль и ПК-управление для **Mario + Rabbids Kingdom Battle всё ещё находятся в активном тестировании** (редкие экраны, отдельные места DLC, второй игрок на DualSense).
+- **Red Dead Redemption** (1.0.7) остаётся **экспериментальным** — напишите, что работает и что ломается.
+- Остальные профили в `Resources/engines/*.json` помечены только как `profile_available` и **здесь не тестировались**.
+- Сетевая игра по LAN скоро появится, пока она не готова.
 - Если вы нашли баг или хотите предложить улучшение — пожалуйста, напишите в **[GitHub Issues](https://github.com/nativetactics/native-tactics/issues)**! К сообщению удобно приложить очищенный офлайн-отчёт из **Settings → General → Diagnostics → Collect Diagnostic Report…** (личные пути и ключи туда не попадают).
 
 ### Благодарности и используемые проекты
@@ -65,10 +72,11 @@ swift build -c release
 
 ### Быстрая выгрузка игр в облако (опциональный `rclone`)
 
-Крупные архивы игр (10–26 ГБ) выгружаются значительно быстрее и надёжнее через [rclone](https://github.com/rclone/rclone) (в обход macOS FileProvider, 4 параллельных потока, докачиваемые части по 128 МБ; поддерживается 70+ сервисов: Google Диск, OneDrive, Dropbox, S3, SFTP, Яндекс.Диск и экспериментальный iCloud Drive):
+Крупные архивы игр (10–26 ГБ) выгружаются и скачиваются значительно быстрее и надёжнее через [rclone](https://github.com/rclone/rclone): в обход macOS FileProvider, с поддержкой 70+ сервисов, включая Google Диск, OneDrive, Dropbox, S3, SFTP, Яндекс.Диск и экспериментальный iCloud Drive.
 
-- **Google Диск (рекомендуется, 1 команда):** `rclone config create gdrive drive scope=drive` → укажите `gdrive:Native Tactics/Apps` в *Настройки → Ключи и облако*.
-- **iCloud Drive (экспериментально в rclone, нужен Apple ID + 2FA):** `rclone config create icloud iclouddrive` → укажите `icloud:Native Tactics/Apps`.
+В *Настройки → Ключи и облако* можно установить rclone и подключить Google Диск кнопкой **Connect Google Drive**, либо опционально подключить iCloud Drive (экспериментально в rclone, нужны Apple ID и 2FA). Настроенный remote отмечается значком Connected. Размер части по умолчанию Auto (подбирается под провайдера); его можно задать вручную (`8 MB`–`128 MB`).
+
+Если remote rclone уже есть, укажите в той же панели что-то вроде `gdrive:Native Tactics/Apps` или `icloud:Native Tactics/Apps`.
 
 ### Исправление клавиатуры в nxnative
 
