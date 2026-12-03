@@ -6,6 +6,7 @@ let package = Package(
     platforms: [.macOS(.v14)],
     targets: [
         .target(name: "RemoteWire", path: "Sources/RemoteWire", publicHeadersPath: "include", linkerSettings: [.linkedFramework("Security")]),
-        .executableTarget(name: "NativeTactics", dependencies: ["RemoteWire"], path: "Sources/NativeTactics")
+        .systemLibrary(name: "SaveArchive"),
+        .executableTarget(name: "NativeTactics", dependencies: ["RemoteWire", "SaveArchive"], path: "Sources/NativeTactics")
     ]
 )

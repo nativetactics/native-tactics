@@ -71,11 +71,18 @@ enum RcloneCloudBackend {
         validateChunkSize(UserDefaults.standard.string(forKey: chunkSizeKey))
     }
 
-    static func shouldUseRclone(for provider: CloudProvider, remote: String? = configuredRemote(), binaryPath: String? = findBinary()) -> Bool {
-        guard binaryPath != nil, let rem = remote else { return false }
-        let isICloudRemote = rem.lowercased().hasPrefix("icloud:")
-        return (provider == .googleDrive && !isICloudRemote)
-            || (provider == .icloud && isICloudRemote)
+    static func shouldUseRclone(for provider: CloudProvider, backendType: String?) -> Bool {
+        switch (provider, backendType) {
+        case (.googleDrive, "drive"), (.icloud, "iclouddrive"): return true
+        default: return false
+        }
+    }
+
+    /// Take one configuration snapshot per upload/download. Unknown or mismatched types use FileProvider.
+    static func configuredTransfer() -> (binaryPath: String, remote: String, backendType: String)? {
+        guard let binary = findBinary(), let remote = configuredRemote(),
+              let backend = detectBackendType(binaryPath: binary, remote: remote) else { return nil }
+        return (binary, remote, backend)
     }
 
     /// Parses `rclone listremotes --long` output (e.g. `gdrive: drive`) into `[remoteName: backendType]`.
@@ -88,7 +95,7 @@ enum RcloneCloudBackend {
             guard parts.count >= 2 else { continue }
             let rawName = String(parts[0])
             guard rawName.hasSuffix(":") else { continue }
-            let name = String(rawName.dropLast()).lowercased()
+            let name = String(rawName.dropLast())
             guard !name.isEmpty else { continue }
             result[name] = parts[1].lowercased()
         }
@@ -97,13 +104,13 @@ enum RcloneCloudBackend {
 
     /// Parses `rclone listremotes --long` output (e.g. `gdrive: drive`) to find the backend type for `remoteName`.
     static func parseBackendType(from output: String, remoteName: String) -> String? {
-        parseRemotesMap(from: output)[remoteName.lowercased()]
+        parseRemotesMap(from: output)[remoteName]
     }
 
     /// Returns the backend type if `remote` (e.g. `gdrive:Native Tactics/Apps`) matches an existing configured remote.
     static func configuredBackendType(for remote: String, in remotes: [String: String]) -> String? {
         guard let valid = validateRemote(remote), let colon = valid.firstIndex(of: ":") else { return nil }
-        let name = String(valid[..<colon]).lowercased()
+        let name = String(valid[..<colon])
         return remotes[name]
     }
 
@@ -353,7 +360,7 @@ enum RcloneCloudBackend {
         destination: String,
         fileNames: [String],
         listDirectory: URL,
-        remoteForProfile: String,
+        backendType: String,
         totalBytes: Int64,
         progress: ((Double?, String) -> Void)?
     ) throws {
@@ -362,7 +369,6 @@ enum RcloneCloudBackend {
         try listBody.write(to: listURL, atomically: true, encoding: .utf8)
         defer { try? FileManager.default.removeItem(at: listURL) }
 
-        let backendType = detectBackendType(binaryPath: binaryPath, remote: remoteForProfile)
         let chunkOverride = configuredChunkSize()
         let args = buildCopyArgs(
             source: source,
@@ -383,7 +389,7 @@ enum RcloneCloudBackend {
         let lock = NSLock()
         var pendingBuffer = ""
         let startedAt = Date()
-        let backendLabel = backendType ?? ""
+        let backendLabel = backendType
         errPipe.fileHandleForReading.readabilityHandler = { handle in
             let data = handle.availableData
             guard !data.isEmpty, let chunk = String(data: data, encoding: .utf8) else { return }
@@ -436,6 +442,7 @@ enum RcloneCloudBackend {
         sourceDir: URL,
         fileNames: [String],
         remote: String,
+        backendType: String,
         totalBytes: Int64 = 0,
         progress: ((Double?, String) -> Void)? = nil
     ) throws {
@@ -448,7 +455,7 @@ enum RcloneCloudBackend {
             destination: validRemote,
             fileNames: fileNames,
             listDirectory: sourceDir,
-            remoteForProfile: validRemote,
+            backendType: backendType,
             totalBytes: totalBytes,
             progress: progress
         )
@@ -458,6 +465,7 @@ enum RcloneCloudBackend {
     static func downloadFiles(
         binaryPath: String,
         remote: String,
+        backendType: String,
         fileNames: [String],
         destinationDir: URL,
         totalBytes: Int64 = 0,
@@ -472,7 +480,7 @@ enum RcloneCloudBackend {
             destination: destinationDir.path,
             fileNames: fileNames,
             listDirectory: destinationDir,
-            remoteForProfile: validRemote,
+            backendType: backendType,
             totalBytes: totalBytes,
             progress: progress
         )

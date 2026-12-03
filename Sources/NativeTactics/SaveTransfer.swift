@@ -1,6 +1,7 @@
 import Foundation
 import AppKit
 import Darwin
+import SaveArchive
 
 /// Safe import/export of game saves (folder or .zip from Switch / JKSV / Checkpoint / Ryujinx)
 /// with automatic backup of any existing local save before overwriting.
@@ -40,6 +41,10 @@ enum SaveTransfer {
 
     private static let fm = FileManager.default
     private static let maxBytes: Int64 = 256 * 1024 * 1024
+    private static let maxFileBytes: Int64 = 64 * 1024 * 1024 // CloudGate.nxPayload already enforces this.
+    private static let maxArchiveBytes = maxBytes + 16 * 1024 * 1024 // Allow ZIP headers and compression overhead.
+    private static let maxArchiveEntries = 16_384
+    private static let ioChunk = 64 * 1024
 
     static func defaultExportFileName(for entry: LibraryEntry) -> String {
         let df = DateFormatter()
@@ -78,7 +83,7 @@ enum SaveTransfer {
     }
 
     static func importSave(from sourceURL: URL, into saveDir: URL, entry: LibraryEntry? = nil,
-                           beforePublish: (() throws -> Void)? = nil) throws -> (importedFiles: Int, backupURL: URL?) {
+                           byteLimit: Int64 = maxBytes, beforePublish: (() throws -> Void)? = nil) throws -> (importedFiles: Int, backupURL: URL?) {
         func checkGameStopped() throws {
             if CloudSync.running { throw TransferError.gameRunning }
             if let entry, NSRunningApplication.runningApplications(withBundleIdentifier: entry.bundleID)
@@ -91,44 +96,37 @@ enum SaveTransfer {
         defer { try? fm.removeItem(at: stageDir) }
         try SecureStore.privateDir(stageDir)
 
-        var isDir: ObjCBool = false
-        guard fm.fileExists(atPath: sourceURL.path, isDirectory: &isDir) else {
-            throw TransferError.emptySource
+        let budget = min(maxBytes, max(0, byteLimit))
+        var sourceInfo = stat()
+        guard lstat(sourceURL.path, &sourceInfo) == 0 else {
+            if errno == ENOENT { throw TransferError.emptySource }
+            throw posixError()
         }
 
-        let payloadRoot: URL
-        if isDir.boolValue {
-            payloadRoot = unwrapSingleRootDir(sourceURL)
-        } else if sourceURL.pathExtension.lowercased() == "zip" {
-            try validateZipEntries(zipURL: sourceURL)
+        let collected: [(relative: String, url: URL)]
+        switch sourceInfo.st_mode & S_IFMT {
+        case S_IFDIR:
+            collected = try collectRegularFiles(in: unwrapSingleRootDir(sourceURL))
+        case S_IFREG where sourceURL.pathExtension.lowercased() == "zip":
             let unpacked = stageDir.appendingPathComponent("unpacked", isDirectory: true)
             try SecureStore.privateDir(unpacked)
-            let proc = Process()
-            proc.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
-            proc.arguments = ["-x", "-k", sourceURL.path, unpacked.path]
-            try proc.run()
-            proc.waitUntilExit()
-            guard proc.terminationStatus == 0 else { throw TransferError.archiveFailed }
-            payloadRoot = unwrapSingleRootDir(unpacked)
-        } else {
-            // Single save file selected directly: wrap into a staging directory.
-            let single = stageDir.appendingPathComponent("single", isDirectory: true)
-            try SecureStore.privateDir(single)
-            try fm.copyItem(at: sourceURL, to: single.appendingPathComponent(sourceURL.lastPathComponent))
-            payloadRoot = single
+            try extractZip(sourceURL, to: unpacked, budget: budget)
+            collected = try collectRegularFiles(in: unwrapSingleRootDir(unpacked))
+        case S_IFREG:
+            // No intermediate unbounded copy for a directly selected save.
+            collected = [(sourceURL.lastPathComponent, sourceURL)]
+        default:
+            throw TransferError.unsafeFile(sourceURL.lastPathComponent)
         }
-
-        let collected = try collectRegularFiles(in: payloadRoot)
         guard !collected.isEmpty else { throw TransferError.emptySource }
 
         // Build clean replacement folder in stage before touching real saveDir.
         let cleanDir = stageDir.appendingPathComponent("clean", isDirectory: true)
         try SecureStore.privateDir(cleanDir)
-        var totalBytes: Int64 = 0
+        var remaining = budget
         for item in collected {
-            let data = try Data(contentsOf: item.url)
-            totalBytes += Int64(data.count)
-            guard totalBytes <= maxBytes else { throw TransferError.tooLarge }
+            let data = try readSaveFile(item.url, remaining: remaining, relative: item.relative)
+            remaining -= Int64(data.count)
             guard CloudGate.nxPayload(data, relative: "save/" + item.relative) else {
                 throw TransferError.unsafeFile(item.relative)
             }
@@ -230,24 +228,108 @@ enum SaveTransfer {
         NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
     }
 
-    private static func validateZipEntries(zipURL: URL) throws {
-        let proc = Process()
-        let pipe = Pipe()
-        proc.executableURL = URL(fileURLWithPath: "/usr/bin/zipinfo")
-        proc.arguments = ["-1", zipURL.path]
-        proc.standardOutput = pipe
-        proc.standardError = FileHandle.nullDevice
-        try proc.run()
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        proc.waitUntilExit()
-        guard proc.terminationStatus == 0 else { throw TransferError.archiveFailed }
-        let lines = String(decoding: data, as: UTF8.self).split(separator: "\n").map(String.init)
-        guard !lines.isEmpty else { throw TransferError.emptySource }
-        for line in lines {
-            if line.hasPrefix("/") || line.contains("\\") { throw TransferError.unsafeFile(line) }
-            let parts = line.split(separator: "/").map(String.init)
-            if parts.contains("..") || parts.contains(".") { throw TransferError.unsafeFile(line) }
+    /// Open and inspect the same descriptor that supplies the data. A growing file still cannot
+    /// exceed the budget during reads; a swapped symlink/FIFO cannot be read as a save file.
+    private static func openRegular(_ url: URL) throws -> (fd: Int32, size: Int64) {
+        let fd = open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        guard fd >= 0 else { throw posixError() }
+        var keep = false
+        defer { if !keep { close(fd) } }
+        var info = stat()
+        guard fstat(fd, &info) == 0 else { throw posixError() }
+        guard info.st_mode & S_IFMT == S_IFREG, info.st_size >= 0 else {
+            throw TransferError.unsafeFile(url.lastPathComponent)
         }
+        keep = true
+        return (fd, info.st_size)
+    }
+
+    private static func readSaveFile(_ url: URL, remaining: Int64, relative: String) throws -> Data {
+        let (fd, size) = try openRegular(url)
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        defer { try? handle.close() }
+        guard size <= remaining else { throw TransferError.tooLarge }
+        guard size <= maxFileBytes else { throw TransferError.unsafeFile(relative) }
+        let limit = min(remaining, maxFileBytes)
+        var data = Data()
+        while let chunk = try handle.read(upToCount: min(ioChunk, Int(limit) - data.count + 1)), !chunk.isEmpty {
+            let count = Int64(data.count + chunk.count)
+            guard count <= remaining else { throw TransferError.tooLarge }
+            guard count <= maxFileBytes else { throw TransferError.unsafeFile(relative) }
+            data.append(chunk)
+        }
+        return data
+    }
+
+    /// Extract only regular files/directories. Do not rely on declared sizes: check each
+    /// decompressed chunk before writing it, including bytes in subsequently ignored entries.
+    private static func extractZip(_ source: URL, to root: URL, budget: Int64) throws {
+        let (fd, size) = try openRegular(source)
+        defer { close(fd) }
+        guard size <= maxArchiveBytes else { throw TransferError.tooLarge }
+        guard let reader = archive_read_new() else { throw TransferError.archiveFailed }
+        defer { _ = archive_read_free(reader) }
+        guard archive_read_support_filter_none(reader) == 0,
+              archive_read_support_format_zip_seekable(reader) == 0,
+              archive_read_open_fd(reader, fd, ioChunk) == 0 else { throw TransferError.archiveFailed }
+
+        var entry: OpaquePointer?
+        var count = 0
+        var remaining = budget
+        var buffer = [UInt8](repeating: 0, count: ioChunk)
+        while true {
+            let status = archive_read_next_header(reader, &entry)
+            if status == 1 { break } // ARCHIVE_EOF
+            guard status == 0, let entry, let path = archive_entry_pathname_utf8(entry),
+                  let name = String(validatingUTF8: path) else { throw TransferError.archiveFailed }
+            count += 1
+            guard count <= maxArchiveEntries else { throw TransferError.tooLarge }
+
+            let kind = archive_entry_filetype(entry)
+            let isDir = kind == S_IFDIR
+            guard (isDir || kind == S_IFREG), archive_entry_symlink(entry) == nil,
+                  archive_entry_hardlink(entry) == nil else { throw TransferError.unsafeFile(name) }
+            let trimmed = isDir && name.hasSuffix("/") ? String(name.dropLast()) : name
+            let parts = trimmed.split(separator: "/", omittingEmptySubsequences: false)
+            guard name.utf8.count <= 1024, !name.contains("\\"),
+                  !name.unicodeScalars.contains(where: { $0.value < 32 || $0.value == 127 }),
+                  !parts.isEmpty, parts.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." }) else {
+                throw TransferError.unsafeFile(name)
+            }
+            let dst = parts.reduce(root) { $0.appendingPathComponent(String($1), isDirectory: false) }
+            let declared = archive_entry_size(entry)
+            guard declared >= 0 else { throw TransferError.archiveFailed }
+            if isDir {
+                guard declared == 0 else { throw TransferError.archiveFailed }
+                try fm.createDirectory(at: dst, withIntermediateDirectories: true)
+                continue
+            }
+            guard declared <= remaining else { throw TransferError.tooLarge }
+            guard declared <= maxFileBytes else { throw TransferError.unsafeFile(name) }
+
+            try fm.createDirectory(at: dst.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let output = open(dst.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
+            guard output >= 0 else { throw posixError() }
+            let handle = FileHandle(fileDescriptor: output, closeOnDealloc: true)
+            defer { try? handle.close() }
+            var written: Int64 = 0
+            while true {
+                let request = min(ioChunk, Int(min(declared - written, remaining)) + 1)
+                let n = buffer.withUnsafeMutableBytes { archive_read_data(reader, $0.baseAddress, request) }
+                guard n >= 0 else { throw TransferError.archiveFailed }
+                if n == 0 { break }
+                guard Int64(n) <= remaining else { throw TransferError.tooLarge }
+                guard Int64(n) <= declared - written else { throw TransferError.archiveFailed }
+                try buffer.withUnsafeBytes { bytes in
+                    try handle.write(contentsOf: Data(bytes: bytes.baseAddress!, count: n))
+                }
+                written += Int64(n)
+                remaining -= Int64(n)
+            }
+            guard written == declared else { throw TransferError.archiveFailed }
+            try handle.close()
+        }
+        guard count > 0 else { throw TransferError.emptySource }
     }
 
     /// If a folder/ZIP contains a single top-level directory (e.g. `010067300059A000/` or `save/`),

@@ -3,6 +3,26 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 OUT=${1:-dist}
+release_ref=""
+validate_release_tree() {
+  local current status
+  current=$(git rev-parse --verify HEAD) || {
+    echo 'package_app.sh: release builds require a Git checkout with a committed HEAD.' >&2
+    return 1
+  }
+  status=$(GIT_OPTIONAL_LOCKS=0 git status --porcelain=v1 --untracked-files=normal --ignore-submodules=none) || return 1
+  if [ "$current" != "$release_ref" ] || [ -n "$status" ]; then
+    echo 'package_app.sh: release builds require a clean, unchanged Git checkout; use a clean worktree.' >&2
+    return 1
+  fi
+}
+if [ "${NATIVETACTICS_RELEASE_BUILD:-0}" = 1 ]; then
+  release_ref=$(git rev-parse --verify HEAD 2>/dev/null) || {
+    echo 'package_app.sh: release builds require a Git checkout with a committed HEAD.' >&2
+    exit 1
+  }
+  validate_release_tree
+fi
 export CLANG_MODULE_CACHE_PATH="${CLANG_MODULE_CACHE_PATH:-/tmp/nt-clang-cache}"
 export SWIFTPM_MODULECACHE_OVERRIDE="${SWIFTPM_MODULECACHE_OVERRIDE:-/tmp/nt-swift-cache}"
 export SWIFT_DRIVER_ENABLE_EXPLICIT_MODULES="${SWIFT_DRIVER_ENABLE_EXPLICIT_MODULES:-0}"
@@ -11,17 +31,18 @@ if [ -f scripts/l10n.py ] && [ -f Resources/Localizable.xcstrings ]; then
 fi
 swift build --disable-sandbox --build-system native -debug-info-format none -c release
 BIN=$(swift build --disable-sandbox --build-system native -debug-info-format none -c release --show-bin-path)/NativeTactics
+if [ -n "$release_ref" ]; then validate_release_tree; fi
 APP="$OUT/Native Tactics.app"
 rm -rf "$APP"; mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/NativeTactics"
 if [ "${NATIVETACTICS_RELEASE_BUILD:-0}" = 1 ]; then
-  git archive HEAD -- Resources/engines Resources/tools Resources/profiles \
+  git archive "$release_ref" -- Resources/engines Resources/tools Resources/profiles \
     | tar -x -C "$APP/Contents/Resources" --strip-components=1
-  if git cat-file -e HEAD:Resources/Localizable.xcstrings 2>/dev/null; then
-    git show HEAD:Resources/Localizable.xcstrings > "$APP/Contents/Resources/Localizable.xcstrings"
+  if git cat-file -e "$release_ref":Resources/Localizable.xcstrings 2>/dev/null; then
+    git show "$release_ref":Resources/Localizable.xcstrings > "$APP/Contents/Resources/Localizable.xcstrings"
   fi
-  if git cat-file -e HEAD:Resources/nt-intro-glow.mp4 2>/dev/null; then
-    git show HEAD:Resources/nt-intro-glow.mp4 > "$APP/Contents/Resources/nt-intro-glow.mp4"
+  if git cat-file -e "$release_ref":Resources/nt-intro-glow.mp4 2>/dev/null; then
+    git show "$release_ref":Resources/nt-intro-glow.mp4 > "$APP/Contents/Resources/nt-intro-glow.mp4"
   fi
 else
   cp -R Resources/engines Resources/tools Resources/profiles "$APP/Contents/Resources/"
@@ -60,7 +81,7 @@ else
   [ -f Resources/AppIcon.icns ] && cp Resources/AppIcon.icns "$APP/Contents/Resources/"
 fi
 BUILD_DATE=$(date +%Y%m%d)
-BUILD_CNT=$(git rev-list --count HEAD 2>/dev/null || echo 1)
+BUILD_CNT=$(git rev-list --count "${release_ref:-HEAD}" 2>/dev/null || echo 1)
 VER="${BUILD_DATE}.${BUILD_CNT}"
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
