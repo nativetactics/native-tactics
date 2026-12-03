@@ -1,0 +1,17 @@
+{
+  "file": "dm/games/settings.tsv",
+  "replacements": [
+    {
+      "old": "DM_PRESENT_UPSCALE\tchoice\toff=Standard,metalfx=MetalFX\toff\talways\tGame\tUpscaling\tUses more GPU time and can increase heat.\n",
+      "new": "DM_PRESENT_UPSCALE\tchoice\toff=Standard,metalfx=MetalFX\toff\talways\tGame\tUpscaling\tUses more GPU time and can increase heat.\tlevel=basic\n"
+    },
+    {
+      "old": "DM_HDR\tchoice\t0=Off,1=BT.2446,2=Game's HDR?vi-hdr\t0\talways\tGame\tHDR\tBrighter picture on an HDR (EDR) screen. A brighter screen uses more power.\n",
+      "new": "DM_HDR\tchoice\t0=Off,1=BT.2446,2=Game's HDR?vi-hdr\t0\talways\tGame\tHDR\tBrighter picture on an HDR (EDR) screen. A brighter screen uses more power.\tlevel=basic\n"
+    },
+    {
+      "old": "DM_NVN_ANISO\tchoice\t0=Game default,2=2x,4=4x,8=8x,16=16x\t0\tplatform:mac&gfxapi:nvn\tGame\tTexture filtering\tSharper ground and walls seen at an angle. 16x costs little on a Mac.\n",
+      "new": "DM_NVN_ANISO\tchoice\t0=Game default,2=2x,4=4x,8=8x,16=16x\t0\tplatform:mac&gfxapi:nvn\tGame\tTexture filtering\tSharper ground and walls seen at an angle. 16x costs little on a Mac.\tlevel=basic\n"
+    }
+  ]
+}
