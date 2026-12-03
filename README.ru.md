@@ -15,7 +15,7 @@ Native Tactics — мастер и лаунчер для macOS, который �
 В репозитории **нет** игр, ключей шифрования, прошивки и сохранений. Их нужно взять со своей консоли и из своих покупок.
 Поддержать: [Boosty](https://boosty.to/nativetactics)
 
-### Текущая сборка: [v0.4.18](https://github.com/nativetactics/native-tactics/releases/latest)
+### Текущая сборка: [v0.4.19](https://github.com/nativetactics/native-tactics/releases/latest)
 - **60 fps в 1080p** в Mario + Rabbids Kingdom Battle.
 - Управление **мышью и клавиатурой**, плюс поддержка **DualSense**.
 - **Импорт сейва в один клик** (`Saves ▸`): JKSV, Checkpoint, папка сохранений Ryujinx или `.zip`, с автоматическим бэкапом текущего сейва.
