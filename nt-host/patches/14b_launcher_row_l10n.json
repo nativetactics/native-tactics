@@ -2,16 +2,16 @@
   "file": "dm/ios/Sources/LauncherRow.swift",
   "replacements": [
     {
-      "old": "    private var note: String {\n        guard locked else { return s.note }\n        return (s.note.isEmpty ? \"\" : s.note + \" · \") + (m.fromLaunch.contains(s.env) ? \"Set at launch\" : \"Set by an env file\")\n    }",
-      "new": "    private var note: String {\n        let base = ntLauncherTr(s.note)\n        guard locked else { return base }\n        let suffix = ntLauncherTr(m.fromLaunch.contains(s.env) ? \"Set at launch\" : \"Set by an env file\")\n        return (base.isEmpty ? \"\" : base + \" · \") + suffix\n    }"
+      "old": "        options = offeredOptions(s, current: v)\n        fixedBy = m.fixed.contains(s.env) ? (m.fromLaunch.contains(s.env) ? \"Set at launch\" : \"Set by an env file\") : nil",
+      "new": "        options = offeredOptions(s, current: v).map { [$0[0], Self.tr($0[1])] }\n        fixedBy = m.fixed.contains(s.env) ? Self.tr(m.fromLaunch.contains(s.env) ? \"Set at launch\" : \"Set by an env file\") : nil"
     },
     {
-      "old": "    private var settingLabel: some View {\n        VStack(alignment: .leading, spacing: 4) {\n            Text(s.label)\n            if !note.isEmpty { Text(note).font(.footnote).foregroundStyle(.secondary) }\n        }\n    }",
-      "new": "    private var settingLabel: some View {\n        VStack(alignment: .leading, spacing: 4) {\n            Text(ntLauncherTr(s.label))\n            if !note.isEmpty { Text(note).font(.footnote).foregroundStyle(.secondary) }\n        }\n    }"
+      "old": "    private var differs: Bool { fixedBy == nil && !s.isDefault(value) }\n",
+      "new": "    private static func tr(_ s: String) -> String {\n        #if os(macOS)\n        return ntLauncherTr(s)\n        #else\n        return s\n        #endif\n    }\n    private var differs: Bool { fixedBy == nil && !s.isDefault(value) }\n"
     },
     {
-      "old": "                    ForEach(offeredOptions(s, current: m.values[s.env]), id: \\.[0]) { Text($0[1]).tag($0[0]) }",
-      "new": "                    ForEach(offeredOptions(s, current: m.values[s.env]), id: \\.[0]) { Text(ntLauncherTr($0[1])).tag($0[0]) }"
+      "old": "                    Text(s.label).opacity(fixedBy == nil ? 1 : 0.5)\n                    if !s.note.isEmpty { InfoButton(title: s.label, text: s.note) }\n                    if changed, resets {\n                        Button(\"Reset\") { set(s.def) }",
+      "new": "                    Text(Self.tr(s.label)).opacity(fixedBy == nil ? 1 : 0.5)\n                    if !s.note.isEmpty { InfoButton(title: Self.tr(s.label), text: Self.tr(s.note)) }\n                    if changed, resets {\n                        Button(Self.tr(\"Reset\")) { set(s.def) }"
     }
   ]
 }

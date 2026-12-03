@@ -15,8 +15,8 @@
       "file": "dm/tools/patch_nso.py",
       "replacements": [
         {
-          "old": "                              found=STUB_MATCH[3] if STUB_MATCH else None, fps_ready=False, unity_qs=UNITY_FPS.get('qs'))\n    (STUB_MATCH[0]['stub'] if STUB_MATCH else STUBS[BUILD_ID])(st)\n    if st.fps_ready: NATIVE_FPS_BLOCKED = False\n",
-          "new": "                              found=STUB_MATCH[3] if STUB_MATCH else None, fps_ready=False, render_scale=0, unity_qs=UNITY_FPS.get('qs'))\n    (STUB_MATCH[0]['stub'] if STUB_MATCH else STUBS[BUILD_ID])(st)\n    if st.fps_ready: NATIVE_FPS_BLOCKED = False\n    if st.render_scale: RENDER_SCALE = st.render_scale\n"
+          "old": "    assert FS_STATE_OFF or not (st.render_scale or st.capabilities), 'frame controls require an installed frame step'\n",
+          "new": "    assert FS_STATE_OFF or not st.capabilities, 'frame controls require an installed frame step'\n"
         }
       ]
     },
