@@ -1,6 +1,6 @@
 # Native Tactics
 
-**English** · [Русский](README.ru.md) · [Website](https://nativetactics.github.io/native-tactics/) · [Discussions](https://github.com/nativetactics/native-tactics/discussions) · [X](https://x.com/NativeTactics) · [YouTube](https://www.youtube.com/@nativetacticsapp) · [Reddit](https://www.reddit.com/user/NativeTactics)
+**English** · [Русский](README.ru.md) · [Website](https://nativetactics.github.io/native-tactics/) · [Discussions](https://github.com/nativetactics/native-tactics/discussions) · [X](https://x.com/NativeTactics) · [YouTube](https://www.youtube.com/@nativetacticsapp) · [Reddit](https://www.reddit.com/user/NativeTactics) · [r/NativeTactics](https://www.reddit.com/r/NativeTactics)
 
 ![Native Tactics](docs/social-preview.png)
 
@@ -25,7 +25,7 @@ Download the [`.dmg` or `.zip`](https://github.com/nativetactics/native-tactics/
 - **NARUTO X BORUTO Ultimate Ninja STORM CONNECTIONS** (Switch EU 1.7.0, `01005A20190A6000`, experimental): **60 fps** (stage select stays at 30 fps), native **Render scale** (`0.8×` 720p / `1.0×` 1600×900 / `1.2×` 1080p), and button prompts for PlayStation, keyboard, and Switch. DualSense: the touchpad acts as Minus, with player lightbar colors. Testers wanted — not verified.
 - **One-click save import** (`Saves ▸`): JKSV, Checkpoint, a Ryujinx save folder or a `.zip`, with an automatic backup of your current save.
 
-**Testers wanted!** If you have an Apple Silicon Mac and your own dump, we want feedback on Mario + Rabbids, Red Dead Redemption, and Naruto. For Mario and RDR: the [Mario + Rabbids testers thread](https://www.reddit.com/r/macgaming/comments/1y90sky/looking_for_testers_mario_rabbids_kingdom_battle/), and the Red Dead Redemption posts on [r/macgaming](https://www.reddit.com/r/macgaming/comments/1ybk9py/) and [r/reddeadredemption](https://www.reddit.com/r/reddeadredemption/comments/1ybkjrv/). For Naruto (Switch EU 1.7.0), please open a [GitHub Issue](https://github.com/nativetactics/native-tactics/issues).
+**Testers wanted!** If you have an Apple Silicon Mac and your own dump, we want feedback on Mario + Rabbids, Red Dead Redemption, and Naruto. For Mario and RDR: the [Mario + Rabbids testers thread](https://www.reddit.com/r/macgaming/comments/1y90sky/looking_for_testers_mario_rabbids_kingdom_battle/), and the Red Dead Redemption posts on [r/macgaming](https://www.reddit.com/r/macgaming/comments/1ybk9py/) and [r/reddeadredemption](https://www.reddit.com/r/reddeadredemption/comments/1ybkjrv/). For Naruto (Switch EU 1.7.0), please post in [r/NativeTactics](https://www.reddit.com/r/NativeTactics) or open a [GitHub Issue](https://github.com/nativetactics/native-tactics/issues).
 
 ### Status & Feedback
 - **Mario + Rabbids Kingdom Battle** profile & custom PC controls are **still under active testing** (especially rare screens, DLC edge cases, P2 DualSense).
@@ -33,7 +33,8 @@ Download the [`.dmg` or `.zip`](https://github.com/nativetactics/native-tactics/
 - **NARUTO X BORUTO Ultimate Ninja STORM CONNECTIONS** (Switch EU 1.7.0) is **experimental and not verified** — testers wanted; please report what works and what breaks.
 - Other title profiles in `Resources/engines/*.json` are marked `profile_available` only and are **not tested** here.
 - LAN Remote Play is coming soon and not ready yet.
-- Found a bug or have an idea/feature request? Please open an issue at **[GitHub Issues](https://github.com/nativetactics/native-tactics/issues)**! You can attach a scrubbed offline report from **Settings → General → Diagnostics → Collect Diagnostic Report…** (no personal paths or keys are included).
+- **Community:** [r/NativeTactics](https://www.reddit.com/r/NativeTactics) — tester feedback and bug reports.
+- Found a bug or have an idea/feature request? Please post in **[r/NativeTactics](https://www.reddit.com/r/NativeTactics)** or open an issue at **[GitHub Issues](https://github.com/nativetactics/native-tactics/issues)**! You can attach a scrubbed offline report from **Settings → General → Diagnostics → Collect Diagnostic Report…** (no personal paths or keys are included).
 
 ### Credits & Upstream Projects
 - **[seedds/nxnative](https://github.com/seedds/nxnative)** (MIT License) — primary native Switch / Switch 2 runtime & Metal 4 translation engine.

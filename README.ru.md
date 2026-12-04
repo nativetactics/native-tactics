@@ -1,6 +1,6 @@
 # Native Tactics
 
-[English](README.md) · **Русский** · [Сайт](https://nativetactics.github.io/native-tactics/) · [Обсуждения](https://github.com/nativetactics/native-tactics/discussions) · [X](https://x.com/NativeTactics) · [YouTube](https://www.youtube.com/@nativetacticsapp) · [Reddit](https://www.reddit.com/user/NativeTactics)
+[English](README.md) · **Русский** · [Сайт](https://nativetactics.github.io/native-tactics/) · [Обсуждения](https://github.com/nativetactics/native-tactics/discussions) · [X](https://x.com/NativeTactics) · [YouTube](https://www.youtube.com/@nativetacticsapp) · [Reddit](https://www.reddit.com/user/NativeTactics) · [r/NativeTactics](https://www.reddit.com/r/NativeTactics)
 
 ![Native Tactics](docs/social-preview.png)
 
@@ -25,7 +25,7 @@ Native Tactics — мастер и лаунчер для macOS, который �
 - **NARUTO X BORUTO Ultimate Ninja STORM CONNECTIONS** (Switch EU 1.7.0, `01005A20190A6000`, экспериментально): **60 fps** (выбор арены остаётся на 30 fps), нативный **масштаб отрисовки** (`0.8×` 720p / `1.0×` 1600×900 / `1.2×` 1080p) и подсказки кнопок для PlayStation, клавиатуры и Switch. DualSense: тачпад работает как Minus, с цветами подсветки игроков. Ищем тестеров — игра не проверена.
 - **Импорт сейва в один клик** (`Saves ▸`): JKSV, Checkpoint, папка сохранений Ryujinx или `.zip`, с автоматическим бэкапом текущего сейва.
 
-**Ищем тестеров!** Если у вас Mac на Apple Silicon и свой дамп, будем рады отзывам по Mario + Rabbids, Red Dead Redemption и Naruto. Для Mario и RDR: [тема для тестеров Mario + Rabbids в r/macgaming](https://www.reddit.com/r/macgaming/comments/1y90sky/looking_for_testers_mario_rabbids_kingdom_battle/), а также посты про Red Dead Redemption в [r/macgaming](https://www.reddit.com/r/macgaming/comments/1ybk9py/) и [r/reddeadredemption](https://www.reddit.com/r/reddeadredemption/comments/1ybkjrv/). Для Naruto (Switch EU 1.7.0) напишите в [GitHub Issues](https://github.com/nativetactics/native-tactics/issues).
+**Ищем тестеров!** Если у вас Mac на Apple Silicon и свой дамп, будем рады отзывам по Mario + Rabbids, Red Dead Redemption и Naruto. Для Mario и RDR: [тема для тестеров Mario + Rabbids в r/macgaming](https://www.reddit.com/r/macgaming/comments/1y90sky/looking_for_testers_mario_rabbids_kingdom_battle/), а также посты про Red Dead Redemption в [r/macgaming](https://www.reddit.com/r/macgaming/comments/1ybk9py/) и [r/reddeadredemption](https://www.reddit.com/r/reddeadredemption/comments/1ybkjrv/). Для Naruto (Switch EU 1.7.0) напишите в [r/NativeTactics](https://www.reddit.com/r/NativeTactics) или в [GitHub Issues](https://github.com/nativetactics/native-tactics/issues).
 
 ### Статус и обратная связь
 - Профиль и ПК-управление для **Mario + Rabbids Kingdom Battle всё ещё находятся в активном тестировании** (редкие экраны, отдельные места DLC, второй игрок на DualSense).
@@ -33,7 +33,8 @@ Native Tactics — мастер и лаунчер для macOS, который �
 - **NARUTO X BORUTO Ultimate Ninja STORM CONNECTIONS** (Switch EU 1.7.0) — **экспериментальный и не проверен** — ищем тестеров; напишите, что работает и что ломается.
 - Остальные профили в `Resources/engines/*.json` помечены только как `profile_available` и **здесь не тестировались**.
 - Сетевая игра по LAN скоро появится, пока она не готова.
-- Если вы нашли баг или хотите предложить улучшение — пожалуйста, напишите в **[GitHub Issues](https://github.com/nativetactics/native-tactics/issues)**! К сообщению удобно приложить очищенный офлайн-отчёт из **Settings → General → Diagnostics → Collect Diagnostic Report…** (личные пути и ключи туда не попадают).
+- **Сообщество:** [r/NativeTactics](https://www.reddit.com/r/NativeTactics) — отзывы тестеров и сообщения об ошибках.
+- Если вы нашли баг или хотите предложить улучшение — пожалуйста, напишите в **[r/NativeTactics](https://www.reddit.com/r/NativeTactics)** или в **[GitHub Issues](https://github.com/nativetactics/native-tactics/issues)**! К сообщению удобно приложить очищенный офлайн-отчёт из **Settings → General → Diagnostics → Collect Diagnostic Report…** (личные пути и ключи туда не попадают).
 
 ### Благодарности и используемые проекты
 - **[seedds/nxnative](https://github.com/seedds/nxnative)** (лицензия MIT) — основной нативный движок трансляции Switch / Switch 2 и Metal 4.
