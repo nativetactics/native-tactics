@@ -30,7 +30,28 @@ def enable_render_scale(ctx, res_site):
     ctx.render_scale = 2
 
 
-def enable_60_fps(ctx, logo_clock, transition_offset, res_site=None):
+def enable_menu_confirm_swap(ctx, confirm_sites):
+    # PadManager initializes [PadManager + 0x1d0/+0x1d4] (m_okButtonMask, m_cancelButtonMask) from .rodata
+    # {0x2000 (Circle/A), 0x4000 (Cross/B)} at two sites. Battle actions use fixed masks, while Scaleform
+    # GetRegionDependIconTagCode dynamically queries +0x1d0/+0x1d4 to render Confirm/Cancel icons.
+    if not confirm_sites:
+        return
+    for site in confirm_sites:
+        ctx.site(site, '004145fd')  # ldr d0, [x8, #0xa80]
+    slot = _naruto_host_slot(ctx, b'NTNRCNF0')
+    for site in confirm_sites:
+        entry = ctx.here()
+        ctx.emit(0xfd454100)  # original ldr d0, [x8, #0xa80]
+        disp = (slot - ctx.here()) // 4
+        assert -(1 << 18) <= disp < (1 << 18), f'Naruto confirm slot out of range: {disp}'
+        ctx.emit(0x58000008 | ((disp & 0x7ffff) << 5))  # ldr x8, slot
+        ctx.emit(0xb4000048)                            # cbz x8, +8 (keep default Circle=OK)
+        ctx.emit(0x9e670100)                            # fmov d0, x8 (override with {ok, cancel})
+        ctx.emit(B(ctx.here(), site + 4))
+        ctx.put(site, [B(site, entry)], 'Native Tactics: Storm Connections menu confirm/cancel mask from NTNRCNF0')
+
+
+def enable_60_fps(ctx, logo_clock, transition_offset, res_site=None, confirm_sites=()):
     startup = ctx.others['startup']
     logo = ctx.others['boot logo']
     stage_update = ctx.others['stage update']
@@ -82,6 +103,7 @@ def enable_60_fps(ctx, logo_clock, transition_offset, res_site=None):
     ctx.put(enter, [B(enter, entry)], 'Use 30 fps while selecting a battle stage')
     ctx.put(leave, [BL(leave, resume)], 'Restore 60 fps after confirming or cancelling stage selection')
     enable_render_scale(ctx, res_site)
+    enable_menu_confirm_swap(ctx, confirm_sites)
 
 
 rate = 'Storm Connections native 60 fps, logo clock, stage selection and render scale'
@@ -98,7 +120,7 @@ MATCH_STUBS = {'main': [
      }},
     # Update 1.7.0 (EU v655360) and 1.7.1 (US v720896)
     {'name': rate, 'size': 0x88, 'fingerprints': ['7841b114eb4f8a1402ece46880babedcc5482e19d2ede52f7df1686baca0b43a'],
-     'stub': lambda ctx: enable_60_fps(ctx, 0x164, 0x120, res_site=0x886a68),
+     'stub': lambda ctx: enable_60_fps(ctx, 0x164, 0x120, res_site=0x886a68, confirm_sites=(0x11785f8, 0x1172eec)),
      'others': {
          'startup': {'size': 0x6e8, 'fingerprints': ['66578e3a3d7668cfed8b6b70be56c42c84de80b6e9f5b89729f48d1b14589795']},
          'boot logo': {'size': 0x2a0, 'fingerprints': ['30ce5bb479803251ce6ac0c5b70830915fcbbc6fe5f49e8506becdef2a37ea60']},

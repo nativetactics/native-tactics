@@ -8,17 +8,34 @@
   "replacements": [
     {
       "old": "static void nt_rdr_prompts_post_load(void) {",
-      "new": "static void nt_naruto_render_scale_post_load(void) {\n    if (!nt_naruto_is_title(DM_GAME_ID)) return;\n    const char *rs = getenv(\"DM_RENDER_SCALE\");\n    if (!rs || !*rs) return;\n    char *end;\n    float sc = strtof(rs, &end);\n    if (end == rs || *end || !(sc >= 0.8f && sc <= 1.2f)) {\n        LOG(\"[RED] DM_RENDER_SCALE=%s: must be 0.8 to 1.2; keeping the game's size (1600x900)\", rs);\n        return;\n    }\n    uintptr_t idx = 15;\n    unsigned rw = 1600, rh = 900;\n    if (sc < 0.9f) { idx = 10; rw = 1280; rh = 720; }\n    else if (sc > 1.1f) { idx = 8; rw = 1920; rh = 1080; }\n    else return;\n    const NtRdrHostHook hooks[] = {{\"NTNRSCL0\", idx}};\n    uint8_t *slots[1] = {0};\n    if (!nt_rdr_bind(hooks, 1, slots)) {\n        LOG(\"naruto render scale: slot unavailable, keeping 1600x900\");\n        return;\n    }\n    LOG(\"main: 3D views rendered at %ux%u (DM_RENDER_SCALE=%.2f, nucc idx=%lu)\", rw, rh, sc, (unsigned long)idx);\n}\n\nstatic void nt_rdr_prompts_post_load(void) {"
+      "new": "static void nt_naruto_render_scale_post_load(void) {\n    if (!nt_naruto_is_title(DM_GAME_ID)) return;\n    const char *rs = getenv(\"DM_RENDER_SCALE\");\n    if (!rs || !*rs) return;\n    char *end;\n    float sc = strtof(rs, &end);\n    if (end == rs || *end || !(sc >= 0.8f && sc <= 1.2f)) {\n        LOG(\"[RED] DM_RENDER_SCALE=%s: must be 0.8 to 1.2; keeping the game's size (1600x900)\", rs);\n        return;\n    }\n    uintptr_t idx = 15;\n    unsigned rw = 1600, rh = 900;\n    if (sc < 0.9f) { idx = 10; rw = 1280; rh = 720; }\n    else if (sc > 1.1f) { idx = 8; rw = 1920; rh = 1080; }\n    else return;\n    const NtRdrHostHook hooks[] = {{\"NTNRSCL0\", idx}};\n    uint8_t *slots[1] = {0};\n    if (!nt_rdr_bind(hooks, 1, slots)) {\n        LOG(\"naruto render scale: slot unavailable, keeping 1600x900\");\n        return;\n    }\n    LOG(\"main: 3D views rendered at %ux%u (DM_RENDER_SCALE=%.2f, nucc idx=%lu)\", rw, rh, sc, (unsigned long)idx);\n}\n\nstatic void nt_naruto_confirm_post_load(void) {\n    if (!nt_naruto_is_title(DM_GAME_ID)) return;\n    const char *env = getenv(\"DM_NARUTO_CONFIRM\");\n    bool use_cross = false;\n    if (!env || !*env || !strcmp(env, \"auto\")) {\n        use_cross = (nt_naruto_prompts_effective() == NT_NARUTO_PROMPTS_PS);\n    } else if (!strcmp(env, \"cross\") || !strcmp(env, \"x\") || !strcmp(env, \"ps5\") || !strcmp(env, \"west\")) {\n        use_cross = true;\n    }\n    if (!use_cross) return;\n    /* {m_okButtonMask = 0x4000 (Cross/B), m_cancelButtonMask = 0x2000 (Circle/A)} */\n    const NtRdrHostHook hooks[] = {{\"NTNRCNF0\", (uintptr_t)0x0000200000004000ULL}};\n    uint8_t *slots[1] = {0};\n    if (!nt_rdr_bind(hooks, 1, slots)) {\n        LOG(\"naruto confirm: slot unavailable, keeping Circle confirm\");\n        return;\n    }\n    LOG(\"naruto confirm: Cross=Confirm, Circle=Cancel in menus (battle unchanged; DM_NARUTO_CONFIRM=%s)\", env ? env : \"auto\");\n}\n\nstatic void nt_rdr_prompts_post_load(void) {"
     },
     {
       "old": "    nt_rdr_render_scale_post_load();\n",
       "new": "    nt_rdr_render_scale_post_load();\n    nt_naruto_render_scale_post_load();\n"
+    },
+    {
+      "old": "    nt_naruto_prompts_post_load();\n",
+      "new": "    nt_naruto_prompts_post_load();\n    nt_naruto_confirm_post_load();\n"
     }
   ],
   "additional_files": [
     {
+      "file": "dm/games/settings.tsv",
+      "replacements": [
+        {
+          "old": "DM_NARUTO_PROMPTS\tchoice\tauto=Automatic,ps=PlayStation (DualSense),kbm=Keyboard,switch=Nintendo Switch\tauto\tplatform:mac\tControls\tButton prompts\tShows PlayStation/DualSense or Keyboard button icons instead of Switch icons.\tlevel=basic\n",
+          "new": "DM_NARUTO_PROMPTS\tchoice\tauto=Automatic,ps=PlayStation (DualSense),kbm=Keyboard,switch=Nintendo Switch\tauto\tplatform:mac\tControls\tButton prompts\tShows PlayStation/DualSense or Keyboard button icons instead of Switch icons.\tlevel=basic\nDM_NARUTO_CONFIRM\tchoice\tauto=Automatic,cross=Cross (PS5 / West),circle=Circle (Switch / JP)\tauto\tplatform:mac\tControls\tMenu confirm button\tSets the confirm/cancel button in menus while keeping Circle Attack and Cross Jump in battle.\tlevel=basic\n"
+        }
+      ]
+    },
+    {
       "file": "dm/games/settings.py",
       "replacements": [
+        {
+          "old": "        if var == 'DM_NARUTO_PROMPTS' and g.id not in ('01005A20190A6000', '0100D2D0190A4000'): continue\n",
+          "new": "        if var in ('DM_NARUTO_PROMPTS', 'DM_NARUTO_CONFIRM') and g.id not in ('01005A20190A6000', '0100D2D0190A4000'): continue\n"
+        },
         {
           "old": "        if var == 'DM_RENDER_SCALE' and g.id == '01007820196A6000' and platform != 'mac': continue\n",
           "new": "        if var == 'DM_RENDER_SCALE' and g.id in ('01007820196A6000', '01005A20190A6000', '0100D2D0190A4000') and platform != 'mac': continue\n"
