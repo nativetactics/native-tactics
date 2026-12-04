@@ -32,12 +32,15 @@ INPUT_PATHS = (
     "Resources/AppIcon.icns",
     "Resources/Localizable.xcstrings",
     "scripts/package_app.sh",
+    "scripts/sparkle_config.py",
+    "scripts/sparkle-release.env",
     "scripts/build_receipt.py",
     "scripts/l10n.py",
 )
 
 OUTPUT_RELPATHS = (
     "Contents/Info.plist",
+    "Contents/Frameworks/Sparkle.framework/Versions/B/Sparkle",
     "Contents/Resources/Assets.car",
     "Contents/Resources/AppIcon.icns",
     "Contents/Resources/Localizable.xcstrings",

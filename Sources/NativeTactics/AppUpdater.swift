@@ -1,6 +1,10 @@
 import Foundation
 import SwiftUI
 import AppKit
+#if NT_SPARKLE
+import Combine
+import Sparkle
+#endif
 
 /// Checks GitHub releases for Native Tactics updates (public API, no tokens) and shows "What's New" once per version.
 final class AppUpdater: ObservableObject {
@@ -34,10 +38,34 @@ final class AppUpdater: ObservableObject {
 
     private var launchedCheckDone = false
 
+    #if NT_SPARKLE
+    @Published private(set) var canUseSparkle = false
+    private var sparkle: SPUStandardUpdaterController?
+    private var sparkleObservation: AnyCancellable?
+
+    private func startSparkle() {
+        guard sparkle == nil,
+              Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") != nil else { return }
+        let controller = SPUStandardUpdaterController(
+            startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
+        sparkle = controller
+        sparkleObservation = controller.updater.publisher(for: \.canCheckForUpdates)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] in self?.canUseSparkle = $0 }
+    }
+    #endif
+
+    var canCheckForUpdates: Bool {
+        #if NT_SPARKLE
+        if sparkle != nil { return canUseSparkle }
+        #endif
+        return !checking
+    }
+
     private init() {}
 
     static var currentVersion: String {
-        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.4.21"
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.4.22"
     }
 
     static var currentBuild: String? {
@@ -133,6 +161,10 @@ final class AppUpdater: ObservableObject {
             Prefs.d.set(cur, forKey: "lastSeenAppVersion")
             showWhatsNew = true
         }
+        #if NT_SPARKLE
+        startSparkle()
+        if sparkle != nil { return }
+        #endif
         if let cached = loadCachedRelease(),
            Self.isNewer(cached.version, than: cur),
            Prefs.d.string(forKey: "dismissedUpdateVersion") != cached.version {
@@ -168,6 +200,15 @@ final class AppUpdater: ObservableObject {
     }
 
     func checkForUpdates(manual: Bool) {
+        #if NT_SPARKLE
+        startSparkle()
+        if let sparkle {
+            if manual && sparkle.updater.canCheckForUpdates {
+                sparkle.checkForUpdates(nil)
+            }
+            return
+        }
+        #endif
         guard !checking else { return }
         checking = true
         if manual {

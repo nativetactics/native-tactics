@@ -1259,7 +1259,7 @@ struct SettingsView: View {
                     Button(L.t("Check for Updates", "Проверить обновления")) {
                         updater.checkForUpdates(manual: true)
                     }
-                    .disabled(updater.checking)
+                    .disabled(!updater.canCheckForUpdates)
                     if updater.checking { ProgressView().controlSize(.small) }
                 }
                 if let status = updater.statusText {

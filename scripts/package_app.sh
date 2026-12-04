@@ -29,8 +29,27 @@ export SWIFT_DRIVER_ENABLE_EXPLICIT_MODULES="${SWIFT_DRIVER_ENABLE_EXPLICIT_MODU
 if [ -f scripts/l10n.py ] && [ -f Resources/Localizable.xcstrings ]; then
   python3 -B scripts/l10n.py check --strict
 fi
-swift build --disable-sandbox --build-system native -debug-info-format none -c release
-BIN=$(swift build --disable-sandbox --build-system native -debug-info-format none -c release --show-bin-path)/NativeTactics
+build_flags=(--disable-sandbox --build-system native -debug-info-format none -c release)
+if [ -n "${NT_BUILD_SCRATCH:-}" ]; then build_flags+=(--scratch-path "$NT_BUILD_SCRATCH"); fi
+# Stable builds must keep the published feed and trust root.
+if [ "${NATIVETACTICS_RELEASE_BUILD:-0}" = 1 ] && [ -f scripts/sparkle-release.env ]; then
+  source scripts/sparkle-release.env
+fi
+sparkle="${NT_SPARKLE_DIST:-}"
+app_version="${NT_APP_VERSION:-0.4.22}"
+if [ -n "$sparkle${NT_SPARKLE_FEED_URL:-}${NT_SPARKLE_PUBLIC_KEY:-}" ]; then
+  : "${NT_SPARKLE_DIST:?Set to the verified official Sparkle distribution directory}"
+  : "${NT_SPARKLE_FEED_URL:?Set an HTTPS appcast URL}"
+  : "${NT_SPARKLE_PUBLIC_KEY:?Set the Sparkle Ed25519 public key}"
+  [ -f "$sparkle/Sparkle.framework/Sparkle" ] || { echo "Sparkle.framework not found" >&2; exit 1; }
+  python3 -B scripts/sparkle_config.py validate "$app_version"
+  build_flags+=(-Xswiftc -DNT_SPARKLE -Xswiftc -F -Xswiftc "$sparkle"
+    -Xlinker -F -Xlinker "$sparkle" -Xlinker -framework -Xlinker Sparkle -Xlinker -rpath -Xlinker '@executable_path/../Frameworks')
+else
+  [[ "$app_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+fi
+swift build "${build_flags[@]}"
+BIN=$(swift build "${build_flags[@]}" --show-bin-path)/NativeTactics
 if [ -n "$release_ref" ]; then validate_release_tree; fi
 FINAL_APP="$OUT/Native Tactics.app"
 APP="$OUT/.Native Tactics.app.staging.$$"
@@ -40,6 +59,12 @@ trap cleanup_stage EXIT
 mkdir -p "$OUT"
 rm -rf "$APP"; mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/NativeTactics"
+if [ -n "$sparkle" ]; then
+  mkdir -p "$APP/Contents/Frameworks"
+  ditto "$sparkle/Sparkle.framework" "$APP/Contents/Frameworks/Sparkle.framework"
+  mkdir -p "$APP/Contents/Resources/Licenses"
+  cp "$sparkle/LICENSE" "$APP/Contents/Resources/Licenses/Sparkle.txt"
+fi
 if [ "${NATIVETACTICS_RELEASE_BUILD:-0}" = 1 ]; then
   git archive "$release_ref" -- Resources/engines Resources/tools Resources/profiles \
     | tar -x -C "$APP/Contents/Resources" --strip-components=1
@@ -97,7 +122,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <key>CFBundleExecutable</key><string>NativeTactics</string>
 <key>CFBundleIdentifier</key><string>local.nativetactics</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.4.21</string>
+<key>CFBundleShortVersionString</key><string>$app_version</string>
 <key>CFBundleVersion</key><string>$VER</string>
 <key>NSHumanReadableCopyright</key><string>© 2026 Native Tactics · MIT License</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
@@ -111,11 +136,25 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 PLIST
+if [ -n "$sparkle" ]; then
+  python3 -B scripts/sparkle_config.py configure "$app_version" "$APP/Contents/Info.plist"
+fi
 find "$APP" -name '__pycache__' -prune -exec rm -rf {} +
 if [ -f scripts/build_receipt.py ]; then
   python3 -B scripts/build_receipt.py write "$APP"
 fi
-codesign --force --deep -s - "$APP"
+if [ -n "$sparkle" ]; then
+  # Preserve the signatures and entitlements of the official Sparkle helpers.
+  # Do not deep-sign: it would rewrite nested Sparkle code.
+  if [ -d "$APP/Contents/Resources/report" ]; then
+    for report in "$APP/Contents/Resources/report/"*.app; do
+      [ ! -d "$report" ] || codesign --verify --deep --strict "$report"
+    done
+  fi
+  codesign --force -s - "$APP"
+else
+  codesign --force --deep -s - "$APP"
+fi
 codesign --verify --deep --strict "$APP"
 if [ -f scripts/build_receipt.py ]; then
   python3 -B scripts/build_receipt.py verify "$APP" --strict
