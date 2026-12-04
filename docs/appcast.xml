@@ -1,0 +1,21 @@
+<?xml version="1.0" standalone="yes"?><!-- sparkle-sign-warning:
+IMPORTANT: This file was signed by Sparkle. Any modifications to this file requires re-signing this file with generate_appcast or sign_update! The signed signature will be embedded at the end of this file.
+--><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
+    <channel>
+        <title>Native Tactics</title>
+        <item>
+            <title>0.4.22</title>
+            <pubDate>Fri, 04 Dec 2026 14:02:30 +1000</pubDate>
+            <sparkle:version>0.4.22</sparkle:version>
+            <sparkle:shortVersionString>0.4.22</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <description sparkle:format="plain-text"><![CDATA[Native Tactics 0.4.22 adds signed updates inside the app. Existing versions must install this release once via the usual download or Homebrew.
+]]></description>
+            <enclosure url="https://github.com/nativetactics/native-tactics/releases/download/v0.4.22/Native-Tactics-v0.4.22.zip" length="7686745" type="application/octet-stream" sparkle:edSignature="hUPfdIlHj0a3HVN99y9bEe9ia+6NOS0o5Ur7TnONO+CNXak+tjQo1YYPkMDTn56RFHYljZjve03/lccRdwvlAA=="></enclosure>
+        </item>
+    </channel>
+</rss><!-- sparkle-signatures:
+edSignature: odqjXF9tq0VKmoGP3+nF/174UpHI9MvIuwKp6LXAAe5cv4f32Bhv/8DbSEyDk3h6wectAiZm+yXP/Ii2xoOPAw==
+length: 1376
+-->
