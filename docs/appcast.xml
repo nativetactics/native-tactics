@@ -1,21 +1,25 @@
-<?xml version="1.0" standalone="yes"?><!-- sparkle-sign-warning:
+<?xml version="1.0" standalone="yes"?>
+<!-- sparkle-sign-warning:
 IMPORTANT: This file was signed by Sparkle. Any modifications to this file requires re-signing this file with generate_appcast or sign_update! The signed signature will be embedded at the end of this file.
---><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
+-->
+<rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
     <channel>
         <title>Native Tactics</title>
         <item>
-            <title>0.4.22</title>
-            <pubDate>Fri, 04 Dec 2026 14:02:30 +1000</pubDate>
-            <sparkle:version>0.4.22</sparkle:version>
-            <sparkle:shortVersionString>0.4.22</sparkle:shortVersionString>
+            <title>0.4.23</title>
+            <pubDate>Mon, 07 Dec 2026 09:31:04 +1000</pubDate>
+            <sparkle:version>0.4.23</sparkle:version>
+            <sparkle:shortVersionString>0.4.23</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
             <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <description sparkle:format="plain-text"><![CDATA[Native Tactics 0.4.22 adds signed updates inside the app. Existing versions must install this release once via the usual download or Homebrew.
-]]></description>
-            <enclosure url="https://github.com/nativetactics/native-tactics/releases/download/v0.4.22/Native-Tactics-v0.4.22.zip" length="7686745" type="application/octet-stream" sparkle:edSignature="hUPfdIlHj0a3HVN99y9bEe9ia+6NOS0o5Ur7TnONO+CNXak+tjQo1YYPkMDTn56RFHYljZjve03/lccRdwvlAA=="></enclosure>
+            <enclosure url="https://github.com/nativetactics/native-tactics/releases/download/v0.4.23/Native-Tactics-v0.4.23.zip" length="7954368" type="application/octet-stream" sparkle:edSignature="T+DvVQRf+N+2uePHofVgpC6QdRi0Qq6O+d5nNu6Yav0B7EYcr8WjpFwGnQGa6DxY2nRBuEBS88mB/BqKDV7fAw=="/>
+            <sparkle:deltas>
+                <enclosure url="https://github.com/nativetactics/native-tactics/releases/download/v0.4.23/Native%20Tactics0.4.23-0.4.22.delta" sparkle:deltaFrom="0.4.22" length="472874" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="976240" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="VQZRQwR4GIbhcn4BATM2NoC/U4064dx9wznyc4DDTdASq1li9UKkcbDPEMs/XaTkKOALtckW9Cq/5Emu1H0fDQ=="/>
+            </sparkle:deltas>
         </item>
     </channel>
-</rss><!-- sparkle-signatures:
-edSignature: odqjXF9tq0VKmoGP3+nF/174UpHI9MvIuwKp6LXAAe5cv4f32Bhv/8DbSEyDk3h6wectAiZm+yXP/Ii2xoOPAw==
-length: 1376
+</rss>
+<!-- sparkle-signatures:
+edSignature: +I9fgQyASZIJtK3WZi/V794tS7Zkw2ga6gXtZuud8USwBKztH+JFZy5zieEHk/2nl0ZtIKFZg+7Fg7p6r2MeAw==
+length: 1638
 -->
