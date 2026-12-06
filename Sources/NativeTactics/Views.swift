@@ -1311,6 +1311,12 @@ struct SettingsView: View {
 
     private var enginesTab: some View {
         Form {
+            Section(L.t("Quick Setup", "Быстрая установка")) {
+                EngineInstallCard { newPath in
+                    paths["nxnative"] = newPath
+                    wizard?.refreshCompat()
+                }
+            }
             Section(L.t("Engine", "Движок")) {
                 ForEach(EngineRegistry.shared.engines.filter { $0.id != "macnativegames" }) { e in
                     VStack(alignment: .leading) {

@@ -36,7 +36,7 @@ if [ "${NATIVETACTICS_RELEASE_BUILD:-0}" = 1 ] && [ -f scripts/sparkle-release.e
   source scripts/sparkle-release.env
 fi
 sparkle="${NT_SPARKLE_DIST:-}"
-app_version="${NT_APP_VERSION:-0.4.22}"
+app_version="${NT_APP_VERSION:-0.4.23}"
 if [ -n "$sparkle${NT_SPARKLE_FEED_URL:-}${NT_SPARKLE_PUBLIC_KEY:-}" ]; then
   : "${NT_SPARKLE_DIST:?Set to the verified official Sparkle distribution directory}"
   : "${NT_SPARKLE_FEED_URL:?Set an HTTPS appcast URL}"
@@ -74,10 +74,21 @@ if [ "${NATIVETACTICS_RELEASE_BUILD:-0}" = 1 ]; then
   if git cat-file -e "$release_ref":Resources/nt-intro-glow.mp4 2>/dev/null; then
     git show "$release_ref":Resources/nt-intro-glow.mp4 > "$APP/Contents/Resources/nt-intro-glow.mp4"
   fi
+  if git cat-file -e "$release_ref":nt-host/apply_nt_host.py 2>/dev/null; then
+    mkdir -p "$APP/Contents/Resources/nt-host"
+    git archive "$release_ref" -- nt-host/apply_nt_host.py nt-host/UPSTREAM_PIN nt-host/patches nt-host/headers \
+      | tar -x -C "$APP/Contents/Resources/nt-host" --strip-components=1
+  fi
 else
   cp -R Resources/engines Resources/tools Resources/profiles "$APP/Contents/Resources/"
   [ -f Resources/Localizable.xcstrings ] && cp Resources/Localizable.xcstrings "$APP/Contents/Resources/"
   [ -f Resources/nt-intro-glow.mp4 ] && cp Resources/nt-intro-glow.mp4 "$APP/Contents/Resources/"
+  if [ -f nt-host/apply_nt_host.py ]; then
+    mkdir -p "$APP/Contents/Resources/nt-host"
+    cp nt-host/apply_nt_host.py "$APP/Contents/Resources/nt-host/"
+    [ -f nt-host/UPSTREAM_PIN ] && cp nt-host/UPSTREAM_PIN "$APP/Contents/Resources/nt-host/"
+    cp -R nt-host/patches nt-host/headers "$APP/Contents/Resources/nt-host/"
+  fi
 fi
 if [ "${NATIVETACTICS_RELEASE_BUILD:-0}" = 1 ] && [ -f "scripts/report/make_report_app.sh" ]; then
   zsh scripts/report/make_report_app.sh >/dev/null
