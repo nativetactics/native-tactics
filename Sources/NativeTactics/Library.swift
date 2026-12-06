@@ -383,6 +383,37 @@ struct LibraryCardCache: Equatable {
     }
 }
 
+enum LibraryPlatformFilter: String, CaseIterable, Identifiable {
+    case all
+    case switch1
+    case switch2
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .all: return L.t("All Games", "Все игры")
+        case .switch1: return "Switch 1"
+        case .switch2: return "Switch 2"
+        }
+    }
+
+    func matches(_ entry: LibraryEntry) -> Bool {
+        switch self {
+        case .all: return true
+        case .switch1: return !entry.isSwitch2
+        case .switch2: return entry.isSwitch2
+        }
+    }
+}
+
+extension LibraryEntry {
+    /// Switch 2 titles use 04… program/title IDs; Switch 1 / legacy titles use 01… (or nil).
+    var isSwitch2: Bool {
+        (titleID ?? "").uppercased().hasPrefix("04")
+    }
+}
+
 enum LibrarySortOrder: String, CaseIterable, Identifiable {
     case nameAsc
     case nameDesc
@@ -484,6 +515,11 @@ final class LibraryStore: ObservableObject {
     @Published var showHidden = false
     @Published var sortOrder: LibrarySortOrder = LibrarySortOrder(rawValue: Prefs.librarySortOrder ?? "") ?? .nameAsc {
         didSet { Prefs.librarySortOrder = sortOrder.rawValue }
+    }
+    @Published var platformFilter: LibraryPlatformFilter = LibraryPlatformFilter(
+        rawValue: UserDefaults.standard.string(forKey: "libraryPlatformFilter") ?? ""
+    ) ?? .all {
+        didSet { UserDefaults.standard.set(platformFilter.rawValue, forKey: "libraryPlatformFilter") }
     }
     @Published var dockEntry: LibraryEntry?
     @Published var confirmDock = false
@@ -703,8 +739,14 @@ final class LibraryStore: ObservableObject {
         }
     }
 
+    func platformCounts() -> (all: Int, switch1: Int, switch2: Int) {
+        let base = entries.filter { showHidden || !$0.hidden }
+        let sw2 = base.filter(\.isSwitch2).count
+        return (base.count, base.count - sw2, sw2)
+    }
+
     func visibleEntries() -> [LibraryEntry] {
-        let filtered = entries.filter { showHidden || !$0.hidden }
+        let filtered = entries.filter { (showHidden || !$0.hidden) && platformFilter.matches($0) }
         return sortOrder.sorted(filtered, cardCache: cardCache)
     }
 

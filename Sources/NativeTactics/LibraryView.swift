@@ -9,9 +9,11 @@ struct LibraryShelf: View {
         store.visibleEntries()
     }
     var body: some View {
+        let counts = store.platformCounts()
         let localCount = visible.filter { store.cardCache[$0.path]?.isCloudOnly != true }.count
         let cloudOnlyCount = visible.count - localCount
-        let hasHiddenOnly = visible.isEmpty && !store.entries.isEmpty && !store.showHidden && store.entries.contains(where: \.hidden)
+        let hasHiddenOnly = counts.all == 0 && !store.entries.isEmpty && !store.showHidden && store.entries.contains(where: \.hidden)
+        let isFilteredEmpty = visible.isEmpty && counts.all > 0 && store.platformFilter != .all
         VStack(alignment: .leading, spacing: 14) {
             if let upd = updater.availableUpdate {
                 HStack(spacing: 10) {
@@ -85,7 +87,7 @@ struct LibraryShelf: View {
                     Button(L.t("Show hidden", "Показать скрытые")) { store.showHidden = true }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if visible.isEmpty {
+            } else if visible.isEmpty && !isFilteredEmpty {
                 ContentUnavailableView {
                     Label(L.t("Your games belong here", "Здесь будут ваши игры"), systemImage: "square.grid.2x2")
                 } description: {
@@ -98,8 +100,18 @@ struct LibraryShelf: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 HStack(spacing: 10) {
-                    Text(countSubtitle(local: localCount, cloudOnly: cloudOnlyCount))
-                        .font(.callout).foregroundStyle(.secondary)
+                    Picker("", selection: $store.platformFilter) {
+                        Text("\(LibraryPlatformFilter.all.label) (\(counts.all))").tag(LibraryPlatformFilter.all)
+                        Text("\(LibraryPlatformFilter.switch1.label) (\(counts.switch1))").tag(LibraryPlatformFilter.switch1)
+                        Text("\(LibraryPlatformFilter.switch2.label) (\(counts.switch2))").tag(LibraryPlatformFilter.switch2)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .fixedSize()
+                    if !isFilteredEmpty {
+                        Text(countSubtitle(local: localCount, cloudOnly: cloudOnlyCount))
+                            .font(.callout).foregroundStyle(.secondary)
+                    }
                     Spacer()
                     Menu {
                         ForEach(LibrarySortOrder.allCases) { order in
@@ -121,6 +133,21 @@ struct LibraryShelf: View {
                     .fixedSize()
                     .help(L.t("Sort games on the shelf", "Сортировка игр на полке"))
                 }
+                if isFilteredEmpty {
+                    ContentUnavailableView {
+                        Label(
+                            L.t("No \(store.platformFilter.label) games", "Нет игр \(store.platformFilter.label)"),
+                            systemImage: "gamecontroller"
+                        )
+                    } description: {
+                        Text(L.t("Switch to All Games or build a game for this platform.",
+                                 "Переключитесь на «Все игры» или соберите игру для этой платформы."))
+                    } actions: {
+                        Button(L.t("Show All Games", "Показать все игры")) { store.platformFilter = .all }
+                            .buttonStyle(.borderedProminent)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
                 ScrollViewReader { proxy in
                     ScrollView {
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 176, maximum: 204), spacing: 18)], alignment: .leading, spacing: 18) {
@@ -144,6 +171,7 @@ struct LibraryShelf: View {
                             }
                         }
                     }
+                }
                 }
             }
         }
