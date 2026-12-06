@@ -172,3 +172,45 @@ static inline void nt_mouse_channels(nt_mouse_history *history, nt_mouse_sample 
         history->wheel_ticks--;
     }
 }
+
+/* Dynamic NVN present source extent -> mouse rect (falls back to 1280x720). */
+static inline uint64_t nt_mario_pack_extent(unsigned w, unsigned h) {
+    if (w < 64u || h < 64u || w > 8192u || h > 8192u) return 0;
+    double ratio = (double)w / (double)h;
+    if (ratio < 0.25 || ratio > 8.0) return 0;
+    return ((uint64_t)w << 32) | (uint64_t)h;
+}
+
+static inline nt_mouse_rect nt_mario_extent_rect(uint64_t packed) {
+    uint32_t w = (uint32_t)(packed >> 32);
+    uint32_t h = (uint32_t)(packed & 0xffffffffu);
+    if (w >= 64u && h >= 64u && w <= 8192u && h <= 8192u)
+        return (nt_mouse_rect){0, 0, (int32_t)w, (int32_t)h};
+    return (nt_mouse_rect){0, 0, NT_MOUSE_PANEL_W, NT_MOUSE_PANEL_H};
+}
+
+/* Trackpad scroll inertia filter + 12.0px threshold accumulator (matches XCOM 2). */
+static inline double nt_mario_trackpad_scroll(double *accum, double delta_y, bool precise,
+                                              bool is_momentum, bool is_began) {
+    if (!accum || !isfinite(delta_y)) return 0.0;
+    if (is_began) *accum = 0.0;
+    if (is_momentum) return 0.0;
+    if (!precise) {
+        if (delta_y == 0.0) return 0.0;
+        double clamped = fmax(-6.0, fmin(6.0, delta_y));
+        return clamped;
+    }
+    if ((*accum > 0.0 && delta_y < 0.0) || (*accum < 0.0 && delta_y > 0.0)) *accum = 0.0;
+    *accum += delta_y;
+    const double step = 12.0;
+    double notches = 0.0;
+    while (*accum >= step) {
+        *accum -= step;
+        notches += 1.0;
+    }
+    while (*accum <= -step) {
+        *accum += step;
+        notches -= 1.0;
+    }
+    return fmax(-6.0, fmin(6.0, notches));
+}

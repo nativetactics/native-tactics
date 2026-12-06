@@ -55,6 +55,8 @@ void nt_mario_mouse_clear(void);
 void nt_mario_mouse_leave_bounds(void);
 void nt_mario_mouse_ctl_set(float panel_x, float panel_y, uint8_t buttons);
 uint64_t nt_mario_mouse_capture_epoch(void);
+void nt_mario_present_source(unsigned w, unsigned h, bool full);
+uint64_t nt_mario_focus_epoch(void);
 void nt_mario_mouse_tick(uint64_t input_mgr);
 void nt_mario_mouse_ui_tick(uint64_t ui);
 void nt_mario_widget_inverse(const float *in, float *out);
@@ -162,6 +164,8 @@ static nt_mario_m5b_state g_nt_mario_m5b = {
 };
 static void (*g_sparks_mouse_alloc)(uint8_t *mouse, int count);
 static bool g_sparks_mouse_bound;
+static _Atomic uint64_t g_nt_mario_present_extent;
+static _Atomic uint64_t g_nt_mario_focus_epoch;
 
 #ifdef NT_MARIO_M5B_TEST
 /* Unit-test hooks: soft channel alloc + injected pad signature. */
@@ -207,6 +211,7 @@ void nt_mario_mouse_wheel(double lines) {
 }
 
 void nt_mario_mouse_clear(void) {
+    atomic_fetch_add_explicit(&g_nt_mario_focus_epoch, 1, memory_order_acq_rel);
     pthread_mutex_lock(&g_nt_mario_m5b.mu);
     nt_mouse_clear(&g_nt_mario_m5b.capture);
 #ifndef NT_MARIO_M5B_TEST
@@ -217,6 +222,17 @@ void nt_mario_mouse_clear(void) {
     extern void nt_mario_m5c_set_capture_epoch(uint64_t epoch);
     nt_mario_m5c_set_capture_epoch(epoch);
 #endif
+}
+
+void nt_mario_present_source(unsigned w, unsigned h, bool full) {
+    if (!full) return;
+    if (!nt_mario_mouse_enabled() && !nt_sparks_mouse_enabled()) return;
+    uint64_t packed = nt_mario_pack_extent(w, h);
+    if (packed) atomic_store_explicit(&g_nt_mario_present_extent, packed, memory_order_relaxed);
+}
+
+uint64_t nt_mario_focus_epoch(void) {
+    return atomic_load_explicit(&g_nt_mario_focus_epoch, memory_order_acquire);
 }
 
 uint64_t nt_mario_mouse_capture_epoch(void) {
@@ -294,7 +310,8 @@ static inline uint8_t *nt_mario_m5b_main_base(void) {
 }
 
 static inline nt_mouse_rect nt_mario_m5b_read_rect(uint8_t *main_base) {
-    nt_mouse_rect rect = { 0, 0, NT_MOUSE_PANEL_W, NT_MOUSE_PANEL_H };
+    nt_mouse_rect rect =
+        nt_mario_extent_rect(atomic_load_explicit(&g_nt_mario_present_extent, memory_order_relaxed));
     if (!main_base) return rect;
     uint64_t app_addr = (uint64_t)(uintptr_t)(main_base + 0x34132b0);
     if (!nt_mario_m5b_vm_readable(app_addr, 8)) return rect;
@@ -394,10 +411,15 @@ static inline void nt_sparks_mouse_tick(uint8_t *input) {
     if (count < NT_MOUSE_CHANNELS || !channels ||
         !nt_mario_m5b_vm_rw((uintptr_t)channels, NT_MOUSE_CHANNELS * 0x20)) return;
 
+    uint64_t fepoch = atomic_load_explicit(&g_nt_mario_focus_epoch, memory_order_acquire);
     pthread_mutex_lock(&g_nt_mario_m5b.mu);
     nt_mouse_sample sample = nt_mouse_take(&g_nt_mario_m5b.capture);
-    const nt_mouse_rect panel = {0, 0, NT_MOUSE_PANEL_W, NT_MOUSE_PANEL_H};
+    const nt_mouse_rect panel =
+        nt_mario_extent_rect(atomic_load_explicit(&g_nt_mario_present_extent, memory_order_relaxed));
     float values[NT_MOUSE_CHANNELS];
+    if (atomic_load_explicit(&g_nt_mario_focus_epoch, memory_order_acquire) != fepoch) {
+        sample = (nt_mouse_sample){.epoch = sample.epoch + 1};
+    }
     nt_mouse_channels(&g_nt_mario_m5b.history, sample, panel, values);
 
     bool changed = false;
@@ -487,12 +509,16 @@ void nt_mario_mouse_tick(uint64_t input_mgr) {
     size_t need = (size_t)NT_MOUSE_CHANNELS * 32u;
     if (!nt_mario_m5b_vm_rw((uint64_t)(uintptr_t)channels, need)) return;
 
+    uint64_t fepoch = atomic_load_explicit(&g_nt_mario_focus_epoch, memory_order_acquire);
     nt_mouse_rect rect = nt_mario_m5b_read_rect(main_base);
 
     pthread_mutex_lock(&g_nt_mario_m5b.mu);
     uint8_t prev_buttons = g_nt_mario_m5b.last_buttons;
     int prev_active = g_nt_mario_m5b.last_active;
     nt_mouse_sample sample = nt_mouse_take(&g_nt_mario_m5b.capture);
+    if (atomic_load_explicit(&g_nt_mario_focus_epoch, memory_order_acquire) != fepoch) {
+        sample = (nt_mouse_sample){.epoch = sample.epoch + 1};
+    }
     float ch[NT_MOUSE_CHANNELS];
     nt_mouse_channels(&g_nt_mario_m5b.history, sample, rect, ch);
     int moved = sample.active && (ch[9] != 0.f || ch[10] != 0.f ||
