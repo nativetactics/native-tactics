@@ -183,6 +183,8 @@ def apply_all(patches: list[dict]) -> list[tuple[str, str]]:
     for p in patches:
         label = p["_patch_file"]
         for entry in (p, *p.get("additional_files", [])):
+            if "file" not in entry:
+                continue
             rel = entry["file"]
             target = DERIVED / rel
             if entry.get("create"):

@@ -3,22 +3,22 @@
   "replacements": [
     {
       "old": "static uint64_t g_btn;",
-      "new": "static nt_key_buttons g_keys;"
+      "new": "static nt_key_buttons g_nt_keys;"
     },
     {
-      "old": "    display_sleep_touch_changed(NT_DS_SRC_KB, g_btn, lx, ly, rx, ry);\n    dm_input_set(g_btn, lx, ly, rx, ry);\n}",
-      "new": "    uint64_t buttons = nt_key_mask(&g_keys);\n    display_sleep_touch_changed(NT_DS_SRC_KB, buttons, lx, ly, rx, ry);\n    dm_input_set(buttons, lx, ly, rx, ry);\n}\nstatic void kbd_reset(void) {\n    g_keys = (nt_key_buttons){0};\n    g_w = g_a = g_s = g_d = 0;\n    g_rl = g_ru = g_rr = g_rd = 0;\n    push();\n}"
+      "old": "    nt_clamp_stick_circle(&lx, &ly); nt_clamp_stick_circle(&rx, &ry);\n    display_sleep_touch_changed(NT_DS_SRC_KB, btn, lx, ly, rx, ry);\n    if (g_kbd_sep) {\n        if (g_kbd_slot >= 0) dm_pad_set_player(g_kbd_slot, btn, lx, ly, rx, ry);\n    } else {\n        dm_input_set(btn, lx, ly, rx, ry);\n    }\n}",
+      "new": "    if (g_w || g_a || g_s || g_d) { lx = (g_d - g_a) * 32767; ly = (g_w - g_s) * 32767; }\n    if (g_rl || g_ru || g_rr || g_rd) { rx = (g_rr - g_rl) * 32767; ry = (g_ru - g_rd) * 32767; }\n    nt_clamp_stick_circle(&lx, &ly); nt_clamp_stick_circle(&rx, &ry);\n    uint64_t buttons = btn | nt_key_mask(&g_nt_keys);\n    display_sleep_touch_changed(NT_DS_SRC_KB, buttons, lx, ly, rx, ry);\n    if (g_kbd_sep) {\n        if (g_kbd_slot >= 0) dm_pad_set_player(g_kbd_slot, buttons, lx, ly, rx, ry);\n    } else {\n        dm_input_set(buttons, lx, ly, rx, ry);\n    }\n}\nstatic void kbd_reset(void) {\n    key_state_clear(&g_key_state);\n    g_nt_keys = (nt_key_buttons){0};\n    g_w = g_a = g_s = g_d = 0;\n    g_rl = g_ru = g_rr = g_rd = 0;\n    push();\n}"
     },
     {
       "old": "    g_btn = down ? (g_btn | m) : (g_btn & ~m);",
-      "new": "    nt_key_set(&g_keys, c, down ? m : 0);"
+      "new": "    nt_key_set(&g_nt_keys, c, down ? m : 0);"
     },
     {
-      "old": "static void kbd_release(void) {\n    g_btn = 0; g_w = g_a = g_s = g_d = 0; g_rl = g_ru = g_rr = g_rd = 0; push();",
+      "old": "static void kbd_release(void) {\n    key_state_clear(&g_key_state); g_btn = 0; g_w = g_a = g_s = g_d = 0; g_rl = g_ru = g_rr = g_rd = 0; push();",
       "new": "static void kbd_release(void) {\n    kbd_reset();"
     },
     {
-      "old": "        g_btn = 0; g_w = g_a = g_s = g_d = 0; g_rl = g_ru = g_rr = g_rd = 0; push();   // nothing the game held stays pressed while the prompt has the input",
+      "old": "        key_state_clear(&g_key_state); push();   // nothing the game held stays pressed while the prompt has the input",
       "new": "        kbd_reset();   // nothing the game held stays pressed while the prompt has the input"
     }
   ]

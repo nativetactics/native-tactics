@@ -22,16 +22,16 @@
       "new": "    if (!rx && !ry) {\n        if (g_mouse_look_captured)\n            nt_mouse_look_sample(g_mouse_look_motion, CACurrentMediaTime() - g_mouse_look_last_move, &rx, &ry);\n        else {\n            rx = g_sparks_mouse_rx;\n            ry = g_sparks_mouse_ry;\n        }\n    }\n"
     },
     {
-      "old": "    uint64_t buttons = nt_key_mask(&g_keys);\n",
-      "new": "    uint64_t buttons = nt_key_mask(&g_keys) | g_mouse_look_buttons;\n"
+      "old": "    uint64_t buttons = btn | nt_key_mask(&g_nt_keys);\n",
+      "new": "    uint64_t buttons = btn | nt_key_mask(&g_nt_keys) | g_mouse_look_buttons;\n"
     },
     {
       "old": "static int nt_sparks_camera_clear(void) {\n",
       "new": "static void nt_mouse_look_release(void) {\n    if (!g_mouse_look_captured) return;\n    g_mouse_look_captured = 0;\n    [g_mouse_look_timer invalidate];\n    g_mouse_look_timer = nil;\n    g_mouse_look_motion = (nt_mouse_look_vector){0};\n    g_mouse_look_buttons = 0;\n    CGAssociateMouseAndMouseCursorPosition(true);\n    [NSCursor unhide];\n    push();\n}\n\nstatic void nt_mouse_look_move(NSEvent *e) {\n    if (!g_mouse_look_captured) return;\n    nt_mouse_look_vector motion = nt_mouse_look_delta(g_mouse_look_config, e.deltaX, e.deltaY);\n    if (!motion.x && !motion.y) return;\n    g_mouse_look_motion = motion;\n    g_mouse_look_last_move = CACurrentMediaTime();\n    push();\n    if (g_mouse_look_timer) return;\n    g_mouse_look_timer = [NSTimer timerWithTimeInterval:0.008 repeats:YES block:^(NSTimer *timer) {\n        if (CACurrentMediaTime() - g_mouse_look_last_move >= NT_MOUSE_LOOK_RECENTER_SECONDS) {\n            [timer invalidate];\n            g_mouse_look_timer = nil;\n            g_mouse_look_motion = (nt_mouse_look_vector){0};\n        }\n        push();\n    }];\n    [NSRunLoop.mainRunLoop addTimer:g_mouse_look_timer forMode:NSRunLoopCommonModes];\n}\n\nstatic int nt_sparks_camera_clear(void) {\n"
     },
     {
-      "old": "    g_rl = g_ru = g_rr = g_rd = 0;\n    push();\n}\nstatic int key_bit",
-      "new": "    g_rl = g_ru = g_rr = g_rd = 0;\n    if (g_mouse_look_captured) nt_mouse_look_release();\n    else push();\n}\nstatic int key_bit"
+      "old": "    g_rl = g_ru = g_rr = g_rd = 0;\n    push();\n}\n// fn held with a letter:",
+      "new": "    g_rl = g_ru = g_rr = g_rd = 0;\n    if (g_mouse_look_captured) nt_mouse_look_release();\n    else push();\n}\n// fn held with a letter:"
     },
     {
       "old": "    case HQ_PROMPT: {\n        pads_release();",

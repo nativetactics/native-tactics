@@ -6,8 +6,8 @@
       "new": "static void nt_rdr_pc_modifiers(unsigned short event_key, NSEventModifierFlags flags) {\n"
     },
     {
-      "old": "    for (unsigned i = 0; i < sizeof keys / sizeof keys[0]; i++)\n        nt_key_set(&g_keys, keys[i], !shortcut && (flags & masks[i]) ?\n                   nt_rdr_pc_key(keys[i], mini, menu) : 0);\n    push();\n",
-      "new": "    for (unsigned i = 0; i < sizeof keys / sizeof keys[0]; i++) {\n        unsigned short key = keys[i];\n        uint64_t next = !shortcut && (flags & masks[i]) ? nt_rdr_pc_key(key, mini, menu) : 0;\n        if (key == event_key && next && !g_keys.held[key]) nt_rdr_prompts_keyboard();\n        nt_key_set(&g_keys, key, next);\n    }\n    push();\n"
+      "old": "    for (unsigned i = 0; i < sizeof keys / sizeof keys[0]; i++)\n        nt_key_set(&g_nt_keys, keys[i], !shortcut && (flags & masks[i]) ?\n                   nt_rdr_pc_key(keys[i], mini, menu) : 0);\n    push();\n",
+      "new": "    for (unsigned i = 0; i < sizeof keys / sizeof keys[0]; i++) {\n        unsigned short key = keys[i];\n        uint64_t next = !shortcut && (flags & masks[i]) ? nt_rdr_pc_key(key, mini, menu) : 0;\n        if (key == event_key && next && !g_nt_keys.held[key]) nt_rdr_prompts_keyboard();\n        nt_key_set(&g_nt_keys, key, next);\n    }\n    push();\n"
     },
     {
       "old": "nt_rdr_pc_modifiers(e.modifierFlags);",

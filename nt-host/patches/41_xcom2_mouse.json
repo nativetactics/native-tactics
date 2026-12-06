@@ -1,0 +1,153 @@
+{
+  "file": "dm/host/loader.c",
+  "copy_into": [
+    {"src": "headers/nt_xcom_mouse.h", "dst": "dm/host/nt_xcom_mouse.h"},
+    {"src": "headers/nt_xcom_mouse_host.inc", "dst": "dm/host/nt_xcom_mouse_host.inc"},
+    {"src": "tests/test_xcom_mouse.c", "dst": "dm/host/tests/test_xcom_mouse.c"},
+    {"src": "games/0100D0B00FB74001/patches.py", "dst": "dm/games/0100D0B00FB74001/patches.py"},
+    {"src": "games/0100D0B00FB74002/patches.py", "dst": "dm/games/0100D0B00FB74002/patches.py"}
+  ],
+  "replacements": [
+    {
+      "old": "static char g_module_dir[1024];   // the folder the modules were loaded from (dm_module_dir)\n",
+      "new": "#include \"nt_xcom_mouse_host.inc\"\n\nstatic char g_module_dir[1024];   // the folder the modules were loaded from (dm_module_dir)\n"
+    },
+    {
+      "old": "    nt_naruto_confirm_post_load();\n",
+      "new": "    nt_naruto_confirm_post_load();\n    nt_xcom_mouse_post_load();\n"
+    }
+  ],
+  "additional_files": [
+    {
+      "file": "dm/host/front_mac.m",
+      "replacements": [
+        {
+          "old": "#include \"nt_naruto_prompts.h\"\n",
+          "new": "#include \"nt_naruto_prompts.h\"\n#include \"nt_xcom_mouse.h\"\n"
+        },
+        {
+          "old": "    switch (c) { case 13: g_w = down; break; case 0: g_a = down; break; case 1: g_s = down; break; case 2: g_d = down; break; }\n",
+          "new": "    if (nt_xcom_mouse_enabled()) {\n        NtXcomKeyId xk = nt_xcom_keycode_to_key(c);\n        if (xk != NT_XCOM_KEY_NONE) {\n            if (!down) {\n                nt_xcom_mouse_feed_key(xk, false);\n                return;\n            }\n            if (!s2pad_blocked() && !nt_overlay_input_blocked()) {\n                nt_xcom_mouse_feed_key(xk, true);\n                display_sleep_touch();\n                return;\n            }\n        }\n    }\n    switch (c) { case 13: g_w = down; break; case 0: g_a = down; break; case 1: g_s = down; break; case 2: g_d = down; break; }\n"
+        },
+        {
+          "old": "static void kbd_release(void) {\n    nt_rdr_ui_mouse_clear();\n",
+          "new": "static void kbd_release(void) {\n    nt_rdr_ui_mouse_clear();\n    nt_xcom_mouse_feed(NT_XCOM_EV_RESET, 0.f, 0.f, 0.f, 0.f);\n"
+        },
+        {
+          "old": "void front_picture_shape(int w, int h) { if (w > 0 && h > 0) g_picture_aspect = (double)w / h; }\n",
+          "new": "void front_picture_shape(int w, int h) { nt_xcom_mouse_shape(w, h); if (w > 0 && h > 0) g_picture_aspect = (double)w / h; }\n"
+        },
+        {
+          "old": "- (void)mouseDown:(NSEvent *)e {\n",
+          "new": "- (BOOL)nt_xcom_mouse_event:(NSEvent *)event kind:(NtXcomEventKind)kind {\n    if (!nt_xcom_mouse_enabled()) return NO;\n    if (!g_in.kbd_on || !self.window.isKeyWindow || !NSApp.isActive || s2pad_blocked() ||\n        nt_overlay_input_blocked()) {\n        return YES;\n    }\n    NSRect bounds = self.bounds;\n    NSPoint location = [self convertPoint:event.locationInWindow fromView:nil];\n    nt_mouse_point hit;\n    if (!nt_mouse_view_point(location.x - bounds.origin.x, location.y - bounds.origin.y,\n                             bounds.size.width, bounds.size.height, g_picture_aspect, &hit)) {\n        return YES;\n    }\n    float dx = (kind == NT_XCOM_EV_MOVE) ? (float)event.deltaX : 0.f;\n    float dy = (kind == NT_XCOM_EV_MOVE) ? -(float)event.deltaY : 0.f;\n    nt_xcom_mouse_feed(kind, (float)(hit.x / NT_MOUSE_PANEL_W),\n                       (float)(hit.y / NT_MOUSE_PANEL_H), dx, dy);\n    if (kind != NT_XCOM_EV_MOVE) display_sleep_touch();\n    return YES;\n}\n- (void)mouseDown:(NSEvent *)e {\n    if (e.type == NSEventTypeLeftMouseDown && [self nt_xcom_mouse_event:e kind:NT_XCOM_EV_LMB_DOWN]) return;\n"
+        },
+        {
+          "old": "- (void)mouseDragged:(NSEvent *)e {\n",
+          "new": "- (void)mouseDragged:(NSEvent *)e {\n    if ([self nt_xcom_mouse_event:e kind:NT_XCOM_EV_MOVE]) return;\n"
+        },
+        {
+          "old": "- (void)mouseUp:(NSEvent *)e {\n",
+          "new": "- (void)mouseUp:(NSEvent *)e {\n    if (e.type == NSEventTypeLeftMouseUp && [self nt_xcom_mouse_event:e kind:NT_XCOM_EV_LMB_UP]) return;\n"
+        },
+        {
+          "old": "- (void)mouseMoved:(NSEvent *)e {\n",
+          "new": "- (void)mouseMoved:(NSEvent *)e {\n    if ([self nt_xcom_mouse_event:e kind:NT_XCOM_EV_MOVE]) return;\n"
+        },
+        {
+          "old": "- (void)rightMouseDown:(NSEvent *)e {\n",
+          "new": "- (void)rightMouseDown:(NSEvent *)e {\n    if ([self nt_xcom_mouse_event:e kind:NT_XCOM_EV_RMB_DOWN]) return;\n"
+        },
+        {
+          "old": "- (void)rightMouseUp:(NSEvent *)e {\n",
+          "new": "- (void)rightMouseUp:(NSEvent *)e {\n    if ([self nt_xcom_mouse_event:e kind:NT_XCOM_EV_RMB_UP]) return;\n"
+        },
+        {
+          "old": "- (void)rightMouseDragged:(NSEvent *)e {\n",
+          "new": "- (void)rightMouseDragged:(NSEvent *)e {\n    if ([self nt_xcom_mouse_event:e kind:NT_XCOM_EV_MOVE]) return;\n"
+        },
+        {
+          "old": "- (void)otherMouseDown:(NSEvent *)e {\n",
+          "new": "- (void)otherMouseDown:(NSEvent *)e {\n    if (e.buttonNumber == 2 && [self nt_xcom_mouse_event:e kind:NT_XCOM_EV_MMB_DOWN]) return;\n"
+        },
+        {
+          "old": "- (void)otherMouseUp:(NSEvent *)e {\n",
+          "new": "- (void)otherMouseUp:(NSEvent *)e {\n    if (e.buttonNumber == 2 && [self nt_xcom_mouse_event:e kind:NT_XCOM_EV_MMB_UP]) return;\n"
+        },
+        {
+          "old": "- (void)otherMouseDragged:(NSEvent *)e { if (g_mouse_look_enabled || nt_mario_mouse_mode()) [self mouseDragged:e]; }\n",
+          "new": "- (void)otherMouseDragged:(NSEvent *)e { if ([self nt_xcom_mouse_event:e kind:NT_XCOM_EV_MOVE]) return; if (g_mouse_look_enabled || nt_mario_mouse_mode()) [self mouseDragged:e]; }\n"
+        },
+        {
+          "old": "- (void)scrollWheel:(NSEvent *)e {\n",
+          "new": "- (void)scrollWheel:(NSEvent *)e {\n    if (nt_xcom_mouse_enabled()) {\n        if (e.momentumPhase != NSEventPhaseNone) return;\n        if (g_in.kbd_on && self.window.isKeyWindow && NSApp.isActive && !s2pad_blocked() && !nt_overlay_input_blocked()) {\n            static double xcom_wheel_acc = 0.0;\n            double dy = e.scrollingDeltaY;\n            if (e.hasPreciseScrollingDeltas) {\n                if (e.phase == NSEventPhaseBegan) xcom_wheel_acc = 0.0;\n                xcom_wheel_acc += dy;\n                if (xcom_wheel_acc >= 12.0) { xcom_wheel_acc = 0.0; nt_xcom_mouse_feed(NT_XCOM_EV_WHEEL_UP, 0.f, 0.f, 0.f, 0.f); display_sleep_touch(); }\n                else if (xcom_wheel_acc <= -12.0) { xcom_wheel_acc = 0.0; nt_xcom_mouse_feed(NT_XCOM_EV_WHEEL_DOWN, 0.f, 0.f, 0.f, 0.f); display_sleep_touch(); }\n            } else {\n                if (dy > 0.1) { nt_xcom_mouse_feed(NT_XCOM_EV_WHEEL_UP, 0.f, 0.f, 0.f, 0.f); display_sleep_touch(); }\n                else if (dy < -0.1) { nt_xcom_mouse_feed(NT_XCOM_EV_WHEEL_DOWN, 0.f, 0.f, 0.f, 0.f); display_sleep_touch(); }\n            }\n        }\n        return;\n    }\n"
+        },
+        {
+          "old": "        if (nt_rdr_pc_keys_active()) {\n            [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskFlagsChanged handler:^NSEvent *(NSEvent *e) {\n                if (e.window == win && g_in.kbd_on && !cp_blocks_input(g_cp.phase) &&\n                    !s2pad_blocked() && !nt_overlay_input_blocked())\n                    nt_rdr_pc_modifiers(e.keyCode, e.modifierFlags);\n                return e;\n            }];\n        }\n",
+          "new": "        if (nt_rdr_pc_keys_active() || nt_xcom_mouse_enabled()) {\n            [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskFlagsChanged handler:^NSEvent *(NSEvent *e) {\n                if (e.window == win && g_in.kbd_on && !cp_blocks_input(g_cp.phase)) {\n                    bool blocked = s2pad_blocked() || nt_overlay_input_blocked();\n                    if (!blocked && nt_rdr_pc_keys_active()) nt_rdr_pc_modifiers(e.keyCode, e.modifierFlags);\n                    if (nt_xcom_mouse_enabled() && (e.keyCode == 56 || e.keyCode == 60)) {\n                        bool shift_down = (e.modifierFlags & NSEventModifierFlagShift) != 0;\n                        if (!shift_down || !blocked) nt_xcom_mouse_feed_key(NT_XCOM_KEY_LSHIFT, shift_down);\n                    }\n                }\n                return e;\n            }];\n        }\n"
+        },
+        {
+          "old": "        [nc addObserverForName:NSWindowDidResignKeyNotification object:win queue:nil usingBlock:^(NSNotification *n) {\n            (void)n;\n            hq_close();",
+          "new": "        [nc addObserverForName:NSWindowDidResignKeyNotification object:win queue:nil usingBlock:^(NSNotification *n) {\n            (void)n;\n            nt_xcom_mouse_feed(NT_XCOM_EV_RESET, 0.f, 0.f, 0.f, 0.f);\n            hq_close();"
+        }
+      ]
+    },
+    {
+      "file": "dm/host/hle_hid.c",
+      "replacements": [
+        {
+          "old": "#include \"nt_mario_m5b.h\"   /* M5b: DM_CTL mouse/mwheel/mclear (declared; defined in loader.c) */\n",
+          "new": "#include \"nt_mario_m5b.h\"   /* M5b: DM_CTL mouse/mwheel/mclear (declared; defined in loader.c) */\n#include \"nt_xcom_mouse.h\"\n"
+        },
+        {
+          "old": "                if (!strncmp(line, \"passdump \", 9)) { void dm_gfx_passdump_next(long n); dm_gfx_passdump_next(atol(line + 9)); LOG(\"DM_CTL: passes of the next %ld frames (as DM_NVN_PASSDUMP)\", atol(line + 9)); continue; }\n",
+          "new": "                if (!strncmp(line, \"passdump \", 9)) { void dm_gfx_passdump_next(long n); dm_gfx_passdump_next(atol(line + 9)); LOG(\"DM_CTL: passes of the next %ld frames (as DM_NVN_PASSDUMP)\", atol(line + 9)); continue; }\n                if (!strncmp(line, \"xcom-pointer \", 13)) {\n                    if (!nt_xcom_mouse_enabled()) { LOG(\"DM_CTL: xcom-pointer ignored (XCOM mouse inactive)\"); continue; }\n                    char edge[16]; float x = 0.f, y = 0.f, dx = 0.f, dy = 0.f; int karg = 0;\n                    int n = sscanf(line + 13, \"%15s %f %f %f %f\", edge, &x, &y, &dx, &dy);\n                    if (n == 5 && !strcmp(edge, \"move\")) nt_xcom_mouse_feed(NT_XCOM_EV_MOVE, x, y, dx, dy);\n                    else if (n == 3 && !strcmp(edge, \"down\")) nt_xcom_mouse_feed(NT_XCOM_EV_LMB_DOWN, x, y, 0.f, 0.f);\n                    else if (n == 3 && !strcmp(edge, \"up\")) nt_xcom_mouse_feed(NT_XCOM_EV_LMB_UP, x, y, 0.f, 0.f);\n                    else if (n == 3 && !strcmp(edge, \"rdown\")) nt_xcom_mouse_feed(NT_XCOM_EV_RMB_DOWN, x, y, 0.f, 0.f);\n                    else if (n == 3 && !strcmp(edge, \"rup\")) nt_xcom_mouse_feed(NT_XCOM_EV_RMB_UP, x, y, 0.f, 0.f);\n                    else if (n == 3 && !strcmp(edge, \"mdown\")) nt_xcom_mouse_feed(NT_XCOM_EV_MMB_DOWN, x, y, 0.f, 0.f);\n                    else if (n == 3 && !strcmp(edge, \"mup\")) nt_xcom_mouse_feed(NT_XCOM_EV_MMB_UP, x, y, 0.f, 0.f);\n                    else if (n == 1 && !strcmp(edge, \"wheelup\")) nt_xcom_mouse_feed(NT_XCOM_EV_WHEEL_UP, 0.f, 0.f, 0.f, 0.f);\n                    else if (n == 1 && !strcmp(edge, \"wheeldown\")) nt_xcom_mouse_feed(NT_XCOM_EV_WHEEL_DOWN, 0.f, 0.f, 0.f, 0.f);\n                    else if (sscanf(line + 13, \"keydown %d\", &karg) == 1 && karg > NT_XCOM_KEY_NONE && karg < NT_XCOM_KEY_COUNT) nt_xcom_mouse_feed_key((NtXcomKeyId)karg, true);\n                    else if (sscanf(line + 13, \"keyup %d\", &karg) == 1 && karg > NT_XCOM_KEY_NONE && karg < NT_XCOM_KEY_COUNT) nt_xcom_mouse_feed_key((NtXcomKeyId)karg, false);\n                    else if (n == 1 && !strcmp(edge, \"reset\")) nt_xcom_mouse_feed(NT_XCOM_EV_RESET, 0.f, 0.f, 0.f, 0.f);\n                    else LOG(\"[RED] xcom-pointer: invalid command '%s'\", line + 13);\n                    continue;\n                }\n"
+        }
+      ]
+    },
+    {
+      "file": "dm/gfx/nvn/nvn_mtl.m",
+      "replacements": [
+        {
+          "old": "    // The picture's shape for the front end's layout (front.h front_picture_shape): reported when its width / height changes by more than 0.1 %, not on a size change of the same\n",
+          "new": "    { extern void nt_xcom_present_source(unsigned, unsigned, bool);\n      const bool full = !crop || (!crop[0] && !crop[1] &&\n          ((!crop[2] && !crop[3]) || (crop[2] == (int)src.width && crop[3] == (int)src.height)));\n      nt_xcom_present_source((unsigned)src.width, (unsigned)src.height, full); }\n    // The picture's shape for the front end's layout (front.h front_picture_shape): reported when its width / height changes by more than 0.1 %, not on a size change of the same\n"
+        }
+      ]
+    },
+    {
+      "file": "dm/games/settings.tsv",
+      "replacements": [
+        {
+          "old": "DM_NARUTO_CONFIRM\tchoice\tauto=Automatic,cross=Cross (PS5 / West),circle=Circle (Switch / JP)\tauto\tplatform:mac\tControls\tMenu confirm button\tSets the confirm/cancel button in menus while keeping Circle Attack and Cross Jump in battle.\tlevel=basic\n",
+          "new": "DM_NARUTO_CONFIRM\tchoice\tauto=Automatic,cross=Cross (PS5 / West),circle=Circle (Switch / JP)\tauto\tplatform:mac\tControls\tMenu confirm button\tSets the confirm/cancel button in menus while keeping Circle Attack and Cross Jump in battle.\tlevel=basic\nDM_XCOM_MOUSE\ttoggle\t-\t1\tplatform:mac\tControls\tNative mouse & keyboard\tEnables PC-style mouse cursor (LMB/RMB/MMB/wheel) and keyboard shortcuts in XCOM 2 & War of the Chosen.\tlevel=basic\n"
+        }
+      ]
+    },
+    {
+      "file": "dm/games/settings.py",
+      "replacements": [
+        {
+          "old": "        if var in ('DM_NARUTO_PROMPTS', 'DM_NARUTO_CONFIRM') and g.id not in ('01005A20190A6000', '0100D2D0190A4000'): continue\n",
+          "new": "        if var in ('DM_NARUTO_PROMPTS', 'DM_NARUTO_CONFIRM') and g.id not in ('01005A20190A6000', '0100D2D0190A4000'): continue\n        if var == 'DM_XCOM_MOUSE' and g.id not in ('0100D0B00FB74000', '0100D0B00FB74001', '0100D0B00FB74002'): continue\n"
+        }
+      ]
+    },
+    {
+      "file": "dm/mac/Launcher.swift",
+      "replacements": [
+        {
+          "old": "    \"Menu confirm button\": \"Кнопка подтверждения в меню\",\n",
+          "new": "    \"Menu confirm button\": \"Кнопка подтверждения в меню\",\n    \"Native mouse & keyboard\": \"Нативная мышь и клавиатура\",\n    \"Enables PC-style mouse cursor (LMB/RMB/MMB/wheel) and keyboard shortcuts in XCOM 2 & War of the Chosen.\": \"Включает ПК-управление мышью (ЛКМ/ПКМ/СКМ/колесо) и горячие клавиши в XCOM 2 и War of the Chosen.\",\n"
+        }
+      ]
+    },
+    {
+      "file": "dm/host/tests/t_hid.c",
+      "replacements": [
+        {
+          "old": "int nt_rdr_wheel_cycle(uint64_t now, bool wheel_held, bool direction_held) {\n    (void)now; (void)wheel_held; (void)direction_held; return 0;\n}\n",
+          "new": "int nt_rdr_wheel_cycle(uint64_t now, bool wheel_held, bool direction_held) {\n    (void)now; (void)wheel_held; (void)direction_held; return 0;\n}\nbool nt_xcom_mouse_enabled(void) { return false; }\nvoid nt_xcom_mouse_feed(NtXcomEventKind kind, float x, float y, float dx, float dy) {\n    (void)kind; (void)x; (void)y; (void)dx; (void)dy;\n}\nvoid nt_xcom_mouse_feed_key(NtXcomKeyId key, bool down) { (void)key; (void)down; }\n"
+        }
+      ]
+    }
+  ]
+}

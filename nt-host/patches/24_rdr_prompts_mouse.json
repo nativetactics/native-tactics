@@ -6,8 +6,8 @@
       "new": "    push();\n}\n\nstatic void nt_rdr_prompts_keyboard(void);\n\nstatic void nt_mouse_look_move(NSEvent *e) {\n    if (!g_mouse_look_captured) return;\n    if (nt_rdr_mouse_active()) {\n        if (e.deltaX || e.deltaY) {\n            nt_rdr_mouse_add(e.deltaX, e.deltaY);\n            nt_rdr_prompts_keyboard();\n            display_sleep_touch();\n        }\n        return;\n    }\n    nt_mouse_look_vector motion = nt_mouse_look_delta(g_mouse_look_config, e.deltaX, e.deltaY);\n    if (!motion.x && !motion.y) return;\n    nt_rdr_prompts_keyboard();\n    g_mouse_look_motion = motion;\n    g_mouse_look_last_move = CACurrentMediaTime();\n    push();\n"
     },
     {
-      "old": "    }\n    return key_bit(code);\n}\nstatic void nt_rdr_prompts_keyboard(void);\nstatic int s2pad_blocked(void);\nstatic void on_key(NSEvent *e, int down) {\n    if (!g_in.kbd_on) return;\n",
-      "new": "    }\n    return key_bit(code);\n}\nstatic int s2pad_blocked(void);\nstatic void on_key(NSEvent *e, int down) {\n    if (!g_in.kbd_on) return;\n"
+      "old": "    }\n    return nt_key_bit_default(code);\n}\nstatic void nt_rdr_prompts_keyboard(void);\nstatic int s2pad_blocked(void);\nstatic void on_key(NSEvent *e, int down) {\n    if (!g_in.kbd_on || kbd_hid_active()) return;\n",
+      "new": "    }\n    return nt_key_bit_default(code);\n}\nstatic int s2pad_blocked(void);\nstatic void on_key(NSEvent *e, int down) {\n    if (!g_in.kbd_on || kbd_hid_active()) return;\n"
     },
     {
       "old": "        ? e.scrollingDeltaY / (e.hasPreciseScrollingDeltas ? 12.f : 1.f) : 0;\n    context = nt_rdr_wheel_map_event(kind, button, x, y, e.deltaX, e.deltaY, scroll, now);\n    if (context == NT_RDR_MOUSE_NONE) return NO;\n\n    if (context == NT_RDR_MOUSE_MAP && kind == NT_RDR_POINTER_DOWN) g_rdr_map_buttons |= button;\n    if (g_mouse_down) { g_mouse_down = 0; dm_touch_set(NULL, 0); }\n",

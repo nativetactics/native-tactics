@@ -6,8 +6,8 @@
       "new": "static int32_t g_sparks_mouse_rx, g_sparks_mouse_ry;\nstatic NSTimer *g_sparks_mouse_timer;\nstatic void push(void) {\n"
     },
     {
-      "old": "    int32_t rx = (g_rr - g_rl) * 32767, ry = (g_ru - g_rd) * 32767;\n",
-      "new": "    int32_t rx = (g_rr - g_rl) * 32767, ry = (g_ru - g_rd) * 32767;\n    if (!rx && !ry) {\n        rx = g_sparks_mouse_rx;\n        ry = g_sparks_mouse_ry;\n    }\n"
+      "old": "    if (g_rl || g_ru || g_rr || g_rd) { rx = (g_rr - g_rl) * 32767; ry = (g_ru - g_rd) * 32767; }\n",
+      "new": "    if (g_rl || g_ru || g_rr || g_rd) { rx = (g_rr - g_rl) * 32767; ry = (g_ru - g_rd) * 32767; }\n    if (!rx && !ry) {\n        rx = g_sparks_mouse_rx;\n        ry = g_sparks_mouse_ry;\n    }\n"
     },
     {
       "old": "static void kbd_reset(void) {\n",
