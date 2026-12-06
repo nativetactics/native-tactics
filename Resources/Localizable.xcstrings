@@ -392,6 +392,23 @@
         }
       }
     },
+    "All Games": {
+      "comment": "Library.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All Games"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Все игры"
+          }
+        }
+      }
+    },
     "All games are hidden": {
       "comment": "LibraryView.swift",
       "localizations": {
@@ -511,6 +528,23 @@
         }
       }
     },
+    "Applying Native Tactics patches…": {
+      "comment": "EngineInstaller.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Applying Native Tactics patches…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Применяю патчи Native Tactics…"
+          }
+        }
+      }
+    },
     "Archive not found": {
       "comment": "LibraryView.swift",
       "localizations": {
@@ -558,6 +592,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Авто (рекомендуется)"
+          }
+        }
+      }
+    },
+    "Auto-detect": {
+      "comment": "EngineInstallerView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auto-detect"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Автопоиск"
           }
         }
       }
@@ -728,6 +779,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Использует открытые проекты: nxnative, MacNativeGames, Kenney."
+          }
+        }
+      }
+    },
+    "Bundled nt-host patches not found.": {
+      "comment": "EngineInstaller.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bundled nt-host patches not found."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Встроенные патчи nt-host не найдены."
+          }
+        }
+      }
+    },
+    "Bundled patches are newer than your engine copy. Click to re-apply without re-downloading.": {
+      "comment": "EngineInstallerView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bundled patches are newer than your engine copy. Click to re-apply without re-downloading."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Встроенные патчи новее вашей копии движка. Нажмите, чтобы перенакатить их без повторного скачивания."
           }
         }
       }
@@ -932,6 +1017,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Проверяем файлы игры…"
+          }
+        }
+      }
+    },
+    "Checking out engine files…": {
+      "comment": "EngineInstaller.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking out engine files…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Распаковываю файлы движка…"
           }
         }
       }
@@ -2143,6 +2245,23 @@
         }
       }
     },
+    "Download failed. Check internet connection and try again.": {
+      "comment": "EngineInstaller.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Download failed. Check internet connection and try again."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось скачать движок. Проверьте интернет и попробуйте снова."
+          }
+        }
+      }
+    },
     "Download from cloud": {
       "comment": "LibraryView.swift",
       "localizations": {
@@ -2326,6 +2445,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Движок актуален"
+          }
+        }
+      }
+    },
+    "Engine not installed": {
+      "comment": "EngineInstallerView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Engine not installed"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Движок не установлен"
+          }
+        }
+      }
+    },
+    "Engine ready!": {
+      "comment": "EngineInstaller.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Engine ready!"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Движок готов!"
           }
         }
       }
@@ -2530,6 +2683,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Распаковка приложения…"
+          }
+        }
+      }
+    },
+    "Failed to configure git remote.": {
+      "comment": "EngineInstaller.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to configure git remote."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось настроить git remote."
           }
         }
       }
@@ -3023,6 +3193,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Всё равно установить"
+          }
+        }
+      }
+    },
+    "Install Engine": {
+      "comment": "EngineInstallerView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Install Engine"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Установить движок"
           }
         }
       }
@@ -3686,6 +3873,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Поиск Xcode…"
+          }
+        }
+      }
+    },
+    "Managed automatically in Application Support/NativeTactics/Engine.": {
+      "comment": "EngineInstallerView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Managed automatically in Application Support/NativeTactics/Engine."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Управляется автоматически в Application Support/NativeTactics/Engine."
           }
         }
       }
@@ -4795,6 +4999,40 @@
         }
       }
     },
+    "Patches updated!": {
+      "comment": "EngineInstaller.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Patches updated!"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Патчи обновлены!"
+          }
+        }
+      }
+    },
+    "Preparing engine folder…": {
+      "comment": "EngineInstaller.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preparing engine folder…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подготовка папки движка…"
+          }
+        }
+      }
+    },
     "Preparing upload…": {
       "comment": "Library.swift",
       "localizations": {
@@ -4893,6 +5131,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "В очереди выгрузки…"
+          }
+        }
+      }
+    },
+    "Quick Setup": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quick Setup"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Быстрая установка"
           }
         }
       }
@@ -5012,6 +5267,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Переподключить Google Диск…"
+          }
+        }
+      }
+    },
+    "Reinstall Engine": {
+      "comment": "EngineInstallerView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reinstall Engine"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Переустановить движок"
           }
         }
       }
@@ -5713,6 +5985,23 @@
         }
       }
     },
+    "Show All Games": {
+      "comment": "LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show All Games"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Показать все игры"
+          }
+        }
+      }
+    },
     "Show hidden": {
       "comment": "LibraryView.swift, Views.swift",
       "localizations": {
@@ -5964,6 +6253,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Поддерживается в апстриме (ручная сборка, в сборщике пока нет)"
+          }
+        }
+      }
+    },
+    "Switch to All Games or build a game for this platform.": {
+      "comment": "LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Switch to All Games or build a game for this platform."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Переключитесь на «Все игры» или соберите игру для этой платформы."
           }
         }
       }
@@ -6359,6 +6665,23 @@
         }
       }
     },
+    "Update Engine": {
+      "comment": "EngineInstallerView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update Engine"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Обновить движок"
+          }
+        }
+      }
+    },
     "Update NSP (optional)": {
       "comment": "Views.swift",
       "localizations": {
@@ -6372,6 +6695,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Обновление NSP (необяз.)"
+          }
+        }
+      }
+    },
+    "Update Patches (~2s)": {
+      "comment": "EngineInstallerView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update Patches (~2s)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Обновить патчи (~2 сек)"
           }
         }
       }
@@ -6593,6 +6933,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Использовать"
+          }
+        }
+      }
+    },
+    "Using custom engine checkout path below.": {
+      "comment": "EngineInstallerView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Using custom engine checkout path below."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Используется пользовательский путь к движку ниже."
           }
         }
       }
@@ -7154,6 +7511,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "игра"
+          }
+        }
+      }
+    },
+    "git init failed (is Xcode Command Line Tools installed?).": {
+      "comment": "EngineInstaller.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "git init failed (is Xcode Command Line Tools installed?)."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ошибка git init (проверьте Xcode Command Line Tools)."
           }
         }
       }

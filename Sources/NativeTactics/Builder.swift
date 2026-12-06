@@ -108,7 +108,20 @@ final class Builder {
         guard let e = r.compat.engine, r.compat.buildable else { throw BuildError.message(L.t("this title cannot be built here", "эту игру здесь собрать нельзя")) }
         let configuredPath = r.enginePath ?? e.path
         if r.enginePath == nil, let stale = e.staleDerivedReason(from: configuredPath) {
-            throw BuildError.message(stale)
+            // Auto-repatch derived-nxnative if bundled nt-host is available so users never hit a manual CLI step.
+            var repaired = false
+            if let ntHost = NtHostBundle.locate() {
+                let upstream = URL(fileURLWithPath: configuredPath, isDirectory: true).standardizedFileURL
+                let derived = upstream.deletingLastPathComponent().appendingPathComponent("derived-nxnative", isDirectory: true)
+                let script = ntHost.appendingPathComponent("apply_nt_host.py").path
+                if Sh.run(["/usr/bin/python3", script, "--upstream", upstream.path, "--derived", derived.path], onLine: { _ in }) == 0,
+                   e.staleDerivedReason(from: configuredPath) == nil {
+                    repaired = true
+                }
+            }
+            if !repaired {
+                throw BuildError.message(stale)
+            }
         }
         let enginePath = r.enginePath ?? e.preferredBuildPath(from: configuredPath)
         guard e.available(at: enginePath) else { throw BuildError.message(L.t("engine checkout not found: \(enginePath)", "не найдена папка движка: \(enginePath)")) }

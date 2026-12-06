@@ -23,8 +23,13 @@ struct EngineManifest: Codable, Hashable, Identifiable {
     var titles: [TitleProfile]; var any_game: AnyGame?
 
     var path: String {
-        let raw = Prefs.enginePath(id) ?? default_path
-        return raw.isEmpty ? "" : (raw as NSString).expandingTildeInPath
+        if let saved = Prefs.enginePath(id), !saved.isEmpty {
+            return (saved as NSString).expandingTildeInPath
+        }
+        if id == "nxnative", let auto = EngineLocator.discoverExisting(checkFile: check_file) {
+            return auto
+        }
+        return default_path.isEmpty ? "" : (default_path as NSString).expandingTildeInPath
     }
     /// Availability of `check_file` under the active path, or an explicit override (CLI `--engine-path` before Prefs).
     func available(at pathOverride: String? = nil) -> Bool {
