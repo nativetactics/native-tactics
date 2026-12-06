@@ -1,0 +1,84 @@
+{
+  "copy_into": [
+    {"src": "headers/nt_sw2_joy_mouse.h", "dst": "dm/host/nt_sw2_joy_mouse.h"},
+    {"src": "tests/test_sw2_joy_mouse.c", "dst": "dm/host/tests/test_sw2_joy_mouse.c"}
+  ],
+  "additional_files": [
+    {
+      "file": "dm/host/front_mac.m",
+      "replacements": [
+        {
+          "old": "#include \"nt_xcom_mouse.h\"\n",
+          "new": "#include \"nt_xcom_mouse.h\"\n#include \"nt_sw2_joy_mouse.h\"\n"
+        },
+        {
+          "old": "static void nt_mouse_look_release(void) {\n    if (!g_mouse_look_captured) return;\n",
+          "new": "static int g_sw2_jmouse_captured;\nstatic NtSw2JoyMouseAccum g_sw2_jmouse_acc;\nstatic int nt_sw2_jmouse_active(void) {\n    static int en = -1;\n    if (en < 0) en = nt_sw2_joy_mouse_parse_env(getenv(\"DM_JOY_MOUSE\"), DM_GAME_ID);\n    return en && dm_joy_mouse_wanted();\n}\nstatic float nt_sw2_jmouse_sens(void) {\n    static float sens = -1.f;\n    if (sens < 0.f) sens = nt_sw2_joy_mouse_parse_sens(getenv(\"DM_JOY_MOUSE_SENS\"));\n    return sens;\n}\nstatic void nt_sw2_jmouse_release(void) {\n    if (!g_sw2_jmouse_captured) return;\n    g_sw2_jmouse_captured = 0;\n    nt_sw2_joy_mouse_reset(&g_sw2_jmouse_acc);\n    dm_joy_mouse(0, 1, 0, 0, DM_JOYMOUSE_CONNECTED);\n    g_mouse_look_buttons = 0;\n    CGAssociateMouseAndMouseCursorPosition(true);\n    [NSCursor unhide];\n    push();\n}\nstatic void nt_sw2_jmouse_capture(void) {\n    if (g_sw2_jmouse_captured) return;\n    g_sw2_jmouse_captured = 1;\n    nt_sw2_joy_mouse_reset(&g_sw2_jmouse_acc);\n    CGAssociateMouseAndMouseCursorPosition(false);\n    [NSCursor hide];\n    dm_joy_mouse(0, 1, 0, 0, DM_JOYMOUSE_CONNECTED | DM_JOYMOUSE_ON_SURFACE);\n}\nstatic void nt_sw2_jmouse_move(NSEvent *e) {\n    if (!g_sw2_jmouse_captured) return;\n    int32_t dx = 0, dy = 0;\n    if (nt_sw2_joy_mouse_step(&g_sw2_jmouse_acc, e.deltaX, e.deltaY, nt_sw2_jmouse_sens(), &dx, &dy)) {\n        dm_joy_mouse(0, 1, dx, dy, DM_JOYMOUSE_CONNECTED | DM_JOYMOUSE_ON_SURFACE);\n    }\n}\nstatic void nt_mouse_look_release(void) {\n    if (g_sw2_jmouse_captured) nt_sw2_jmouse_release();\n    if (!g_mouse_look_captured) return;\n"
+        },
+        {
+          "old": "    if (g_mouse_look_captured) nt_mouse_look_release();\n    else push();\n",
+          "new": "    if (g_mouse_look_captured || g_sw2_jmouse_captured) nt_mouse_look_release();\n    else push();\n"
+        },
+        {
+          "old": "    if (rdr_pc && c == 53 && down) {\n",
+          "new": "    if (g_sw2_jmouse_captured && c == 53 && down) { nt_sw2_jmouse_release(); return; }\n    if (rdr_pc && c == 53 && down) {\n"
+        },
+        {
+          "old": "    if (g_mouse_look_enabled) {\n        if (s2pad_blocked() || nt_overlay_input_blocked() || !self.window.isKeyWindow || !NSApp.isActive) return;\n",
+          "new": "    if (nt_sw2_jmouse_active()) {\n        if (s2pad_blocked() || nt_overlay_input_blocked() || !self.window.isKeyWindow || !NSApp.isActive) return;\n        if (!g_sw2_jmouse_captured) {\n            if (e.type == NSEventTypeLeftMouseDown) nt_sw2_jmouse_capture();\n            return;\n        }\n        g_mouse_look_buttons |= (e.type == NSEventTypeRightMouseDown) ? DM_BTN_R : DM_BTN_ZR;\n        push();\n        return;\n    }\n    if (g_mouse_look_enabled) {\n        if (s2pad_blocked() || nt_overlay_input_blocked() || !self.window.isKeyWindow || !NSApp.isActive) return;\n"
+        },
+        {
+          "old": "    if (g_mouse_look_enabled) { nt_mouse_look_move(e); return; }\n",
+          "new": "    if (nt_sw2_jmouse_active()) { nt_sw2_jmouse_move(e); return; }\n    if (g_mouse_look_enabled) { nt_mouse_look_move(e); return; }\n"
+        },
+        {
+          "old": "    if (g_mouse_look_enabled) {\n        if (g_mouse_look_captured) {\n            const uint64_t trigger = e.type == NSEventTypeRightMouseUp ? DM_BTN_ZL : DM_BTN_ZR;\n",
+          "new": "    if (nt_sw2_jmouse_active()) {\n        if (g_sw2_jmouse_captured) {\n            const uint64_t trigger = (e.type == NSEventTypeRightMouseUp) ? DM_BTN_R : DM_BTN_ZR;\n            g_mouse_look_buttons &= ~trigger;\n            push();\n        }\n        return;\n    }\n    if (g_mouse_look_enabled) {\n        if (g_mouse_look_captured) {\n            const uint64_t trigger = e.type == NSEventTypeRightMouseUp ? DM_BTN_ZL : DM_BTN_ZR;\n"
+        },
+        {
+          "old": "    if (g_mouse_look_enabled) {\n        if (g_rdr_wheel_recapture && g_in.kbd_on && self.window.isKeyWindow && NSApp.isActive &&\n",
+          "new": "    if (nt_sw2_jmouse_active()) { nt_sw2_jmouse_move(e); return; }\n    if (g_mouse_look_enabled) {\n        if (g_rdr_wheel_recapture && g_in.kbd_on && self.window.isKeyWindow && NSApp.isActive &&\n"
+        },
+        {
+          "old": "    if (g_mouse_look_enabled || nt_mario_mouse_mode()) [self mouseDown:e];\n",
+          "new": "    if (nt_sw2_jmouse_active() || g_mouse_look_enabled || nt_mario_mouse_mode()) [self mouseDown:e];\n"
+        },
+        {
+          "old": "    if (g_mouse_look_enabled || nt_mario_mouse_mode()) [self mouseUp:e];\n",
+          "new": "    if (nt_sw2_jmouse_active() || g_mouse_look_enabled || nt_mario_mouse_mode()) [self mouseUp:e];\n"
+        },
+        {
+          "old": "    if (g_mouse_look_enabled || nt_mario_mouse_mode()) [self mouseDragged:e];\n",
+          "new": "    if (nt_sw2_jmouse_active() || g_mouse_look_enabled || nt_mario_mouse_mode()) [self mouseDragged:e];\n"
+        }
+      ]
+    },
+    {
+      "file": "dm/games/settings.tsv",
+      "replacements": [
+        {
+          "old": "DM_SB_QUALITY\tchoice\thigh=1080p Native (PC High),ultra=1440p (PC Ultra),stock=Switch 2 Default\thigh\tplatform:mac\tPerformance\tGraphics preset\tOverrides Switch 2 dynamic resolution cap (~626p) and low detail settings with PC High/Ultra UE4 CVars.\tlevel=basic\n",
+          "new": "DM_SB_QUALITY\tchoice\thigh=1080p Native (PC High),ultra=1440p (PC Ultra),stock=Switch 2 Default\thigh\tplatform:mac\tPerformance\tGraphics preset\tOverrides Switch 2 dynamic resolution cap (~626p) and low detail settings with PC High/Ultra UE4 CVars.\tlevel=basic\nDM_JOY_MOUSE\ttoggle\t-\t1\tplatform:mac\tControls\tMouse (Joy-Con 2 Mouse)\tRoutes macOS mouse movement & clicks to Switch 2 Joy-Con 2 optical mouse (JCMS/Nmouse). Click window to capture, Esc to release.\tlevel=basic\n"
+        }
+      ]
+    },
+    {
+      "file": "dm/games/settings.py",
+      "replacements": [
+        {
+          "old": "        if var == 'DM_SB_QUALITY' and g.id != '0400341027E14000': continue\n",
+          "new": "        if var == 'DM_SB_QUALITY' and g.id != '0400341027E14000': continue\n        if var == 'DM_JOY_MOUSE' and g.id != '0400341027E14000': continue\n"
+        }
+      ]
+    },
+    {
+      "file": "dm/mac/Launcher.swift",
+      "replacements": [
+        {
+          "old": "    \"Switch 2 Default\": \"Стандарт Switch 2\",\n",
+          "new": "    \"Switch 2 Default\": \"Стандарт Switch 2\",\n    \"Mouse (Joy-Con 2 Mouse)\": \"Мышь (Joy-Con 2 Mouse)\",\n    \"Routes macOS mouse movement & clicks to Switch 2 Joy-Con 2 optical mouse (JCMS/Nmouse). Click window to capture, Esc to release.\": \"Передаёт движения и клики мыши Mac в оптический сенсор Joy-Con 2 (JCMS/Nmouse). Клик в окно — захват, Esc — отпустить.\",\n"
+        }
+      ]
+    }
+  ]
+}
