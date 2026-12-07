@@ -76,42 +76,57 @@
         "1.9.0 (v589824)"
       ],
       "extra_args": [],
-      "notes": "Switch 1 Mario via nxnative mac-app (M2/M4 verified). Prefer explicit --engine nxnative; default profile still macnativegames until M5. --package v589824 is added only when the selected update matches."
+      "notes": "Verified Switch 1 Mac app via nxnative (60 fps, 1080p/1440p, native Snowdrop pools, mouse & keyboard, DualSense)."
     },
     {
       "title_id": "01007820196A6000",
       "name": "Red Dead Redemption",
-      "status": "profile_available"
+      "status": "supported",
+      "notes": "Verified Switch 1 Mac app via nxnative (60 fps, native render scale, PC mouse & keyboard, dynamic DualSense/KBM prompts)."
     },
     {
       "title_id": "0100317013770000",
       "name": "Mario + Rabbids Sparks of Hope",
-      "status": "profile_available"
+      "status": "supported",
+      "notes": "Verified Switch 1 Mac app via nxnative (60 fps, mouse & keyboard, trackpad scroll, DualSense)."
     },
     {
       "title_id": "0100D0B00FB74000",
-      "name": "XCOM 2",
-      "status": "profile_available"
+      "name": "XCOM 2 Collection",
+      "status": "supported",
+      "notes": "Verified Switch 1 multi-program Mac app via nxnative (XCOM 2 + War of the Chosen, native PC mouse & keyboard)."
+    },
+    {
+      "title_id": "01005A20190A6000",
+      "name": "NARUTO X BORUTO Ultimate Ninja STORM CONNECTIONS",
+      "status": "supported",
+      "notes": "Verified Switch 1 Mac app via nxnative (60 fps, 1080p render scale, DualSense haptics/touchpad/lightbar, live PS/KBM/Switch prompts)."
     },
     {
       "title_id": "01007300020FA000",
       "name": "Astral Chain",
-      "status": "profile_available"
+      "status": "supported"
     },
     {
       "title_id": "01004A4010FEA000",
       "name": "Bayonetta 3",
-      "status": "profile_available"
+      "status": "supported"
     },
     {
       "title_id": "0100B8E016F76000",
       "name": "NieR:Automata (Asia)",
-      "status": "profile_available"
+      "status": "supported"
     },
     {
       "title_id": "01006A800016E000",
       "name": "Super Smash Bros. Ultimate",
-      "status": "profile_available"
+      "status": "supported"
+    },
+    {
+      "title_id": "0400341027E14000",
+      "name": "Stellar Blade Complete Edition",
+      "status": "supported",
+      "notes": "Verified Switch 2 (.nup) Mac app via nxnative (60 fps, 1080p High / 1440p Ultra UE4 CVars, Joy-Con 2 macOS mouse bridge)."
     }
   ],
   "any_game": {

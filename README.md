@@ -4,9 +4,9 @@
 
 ![Native Tactics](docs/social-preview.png)
 
-Native Tactics is a macOS wizard and game launcher that builds a native Mac app from a game dump you already own. It uses [seedds/nxnative](https://github.com/seedds/nxnative) (MIT License, Metal 4) and has optional support for [ly05010419/MacNativeGames](https://github.com/ly05010419/MacNativeGames) (MIT License). This is a public testing build. **Mario + Rabbids Kingdom Battle** is verified on nxnative. **Red Dead Redemption** (Switch 1.0.7) is experimental, with mouse and keyboard controls. **NARUTO X BORUTO Ultimate Ninja STORM CONNECTIONS** (Switch EU 1.7.0) is a new experimental profile — testers wanted, not verified. Other title profiles exist in the engine manifests but are not tested in Native Tactics yet. nxnative also targets Switch 2 dumps, but we have not tested a Switch 2 title in Native Tactics yet.
+Native Tactics is a macOS wizard and game launcher that builds standalone native Mac `.app` bundles from Switch 1 (`.nsp`/`.xci`/`.nsz`/`.xcz`) and Switch 2 (`.nup` / unpacked dump) game dumps you already own. **[seedds/nxnative](https://github.com/seedds/nxnative) (MIT License, Metal 4) is the default build engine** across all Switch 1 and Switch 2 titles, with one-click engine installation/updating and bundled `nt-host` patches in **Settings → Engines**.
 
-It provides a local game library with shortcuts, custom achievements, LAN remote play for a second player (coming soon), offline diagnostic reports, and optional save and achievement sync through iCloud Drive and Google Drive for Desktop. Keys and firmware stay on your Mac by default in a Keychain-backed encrypted store (AES-256-GCM). For multi-Mac setups there is an optional client-side vault: PBKDF2-HMAC-SHA256 (600,000 iterations) + AES-256-GCM, with a master passphrase of at least 12 characters.
+It provides a local game library with **All Games / Switch 1 / Switch 2** filtering, shortcuts, custom achievements, one-click save import, signed in-app updates (Sparkle), offline diagnostic reports, and optional save/achievement sync through iCloud Drive and Google Drive for Desktop. Keys and firmware stay on your Mac by default in a Keychain-backed encrypted store (AES-256-GCM). For multi-Mac setups there is an optional client-side vault: PBKDF2-HMAC-SHA256 (600,000 iterations) + AES-256-GCM, with a master passphrase of at least 12 characters.
 
 ![Native Tactics Library](docs/library-preview.png)
 
@@ -16,23 +16,24 @@ This repository does **not** include games, encryption keys, firmware, or save d
 
 Support / Поддержать: [Boosty](https://boosty.to/nativetactics)
 
-### Current build: [v0.4.22](https://github.com/nativetactics/native-tactics/releases/latest)
+### Current build: [v0.4.23](https://github.com/nativetactics/native-tactics/releases/latest)
 
 Download the [`.dmg` or `.zip`](https://github.com/nativetactics/native-tactics/releases/latest) from GitHub Releases, or install with Homebrew below.
 
-- **Mario + Rabbids Kingdom Battle** (1.9.0 / v589824): **60 fps at 1080p**, mouse & keyboard, and DualSense support. Verified on nxnative. The bundled default profile still uses MacNativeGames until M5; prefer `--engine nxnative`.
-- **Red Dead Redemption** (Switch 1.0.7, experimental): mouse and keyboard for look/aim, menus, the weapon wheel, and the map ([demo](https://youtu.be/B77meSEGNVI)). v0.4.19 adds a native **Render scale** (`0.5×–1.5×`, up to `2880×1620` at 60 fps) in Basic settings, alongside MetalFX upscaling, HDR, and texture filtering (`2x–16x`).
-- **NARUTO X BORUTO Ultimate Ninja STORM CONNECTIONS** (Switch EU 1.7.0, `01005A20190A6000`, experimental): **60 fps** (stage select stays at 30 fps), native **Render scale** (`0.8×` 720p / `1.0×` 1600×900 / `1.2×` 1080p), and button prompts for PlayStation, keyboard, and Switch. DualSense: the touchpad acts as Minus, with player lightbar colors. Testers wanted — not verified.
+- **One-click `nxnative` engine setup** (**Settings → Engines**): downloads the pinned compatible `seedds/nxnative` revision, applies the bundled `nt-host` patch layer automatically, supports auto-detection and ~2-second patch refreshes.
+- **Verified Switch 2 title on `nxnative`:**
+  - **Stellar Blade Complete Edition** (`0400341027E14000`, Switch 2 `.nup`): **60 fps** on Apple Silicon, UE4 PC High (`1080p`) / PC Ultra (`1440p`) graphics preset (`DM_SB_QUALITY`), and macOS Mouse → Switch 2 Joy-Con 2 Mouse bridge (`DM_JOY_MOUSE`).
+- **Verified Switch 1 titles on `nxnative` (all built & smoke-tested as standalone Mac `.app`s):**
+  - **Mario + Rabbids Kingdom Battle** & **Sparks of Hope**: **60 fps**, 1080p/1440p, native mouse & keyboard + trackpad scroll, DualSense.
+  - **Red Dead Redemption** (1.0.7): **60 fps**, native Render scale (`0.5×–1.5×`), PC mouse & keyboard (look/aim, menus, weapon wheel, map), dynamic DualSense/KBM prompts ([demo](https://youtu.be/B77meSEGNVI)).
+  - **XCOM 2 Collection** (`p0`/`p1`/`p2` War of the Chosen): multi-program Mac `.app` with native PC mouse & keyboard (`DM_XCOM_MOUSE`).
+  - **NARUTO X BORUTO Ultimate Ninja STORM CONNECTIONS** (EU 1.7.0): **60 fps**, `720p/900p/1080p` Render scale, DualSense haptics/touchpad/lightbar, live PlayStation/KBM/Switch prompts & menu confirm toggle.
+  - **Astral Chain**, **Bayonetta 3**, **NieR:Automata**, **Super Smash Bros. Ultimate**: built, signed, and smoke-verified on `nxnative`.
 - **One-click save import** (`Saves ▸`): JKSV, Checkpoint, a Ryujinx save folder or a `.zip`, with an automatic backup of your current save.
 
-**Testers wanted!** If you have an Apple Silicon Mac and your own dump, we want feedback on Mario + Rabbids, Red Dead Redemption, and Naruto. For Mario and RDR: the [Mario + Rabbids testers thread](https://www.reddit.com/r/macgaming/comments/1y90sky/looking_for_testers_mario_rabbids_kingdom_battle/), and the Red Dead Redemption posts on [r/macgaming](https://www.reddit.com/r/macgaming/comments/1ybk9py/) and [r/reddeadredemption](https://www.reddit.com/r/reddeadredemption/comments/1ybkjrv/). For Naruto (Switch EU 1.7.0), please post in [r/NativeTactics](https://www.reddit.com/r/NativeTactics) or open a [GitHub Issue](https://github.com/nativetactics/native-tactics/issues).
-
 ### Status & Feedback
-- **Mario + Rabbids Kingdom Battle** profile & custom PC controls are **still under active testing** (especially rare screens, DLC edge cases, P2 DualSense).
-- **Red Dead Redemption** (1.0.7) remains **experimental** — please report what works and what breaks.
-- **NARUTO X BORUTO Ultimate Ninja STORM CONNECTIONS** (Switch EU 1.7.0) is **experimental and not verified** — testers wanted; please report what works and what breaks.
-- Other title profiles in `Resources/engines/*.json` are marked `profile_available` only and are **not tested** here.
-- LAN Remote Play is coming soon and not ready yet.
+- **Default engine:** `seedds/nxnative` is the default build path for both Switch 1 and Switch 2 dumps; any general Switch 1 / Switch 2 dump supported by `nxnative` can be built directly without extra flags.
+- LAN Remote Play is still in development.
 - **Community:** [r/NativeTactics](https://www.reddit.com/r/NativeTactics) — tester feedback and bug reports.
 - Found a bug or have an idea/feature request? Please post in **[r/NativeTactics](https://www.reddit.com/r/NativeTactics)** or open an issue at **[GitHub Issues](https://github.com/nativetactics/native-tactics/issues)**! You can attach a scrubbed offline report from **Settings → General → Diagnostics → Collect Diagnostic Report…** (no personal paths or keys are included).
 

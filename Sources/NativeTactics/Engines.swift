@@ -161,9 +161,8 @@ final class EngineRegistry {
     }
     func engine(id: String) -> EngineManifest? { engines.first { $0.id == id } }
 
-    /// Prefer an explicit engine id, then the profile's `engine_manifest`, else first available match.
+    /// Prefer an explicit engine id, then the profile's `engine_manifest`, else `nxnative` first.
     /// Explicit / profile preference that is unknown or unavailable is an error (no silent substitute).
-    /// macnativegames remains the implicit fallback; nxnative is never auto-picked for Mario without an explicit choice.
     /// `enginePathOverride` is checked for the preferred / selected engine before Prefs are updated (CLI `--engine-path`).
     func compat(applicationID: String, preferredEngine: String? = nil, enginePathOverride: String? = nil) -> Compat {
         let id = applicationID.uppercased()
@@ -174,15 +173,13 @@ final class EngineRegistry {
             guard e.available(at: enginePathOverride) else { return .none }
             return match(e, applicationID: id) ?? .none
         }
-        // Prefer macnativegames over nxnative when both match and no explicit preference (stable default until M5).
-        // R51: honour `enginePathOverride` for every candidate (not only when preferredEngine is set).
+        // Prefer nxnative as the default build path for Switch 1 and Switch 2 titles.
         let ordered = engines.sorted { a, b in
-            if a.id == "macnativegames" { return true }
-            if b.id == "macnativegames" { return false }
+            if a.id == "nxnative" { return true }
+            if b.id == "nxnative" { return false }
             return a.id < b.id
         }
-        // Keep Mario's legacy default. An available build profile takes priority over a manual-only profile.
-        let available = ordered.filter { ($0.id != "nxnative" || id != "010067300059A000") && $0.available(at: enginePathOverride) }
+        let available = ordered.filter { $0.available(at: enginePathOverride) }
         var manual: Compat?
         for e in available {
             guard let profile = match(e, applicationID: id, includeAnyGame: false) else { continue }
@@ -214,8 +211,8 @@ final class EngineRegistry {
     /// When `pathOverride` is set (CLI `--engine-path`), probe that checkout without writing Prefs.
     func inspectorEngine(pathOverride: String? = nil) -> EngineManifest? {
         let ordered = engines.sorted { a, b in
-            if a.id == "macnativegames" { return true }
-            if b.id == "macnativegames" { return false }
+            if a.id == "nxnative" { return true }
+            if b.id == "nxnative" { return false }
             return a.id < b.id
         }
         return ordered.first {

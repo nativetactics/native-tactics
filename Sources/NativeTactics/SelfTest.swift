@@ -1133,17 +1133,17 @@ enum SelfTest {
             Prefs.setEnginePath("macnativegames", fakeMacCheckout.path)
             Prefs.setEnginePath("nxnative", fakeCheckout.path)
             let def = EngineRegistry.shared.compat(applicationID: mario)
-            check("default Mario engine prefers macnativegames", def.engine?.id == "macnativegames")
+            check("default Mario engine prefers nxnative", def.engine?.id == "nxnative")
             let forced = EngineRegistry.shared.compat(applicationID: mario, preferredEngine: "nxnative")
             check("preferredEngine nxnative selects nxnative", forced.engine?.id == "nxnative")
             check("nxnative Mario is buildable", forced.buildable)
             check("unknown preferred engine is none", EngineRegistry.shared.compat(applicationID: mario, preferredEngine: "no-such-engine") == .none)
             for titleID in ["01007820196A6000", "0100317013770000", "0100D0B00FB74000", "01007300020FA000",
-                            "01004A4010FEA000", "0100B8E016F76000", "01006A800016E000"] {
+                            "01004A4010FEA000", "0100B8E016F76000", "01006A800016E000", "0400341027E14000"] {
                 let explicit = EngineRegistry.shared.compat(applicationID: titleID.lowercased(), preferredEngine: "nxnative")
                 let automatic = EngineRegistry.shared.compat(applicationID: titleID)
-                check("nxnative profile available, launch unverified for \(titleID)", {
-                    guard case .profileAvailable(let e, let p) = explicit else { return false }
+                check("nxnative title supported & default for \(titleID)", {
+                    guard case .supported(let e, let p) = explicit else { return false }
                     return e.id == "nxnative" && p.title_id == titleID && explicit.buildable && automatic == explicit
                 }())
             }
@@ -1511,7 +1511,8 @@ enum SelfTest {
                   nupModel.request?.keys == "" && nupModel.request?.titleKeys == nil && nupModel.request?.firmware == nil)
             let reqNSP = BuildRequest(keys: "", base: base.path, outDir: tmp.path, appName: "NSPTest", compat: forced, titleID: mario)
             check("BuildRequest not keysOptional for nsp", !reqNSP.keysOptional)
-            let w1 = Builder.workDir(BuildRequest(keys: "x", base: base.path, outDir: tmp.path, appName: "SameApp", compat: def, titleID: mario))
+            let macCompat = EngineRegistry.shared.compat(applicationID: mario, preferredEngine: "macnativegames")
+            let w1 = Builder.workDir(BuildRequest(keys: "x", base: base.path, outDir: tmp.path, appName: "SameApp", compat: macCompat, titleID: mario))
             let w2 = Builder.workDir(BuildRequest(keys: "x", base: base.path, outDir: tmp.path, appName: "SameApp", compat: forced, titleID: mario))
             check("work caches split by engine id", w1 != w2 && w1.contains("macnativegames") && w2.contains("nxnative"))
             let wUpd = Builder.workDir(BuildRequest(keys: "x", base: base.path, update: update.path, outDir: tmp.path, appName: "U", compat: forced, titleID: mario, updateVersion: "589824"))

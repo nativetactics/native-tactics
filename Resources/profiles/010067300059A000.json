@@ -3,7 +3,7 @@
   "title_id": "010067300059A000",
   "name": "Mario + Rabbids Kingdom Battle",
   "engine": "hle-native",
-  "engine_manifest": "macnativegames",
+  "engine_manifest": "nxnative",
   "build_mode": "any-game",
   "builds": [
     {
