@@ -1,0 +1,26 @@
+{
+  "description": "NVN2 DLSS -> MetalFX Temporal: downsample high-res (full output-resolution) motion vectors to input content size and scale motionVectorScaleX/Y when DLSS_F_MV_LOWRES (0x02) is not set (fixes skybox/fire streaking in Stellar Blade and any Switch 2 UE4 title using full-res MV textures).",
+  "additional_files": [
+    {
+      "file": "dm/gfx/nvn/nvn_mtl.m",
+      "replacements": [
+        {
+          "old": "enum { DLSS_F_DEPTH_INVERTED = 1 << 3, DLSS_F_AUTO_EXPOSURE = 1 << 6 };\n",
+          "new": "enum { DLSS_F_MV_LOWRES = 1 << 1, DLSS_F_DEPTH_INVERTED = 1 << 3, DLSS_F_AUTO_EXPOSURE = 1 << 6 };\n"
+        },
+        {
+          "old": "    id<MTLTexture> inputs[DLSS_TEXTURES];\n    NSUInteger key[10];\n",
+          "new": "    id<MTLTexture> inputs[DLSS_TEXTURES];\n    id<MTLTexture> mv_lo;\n    NSUInteger key[10];\n"
+        },
+        {
+          "old": "    for (int k = 0; k < DLSS_TEXTURES; k++) {\n        if (e->inputs[k]) defer_obj_release(e->inputs[k]);\n        e->inputs[k] = nil;\n    }\n    e->staged = 0;\n",
+          "new": "    for (int k = 0; k < DLSS_TEXTURES; k++) {\n        if (e->inputs[k]) defer_obj_release(e->inputs[k]);\n        e->inputs[k] = nil;\n    }\n    if (e->mv_lo) defer_obj_release(e->mv_lo);\n    e->mv_lo = nil;\n    e->staged = 0;\n"
+        },
+        {
+          "old": "    id<MTL4FXTemporalScaler> sc = e->sc;\n    MTLTextureUsage col_use = sc.colorTextureUsage | (keep_alpha ? MTLTextureUsageShaderRead : 0);\n",
+          "new": "    id<MTL4FXTemporalScaler> sc = e->sc;\n    if (!(a.flags & DLSS_F_MV_LOWRES) && mot && (mot.width > iw || mot.height > ih) &&\n        mot.width == out.width && mot.height == out.height) {\n        NSUInteger dw = e->key[5], dh = e->key[6];\n        if (!e->mv_lo || e->mv_lo.width != dw || e->mv_lo.height != dh || e->mv_lo.pixelFormat != mot.pixelFormat) {\n            if (e->mv_lo) defer_obj_release(e->mv_lo);\n            MTLTextureDescriptor *md = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:mot.pixelFormat width:dw height:dh mipmapped:NO];\n            md.storageMode = MTLStorageModePrivate;\n            md.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead | sc.motionTextureUsage;\n            e->mv_lo = [g_dev newTextureWithDescriptor:md];\n        }\n        if (e->mv_lo) {\n            int mx = a.base[DLSS_MOTION][0], my = a.base[DLSS_MOTION][1];\n            int mw = (int)mot.width - mx, mh = (int)mot.height - my;\n            if (mx >= 0 && my >= 0 && mw > 0 && mh > 0) {\n                NVNcopyRegion msr = {mx, my, 0, mw, mh, 1};\n                NVNcopyRegion mdr = {0, 0, 0, (int)iw, (int)ih, 1};\n                if (copy_t2t_draw(mot, e->mv_lo, 0, 0, 0, 0, &msr, &mdr, 1, 0)) {\n                    a.mv[0] *= (float)iw / (float)mw;\n                    a.mv[1] *= (float)ih / (float)mh;\n                    a.base[DLSS_MOTION][0] = 0; a.base[DLSS_MOTION][1] = 0;\n                    mot = e->mv_lo;\n                    static int mv_once;\n                    if (!mv_once++) MLOG(\"DLSS: high-res motion vectors %dx%d downsampled to %lux%lu (mvScale %.3f,%.3f)\", mw, mh, (unsigned long)iw, (unsigned long)ih, a.mv[0], a.mv[1]);\n                }\n            }\n        }\n    }\n    MTLTextureUsage col_use = sc.colorTextureUsage | (keep_alpha ? MTLTextureUsageShaderRead : 0);\n"
+        }
+      ]
+    }
+  ]
+}

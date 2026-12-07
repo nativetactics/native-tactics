@@ -47,15 +47,6 @@
           "new": "    \"Native mouse & keyboard\": \"Нативная мышь и клавиатура\",\n    \"Graphics preset\": \"Пресет графики\",\n    \"Overrides Switch 2 dynamic resolution cap (~626p), texture mip limits, shadows, half-res SSR, and low detail with PC High/Ultra/4K UE4 CVars.\": \"Снимает лимиты Switch 2 (динамическое ~626p, урезанные текстуры, тени 1024, half-res SSR) и включает PC High / Ultra / 4K.\",\n    \"1080p Native (PC High)\": \"1080p нативно (PC High)\",\n    \"1440p (PC Ultra)\": \"1440p (PC Ultra)\",\n    \"4K (2160p Ultra)\": \"4K (2160p Ultra)\",\n    \"Switch 2 Default\": \"Стандарт Switch 2\",\n    \"Disable motion blur & chromatic aberration\": \"Отключить размытие и аберрацию\",\n    \"Turns off UE4 motion blur and chromatic aberration for a sharper image.\": \"Отключает размытие в движении (Motion Blur) и хроматическую аберрацию для более чёткой картинки.\",\n"
         }
       ]
-    },
-    {
-      "file": "dm/gfx/nvn/nvn_mtl.m",
-      "replacements": [
-        {
-          "old": "    static int bilinear = -1; if (bilinear < 0) { const char *be = getenv(\"DM_NVN_DLSS_BILINEAR\"); bilinear = be && atoi(be); if (bilinear) MLOG(\"DM_NVN_DLSS_BILINEAR: DLSS drawn bilinear (diagnostic)\"); }\n",
-          "new": "    static int bilinear = -1; if (bilinear < 0) { const char *be = getenv(\"DM_NVN_DLSS_BILINEAR\"); bilinear = be ? atoi(be) : (!strcmp(DM_GAME_ID, \"0400341027E14000\") ? 1 : 0); if (bilinear) MLOG(\"DM_NVN_DLSS_BILINEAR: DLSS drawn bilinear (%s)\", be ? \"env\" : \"stellar-blade default\"); }\n"
-        }
-      ]
     }
   ]
 }
