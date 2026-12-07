@@ -4302,6 +4302,23 @@
         }
       }
     },
+    "Mute audio": {
+      "comment": "RemoteView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mute audio"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выключить звук"
+          }
+        }
+      }
+    },
     "NSP/XCI + update + DLC auto-detected": {
       "comment": "Views.swift",
       "localizations": {
@@ -4829,19 +4846,19 @@
         }
       }
     },
-    "No game, keys or firmware needed. Video only; no audio. WASD: left stick · arrows: D-pad · Space/Enter: south · Esc: east · Q/E: L1/R1. Mouse stays local.": {
+    "No game, keys or firmware needed. Video + stereo audio. WASD: left stick · arrows: D-pad · Space/Enter: south · Esc: east · Q/E: L1/R1. Mouse stays local.": {
       "comment": "RemoteView.swift",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "No game, keys or firmware needed. Video only; no audio. WASD: left stick · arrows: D-pad · Space/Enter: south · Esc: east · Q/E: L1/R1. Mouse stays local."
+            "value": "No game, keys or firmware needed. Video + stereo audio. WASD: left stick · arrows: D-pad · Space/Enter: south · Esc: east · Q/E: L1/R1. Mouse stays local."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Игра, ключи и прошивка не нужны. Только видео, без звука. WASD: левый стик · стрелки: крестовина · Пробел/Enter: south · Esc: east · Q/E: L1/R1. Мышь остаётся локальной."
+            "value": "Игра, ключи и прошивка не нужны. Видео и стереозвук. WASD: левый стик · стрелки: крестовина · Пробел/Enter: south · Esc: east · Q/E: L1/R1. Мышь остаётся локальной."
           }
         }
       }
@@ -6865,6 +6882,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Удалить с этого Mac…"
+          }
+        }
+      }
+    },
+    "Unmute audio": {
+      "comment": "RemoteView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unmute audio"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Включить звук"
           }
         }
       }

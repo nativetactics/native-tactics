@@ -50,6 +50,24 @@ enum RemoteProtocol {
         for i in 0..<4 { let v = i < sticks.count && sticks[i].isFinite ? sticks[i] : 0; var axis = Int16(max(-1, min(1, v)) * 32767).bigEndian; data.append(Data(bytes: &axis, count: 2)) }
         return data
     }
+    static func encodeAudio(sampleRate: Int, channels: Int, pcm: Data) -> Data {
+        var d = Data(capacity: 6 + pcm.count)
+        var sr = UInt32(clamping: sampleRate).bigEndian
+        d.append(Data(bytes: &sr, count: 4))
+        d.append(UInt8(clamping: channels))
+        d.append(0)
+        d.append(pcm)
+        return d
+    }
+    static func parseAudio(_ data: Data) -> (sampleRate: Int, channels: Int, pcm: Data)? {
+        guard data.count >= 8 else { return nil }
+        let sr = Int(number(data.prefix(4)))
+        let ch = Int(data[data.startIndex + 4])
+        guard sr >= 8000 && sr <= 96000 && (ch == 1 || ch == 2) else { return nil }
+        let pcm = Data(data.dropFirst(6))
+        guard !pcm.isEmpty && pcm.count <= 65536 && pcm.count % (ch * 2) == 0 else { return nil }
+        return (sr, ch, pcm)
+    }
     static func tests(_ check: (String, Bool) -> Void) {
         let hp = Data([4] + Array(repeating: UInt8(7), count: 64)), gp = Data([4] + Array(repeating: UInt8(9), count: 64)), hn = Data(0..<32), gn = Data(32..<64)
         let nonce = [UInt8](0..<32), salt = salt(hp,gp,hn,gn), secret = [UInt8](repeating: 42, count: 32)
@@ -78,6 +96,17 @@ enum RemoteProtocol {
         check("remote public address rejected", rw_lan("8.8.8.8") == 0 && rw_lan("2001:4860:4860::8888") == 0)
         check("remote LAN allowlist", ["127.0.0.1","10.0.0.1","172.16.0.1","192.168.0.2","169.254.1.2","::1","fe80::1%en0","fd01::1"].allSatisfy { (ip: String) in rw_lan(ip) == 1 })
         check("remote public adjacent rejected", ["172.15.0.1","172.32.0.1","192.169.1.1","fc00::1","0.0.0.0"].allSatisfy { (ip: String) in rw_lan(ip) == 0 })
+        let audioPCM = Data([0x00, 0x10, 0xFF, 0xEF, 0x01, 0x02, 0x03, 0x04])
+        let audioPkt = encodeAudio(sampleRate: 48000, channels: 2, pcm: audioPCM)
+        if let parsed = parseAudio(audioPkt) {
+            check("remote audio packet roundtrip", parsed.sampleRate == 48000 && parsed.channels == 2 && parsed.pcm == audioPCM)
+        } else {
+            check("remote audio packet roundtrip", false)
+        }
+        check("remote audio invalid header rejected",
+              parseAudio(Data([0, 0, 0, 0, 2, 0, 1, 2, 3, 4])) == nil &&
+              parseAudio(encodeAudio(sampleRate: 48000, channels: 6, pcm: audioPCM)) == nil &&
+              parseAudio(encodeAudio(sampleRate: 48000, channels: 2, pcm: Data([1, 2, 3]))) == nil)
     }
 }
 
@@ -94,7 +123,7 @@ final class RemoteClient {
     var paired = false, ended = false, error: String?, frames = 0, keyframes = 0, bytes = 0, inputs = 0, rtt = 0.0
     var started = Date(), pairedAt = Date(), lastVideo = Date(), lastRequest = Date.distantPast
     var timer: DispatchSourceTimer?, decoder: VTDecompressionSession?, format: CMVideoFormatDescription?, parameterSets = Data()
-    var onFrame: ((CVPixelBuffer) -> Void)?, onChange: (() -> Void)?, onPaired: (() -> Void)?
+    var onFrame: ((CVPixelBuffer) -> Void)?, onAudio: ((Int, Int, Data) -> Void)?, onChange: (() -> Void)?, onPaired: (() -> Void)?
     var saveFrame: String?, savedFrame = false, decodeErrors = 0
     var keyframeTimes: [Double] = []
     func join(_ endpoint: NWEndpoint, code: String) {
@@ -198,6 +227,7 @@ final class RemoteClient {
         case 17: video(body)
         case 18: if body.count == 8 { secure(21, body) } else { fail("ping length") }
         case 21: if body.count == 8 { let t = RemoteProtocol.number(body); let now = DispatchTime.now().uptimeNanoseconds / 1000; if t == pingToken && pingToken != 0 && t <= now { rtt = Double(now - t) / 1000; pingToken = 0 } else { fail("pong token rejected") } } else { fail("pong length") }
+        case 22: if let a = RemoteProtocol.parseAudio(body) { onAudio?(a.sampleRate, a.channels, a.pcm) }
         default: fail("unknown message")
         }
     }

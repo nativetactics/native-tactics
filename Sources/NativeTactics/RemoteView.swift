@@ -61,10 +61,14 @@ final class RemoteModel: ObservableObject {
     @Published var sessionEnded = false
     @Published var stats = ""
     @Published var preview: NSImage?
+    @Published var audioMuted = false {
+        didSet { audio.setMuted(audioMuted) }
+    }
     var browser: NWBrowser?, client: RemoteClient?, poll: Timer?, keys = Set<UInt16>(), held: UInt64 = 0
     /// Monotonic session id so late frames from a previous join are dropped.
     private var sessionID = 0
     private var mailbox: RemoteFrameMailbox?
+    private let audio = RemoteAudioPlayer()
     weak var window: NSWindow?
     var video = RemoteVideoSurface()
 
@@ -153,6 +157,10 @@ final class RemoteModel: ObservableObject {
                 self.video.display(frame)
             }
         }
+        c.onAudio = { [weak self, weak c] sr, ch, pcm in
+            guard let self, let c, self.client === c, self.sessionID == sid else { return }
+            self.audio.enqueue(sampleRate: sr, channels: ch, pcm16LE: pcm)
+        }
         c.queue.async { c.join(endpoint, code: cleanCode) }; code = ""
         poll = Timer.scheduledTimer(withTimeInterval: 1.0/30, repeats: true) { [weak self] _ in self?.input() }
     }
@@ -164,6 +172,7 @@ final class RemoteModel: ObservableObject {
         mailbox?.markEnded()
         mailbox = nil
         keys.removeAll(); held = 0; stopPoll()
+        audio.stop()
         video.displayLayer.flushAndRemoveImage()
         if let c = client { c.queue.async { c.input(0, [0,0,0,0]); c.close() } }; client = nil; connected = false; connecting = false; sessionEnded = true; status = L.t("Disconnected", "Отключено")
     }
@@ -224,6 +233,12 @@ struct RemoteJoinView: View {
                 if model.connecting {
                     Button(L.t("Cancel Connection", "Отменить подключение")) { model.disconnect() }
                 } else if model.connected {
+                    Button {
+                        model.audioMuted.toggle()
+                    } label: {
+                        Image(systemName: model.audioMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                    }
+                    .help(model.audioMuted ? L.t("Unmute audio", "Включить звук") : L.t("Mute audio", "Выключить звук"))
                     Button(L.t("Disconnect", "Отключиться")) { model.disconnect() }
                 }
             }
@@ -287,8 +302,8 @@ struct RemoteJoinView: View {
                     if !model.stats.isEmpty {
                         Text(model.stats).font(.system(.caption, design: .monospaced))
                     }
-                    Text(L.t("No game, keys or firmware needed. Video only; no audio. WASD: left stick · arrows: D-pad · Space/Enter: south · Esc: east · Q/E: L1/R1. Mouse stays local.",
-                             "Игра, ключи и прошивка не нужны. Только видео, без звука. WASD: левый стик · стрелки: крестовина · Пробел/Enter: south · Esc: east · Q/E: L1/R1. Мышь остаётся локальной."))
+                    Text(L.t("No game, keys or firmware needed. Video + stereo audio. WASD: left stick · arrows: D-pad · Space/Enter: south · Esc: east · Q/E: L1/R1. Mouse stays local.",
+                             "Игра, ключи и прошивка не нужны. Видео и стереозвук. WASD: левый стик · стрелки: крестовина · Пробел/Enter: south · Esc: east · Q/E: L1/R1. Мышь остаётся локальной."))
                         .font(.caption).foregroundStyle(.secondary)
                 }.padding(.top, 4)
             }
@@ -306,4 +321,87 @@ final class RemoteWindow: NSWindowController, NSWindowDelegate {
     required init?(coder: NSCoder) { fatalError() }
     func windowDidResignKey(_ notification: Notification) { model.release() }
     func windowWillClose(_ notification: Notification) { model.disconnect(); model.browser?.cancel(); GCController.stopWirelessControllerDiscovery(); RemoteWindow.shared = nil }
+}
+
+/// Low-latency stereo PCM player for LAN Remote Play (message type 22).
+/// Caps queued buffers to 6 (~120 ms) so audio latency never drifts behind video.
+final class RemoteAudioPlayer {
+    private let queue = DispatchQueue(label: "nativetactics.remote.audio")
+    private var engine: AVAudioEngine?
+    private var player: AVAudioPlayerNode?
+    private var format: AVAudioFormat?
+    private var currentRate = 0
+    private var currentChannels = 0
+    private var inFlight = 0
+    private var muted = false
+
+    func setMuted(_ m: Bool) {
+        queue.async {
+            self.muted = m
+            self.player?.volume = m ? 0 : 1
+        }
+    }
+
+    func stop() {
+        queue.async {
+            self.player?.stop()
+            self.engine?.stop()
+            self.engine = nil
+            self.player = nil
+            self.format = nil
+            self.currentRate = 0
+            self.currentChannels = 0
+            self.inFlight = 0
+        }
+    }
+
+    func enqueue(sampleRate: Int, channels: Int, pcm16LE: Data) {
+        queue.async { [weak self] in
+            guard let self else { return }
+            guard !self.muted else { return }
+            guard self.inFlight < 6 else { return }
+            if self.engine == nil || self.currentRate != sampleRate || self.currentChannels != channels {
+                self.player?.stop()
+                self.engine?.stop()
+                guard let fmt = AVAudioFormat(standardFormatWithSampleRate: Double(sampleRate), channels: AVAudioChannelCount(channels)) else { return }
+                let eng = AVAudioEngine()
+                let node = AVAudioPlayerNode()
+                eng.attach(node)
+                eng.connect(node, to: eng.mainMixerNode, format: fmt)
+                do {
+                    try eng.start()
+                    node.volume = self.muted ? 0 : 1
+                    node.play()
+                    self.engine = eng
+                    self.player = node
+                    self.format = fmt
+                    self.currentRate = sampleRate
+                    self.currentChannels = channels
+                    self.inFlight = 0
+                } catch {
+                    return
+                }
+            }
+            guard let fmt = self.format, let node = self.player else { return }
+            let frameCount = pcm16LE.count / (channels * 2)
+            guard frameCount > 0, let buf = AVAudioPCMBuffer(pcmFormat: fmt, frameCapacity: AVAudioFrameCount(frameCount)) else { return }
+            buf.frameLength = AVAudioFrameCount(frameCount)
+            guard let chData = buf.floatChannelData else { return }
+            let scale: Float = 1.0 / 32768.0
+            pcm16LE.withUnsafeBytes { raw in
+                let samples = raw.bindMemory(to: Int16.self)
+                for f in 0..<frameCount {
+                    for c in 0..<channels {
+                        chData[c][f] = Float(Int16(littleEndian: samples[f * channels + c])) * scale
+                    }
+                }
+            }
+            self.inFlight += 1
+            node.scheduleBuffer(buf) { [weak self] in
+                self?.queue.async {
+                    if let s = self, s.inFlight > 0 { s.inFlight -= 1 }
+                }
+            }
+        }
+    }
 }

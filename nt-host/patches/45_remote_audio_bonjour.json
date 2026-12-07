@@ -1,0 +1,16 @@
+{
+  "name": "45_remote_audio_bonjour",
+  "description": "Stream host stereo PCM audio (type 22) over LAN Remote Play and add _nativetactics._tcp to built game .app Info.plist NSBonjourServices.",
+  "edits": [
+    {
+      "file": "dm/host/hle_audio.c",
+      "find": "        pull_device(a, bl->mBuffers[0].mData, bl->mBuffers[0].mDataByteSize);\n        atomic_store_explicit(&a->device_pulling, 0, memory_order_release);\n        if (a->mute) memset(bl->mBuffers[0].mData, 0, bl->mBuffers[0].mDataByteSize);",
+      "replace": "        pull_device(a, bl->mBuffers[0].mData, bl->mBuffers[0].mDataByteSize);\n        atomic_store_explicit(&a->device_pulling, 0, memory_order_release);\n#if !TARGET_OS_IPHONE\n        extern void nt_remote_submit_audio(const int16_t *pcm, uint32_t frames, int channels, uint32_t sample_rate);\n        nt_remote_submit_audio((const int16_t *)bl->mBuffers[0].mData, frames, a->dev_ch, (uint32_t)RATE);\n#endif\n        if (a->mute) memset(bl->mBuffers[0].mData, 0, bl->mBuffers[0].mDataByteSize);"
+    },
+    {
+      "file": "dm/mac/pack_app.py",
+      "find": "         'NSBonjourServices': ['_http._tcp'],   # lan_discovery.m: HTTP discovery on Wi-Fi (dm_lan_peers.h)",
+      "replace": "         'NSBonjourServices': ['_http._tcp', '_nativetactics._tcp'],   # lan_discovery.m + Native Tactics LAN Remote Play"
+    }
+  ]
+}

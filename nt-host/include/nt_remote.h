@@ -417,9 +417,9 @@ static void sr_encoded(void *ref, void *frame, OSStatus status, VTEncodeInfoFlag
 - (void)secure:(uint8_t)type data:(NSData *)data {
     if (!self.paired)
         return;
-    BOOL video = type == 17;
-    if (![self budget:data.length + 46 video:video]) {
-        if (video)
+    BOOL media = (type == 17 || type == 22);
+    if (![self budget:data.length + 46 video:media]) {
+        if (type == 17)
             self.forceKey = YES;
         return;
     }
@@ -432,7 +432,7 @@ static void sr_encoded(void *ref, void *frame, OSStatus status, VTEncodeInfoFlag
         return;
     }
     self.tx++;
-    [self queueBody:sealed video:video];
+    [self queueBody:sealed video:media];
 }
 - (BOOL)hasValidCode {
     if (self.code.length != 6)
@@ -1129,6 +1129,82 @@ void nt_remote_submit_texture_active(id tex, id queue, id rxEv, uint64_t rxVal, 
     runtime_remote_capture_end(token, cmd.status == MTLCommandBufferStatusCompleted);
 }
 
+/* Real-time safe stereo PCM audio streaming (message type 22: sr:u32be | ch:u8 | flags:u8 | s16le).
+ * Batches 20 ms (960 stereo frames = 3840 bytes) and never blocks CoreAudio's RT render thread. */
+static pthread_mutex_t srAudioLock = PTHREAD_MUTEX_INITIALIZER;
+static int16_t srAudioStaging[960 * 2];
+static uint32_t srAudioFrames = 0;
+static uint32_t srAudioRate = 48000;
+
+static inline int16_t sr_clamp_i16(int32_t v) {
+    if (v > 32767) return 32767;
+    if (v < -32768) return -32768;
+    return (int16_t)v;
+}
+
+void nt_remote_submit_audio(const int16_t *pcm, uint32_t frames, int channels, uint32_t sample_rate) {
+    if (!atomic_load_explicit(&srVideoActive, memory_order_relaxed) || !pcm || !frames || channels <= 0)
+        return;
+    if (sample_rate < 8000 || sample_rate > 96000)
+        sample_rate = 48000;
+    if (pthread_mutex_trylock(&srAudioLock) != 0)
+        return; /* never block CoreAudio RT thread */
+    if (srAudioRate != sample_rate) {
+        srAudioFrames = 0;
+        srAudioRate = sample_rate;
+    }
+    uint32_t i = 0;
+    while (i < frames) {
+        uint32_t space = 960u - srAudioFrames;
+        uint32_t take = (frames - i < space) ? (frames - i) : space;
+        int16_t *dst = srAudioStaging + srAudioFrames * 2;
+        if (channels == 2) {
+            memcpy(dst, pcm + i * 2, (size_t)take * 2 * sizeof(int16_t));
+        } else if (channels == 1) {
+            for (uint32_t k = 0; k < take; k++) {
+                int16_t s = pcm[i + k];
+                dst[k * 2] = s;
+                dst[k * 2 + 1] = s;
+            }
+        } else if (channels >= 6) {
+            /* 5.1 (FL, FR, FC, LFE, BL, BR) -> stereo fold */
+            for (uint32_t k = 0; k < take; k++) {
+                const int16_t *f = pcm + (size_t)(i + k) * (size_t)channels;
+                int32_t l = (int32_t)f[0] + ((int32_t)f[2] * 707) / 1000 + ((int32_t)f[4] * 707) / 1000;
+                int32_t r = (int32_t)f[1] + ((int32_t)f[2] * 707) / 1000 + ((int32_t)f[5] * 707) / 1000;
+                dst[k * 2] = sr_clamp_i16(l);
+                dst[k * 2 + 1] = sr_clamp_i16(r);
+            }
+        } else {
+            for (uint32_t k = 0; k < take; k++) {
+                const int16_t *f = pcm + (size_t)(i + k) * (size_t)channels;
+                dst[k * 2] = f[0];
+                dst[k * 2 + 1] = f[1];
+            }
+        }
+        srAudioFrames += take;
+        i += take;
+        if (srAudioFrames >= 960u) {
+            uint8_t pkt[6 + 960 * 4];
+            pkt[0] = (uint8_t)(sample_rate >> 24);
+            pkt[1] = (uint8_t)(sample_rate >> 16);
+            pkt[2] = (uint8_t)(sample_rate >> 8);
+            pkt[3] = (uint8_t)(sample_rate);
+            pkt[4] = 2; /* stereo */
+            pkt[5] = 0; /* flags */
+            memcpy(pkt + 6, srAudioStaging, 960 * 4);
+            srAudioFrames = 0;
+            NSData *payload = [NSData dataWithBytes:pkt length:sizeof(pkt)];
+            NTRemote *h = sr_host();
+            dispatch_async(h.queue, ^{
+                if (h.paired)
+                    [h secure:22 data:payload];
+            });
+        }
+    }
+    pthread_mutex_unlock(&srAudioLock);
+}
+
 #endif /* __OBJC__ */
 #endif /* !NT_M6B_UNIT_TEST */
 
@@ -1138,6 +1214,9 @@ static inline int nt_remote_p2_snapshot(uint64_t *buttons, int32_t axes[4], uint
 }
 static inline void nt_remote_start(void) {}
 static inline void nt_remote_stop(void) {}
+static inline void nt_remote_submit_audio(const int16_t *pcm, uint32_t frames, int channels, uint32_t sample_rate) {
+    (void)pcm; (void)frames; (void)channels; (void)sample_rate;
+}
 #endif
 
 #endif /* NT_REMOTE_H */

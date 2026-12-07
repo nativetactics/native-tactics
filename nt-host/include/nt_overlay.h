@@ -522,9 +522,9 @@ static NSString *nt_ov_controls_text(void) {
                                    h.code, state, h.rtt, h.fps, h.kbps, h.port];
             } else
                 info = OVT("Приглашение выключено.\n\nНачните сеанс, затем сообщите гостю код.\nДля гостя не нужны игра, "
-                           "ключи или прошивка.\nОдин гость; только локальная сеть. Звук не передаётся.",
+                           "ключи или прошивка.\nОдин гость; только локальная сеть. Видео и стереозвук.",
                            "Inviting is off.\n\nStart a session, then share the code with your guest.\nThe guest needs no "
-                           "game, keys or firmware.\nOne guest; local network only. Audio is not streamed.");
+                           "game, keys or firmware.\nOne guest; local network only. Video and stereo audio.");
             dispatch_async(dispatch_get_main_queue(), ^{
                 weakSelf.remoteInfo.stringValue = info;
                 weakSelf.remoteStartButton.enabled = !running;
