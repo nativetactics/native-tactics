@@ -366,6 +366,7 @@ struct LibraryCardCache: Equatable {
     var cloudApps: [CloudAppInfo] = []
     var cloudStatusByProvider: [CloudProvider: CloudAppSyncStatus] = [:]
     var engineUpdate: EngineUpdateReport? = nil
+    var romfsOverlayState: RomfsOverlayState = .empty
     var isExternalOffline: Bool = false
     var externalVolumeName: String? = nil
 
@@ -499,6 +500,13 @@ struct QueuedCloudUpload {
     let allProviders: Bool
 }
 
+/// Isolated progress state for active cloud pack/upload/download so high-frequency ticks
+/// never trigger `LibraryStore.objectWillChange` or dismiss open SwiftUI Menus on other game cards.
+final class CloudTransferProgress: ObservableObject {
+    @Published var statusText: String? = nil
+    @Published var progress: Double? = nil
+}
+
 final class LibraryStore: ObservableObject {
     // UI state belongs to the main queue; filesystem work is serialized off-main.
     private let queue = DispatchQueue(label: "local.nativetactics.library", qos: .utility)
@@ -527,8 +535,15 @@ final class LibraryStore: ObservableObject {
     @Published var engineUpdateEntry: LibraryEntry? = nil
     @Published var cloudAppBusyTitleID: String? = nil
     @Published var cloudAppBusyIsUpload: Bool = false
-    @Published var cloudAppStatusText: String? = nil
-    @Published var cloudAppProgress: Double? = nil
+    let cloudTransfer = CloudTransferProgress()
+    var cloudAppStatusText: String? {
+        get { cloudTransfer.statusText }
+        set { cloudTransfer.statusText = newValue }
+    }
+    var cloudAppProgress: Double? {
+        get { cloudTransfer.progress }
+        set { cloudTransfer.progress = newValue }
+    }
     @Published var cloudUploadQueue: [QueuedCloudUpload] = []
     @Published var cloudBatchTotal: Int = 0
     @Published var cloudBatchDone: Int = 0
@@ -844,6 +859,7 @@ final class LibraryStore: ObservableObject {
                 cloudApps: cloudApps,
                 cloudStatusByProvider: statusByProvider,
                 engineUpdate: missing ? nil : EngineUpdateChecker.inspect(entry: entry),
+                romfsOverlayState: (missing || entry.engine != "nxnative") ? .empty : RomfsOverlayManager.state(of: entry.url),
                 isExternalOffline: externalOffline,
                 externalVolumeName: entry.externalVolumeName
             )

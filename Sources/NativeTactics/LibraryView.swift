@@ -36,23 +36,15 @@ struct LibraryShelf: View {
                 .padding(.horizontal, 12).padding(.vertical, 8)
                 .background(RoundedRectangle(cornerRadius: 10).fill(Color.accentColor.opacity(0.10)))
             }
-            if let status = store.cloudAppStatusText {
-                HStack(spacing: 8) {
-                    ProgressView().controlSize(.small)
-                    Text(status).font(.callout).lineLimit(1)
-                    Spacer()
-                    if store.cloudAppBusyIsUpload || !store.cloudUploadQueue.isEmpty {
-                        Button(store.cloudUploadQueue.isEmpty
-                               ? L.t("Stop", "Остановить")
-                               : L.t("Stop & clear queue", "Остановить")) {
-                            store.cancelUploadQueue()
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                    }
-                }
-                .padding(.horizontal, 12).padding(.vertical, 8)
-                .background(RoundedRectangle(cornerRadius: 10).fill(Color.accentColor.opacity(0.10)))
+            if store.cloudAppBusyTitleID != nil {
+                CloudTransferBannerView(
+                    transfer: store.cloudTransfer,
+                    showStop: store.cloudAppBusyIsUpload || !store.cloudUploadQueue.isEmpty,
+                    stopTitle: store.cloudUploadQueue.isEmpty
+                        ? L.t("Stop", "Остановить")
+                        : L.t("Stop & clear queue", "Остановить"),
+                    onStop: { store.cancelUploadQueue() }
+                )
             } else if let cloud = store.cloudMessage {
                 HStack(spacing: 8) {
                     Image(systemName: "icloud.slash").foregroundStyle(.orange)
@@ -350,10 +342,10 @@ struct LibraryShelf: View {
                     }
 
                     if isDownloading {
-                        AppStoreProgressOverlay(progress: store.cloudAppProgress)
+                        CloudTransferCardOverlay(transfer: store.cloudTransfer, compactBadge: false)
                             .frame(width: 120, height: 120)
                     } else if isUploading && !showOverlay {
-                        AppStoreProgressOverlay(progress: store.cloudAppProgress)
+                        CloudTransferCardOverlay(transfer: store.cloudTransfer, compactBadge: false)
                             .frame(width: 120, height: 120)
                     } else if showOverlay {
                         RoundedRectangle(cornerRadius: 26, style: .continuous)
@@ -366,20 +358,9 @@ struct LibraryShelf: View {
                             .frame(width: 50, height: 50)
                             .background(.ultraThinMaterial, in: Circle())
                             .shadow(color: .black.opacity(0.35), radius: 8, y: 2)
-                        if isUploading, let p = store.cloudAppProgress {
-                            VStack {
-                                Spacer()
-                                HStack {
-                                    Spacer()
-                                    Text("\(Int((min(1, max(0, p)) * 100).rounded()))%")
-                                        .font(.system(size: 10, weight: .bold, design: .rounded).monospacedDigit())
-                                        .foregroundStyle(.white)
-                                        .padding(.horizontal, 6).padding(.vertical, 2)
-                                        .background(Capsule().fill(Color.blue.opacity(0.9)))
-                                        .padding(7)
-                                }
-                            }
-                            .frame(width: 120, height: 120)
+                        if isUploading {
+                            CloudTransferCardOverlay(transfer: store.cloudTransfer, compactBadge: true)
+                                .frame(width: 120, height: 120)
                         }
                     } else if isExternalOffline {
                         VStack {
@@ -449,8 +430,8 @@ struct LibraryShelf: View {
                     .help(detailsTooltip)
 
                 Group {
-                    if isBusy, let status = store.cloudAppStatusText {
-                        Text(status).font(.caption2).foregroundStyle(.blue).lineLimit(1)
+                    if isBusy {
+                        CloudTransferCardStatusText(transfer: store.cloudTransfer)
                     } else if store.isQueuedForUpload(entry.titleID) {
                         Text(L.t("Queued for upload…", "В очереди выгрузки…")).font(.caption2).foregroundStyle(.blue).lineLimit(1)
                     } else if isCloudOnly {
@@ -597,7 +578,7 @@ struct LibraryShelf: View {
                             }
                         }
                         if !missing && entry.engine == "nxnative" {
-                            modsMenu(entry)
+                            modsMenu(entry, modState: cache?.romfsOverlayState ?? .empty)
                         }
                         if let log = cache?.logFile {
                             Button {
@@ -789,8 +770,7 @@ struct LibraryShelf: View {
             }
         }
     }
-    @ViewBuilder private func modsMenu(_ entry: LibraryEntry) -> some View {
-        let modState = RomfsOverlayManager.state(of: entry.url)
+    @ViewBuilder private func modsMenu(_ entry: LibraryEntry, modState: RomfsOverlayState) -> some View {
         Menu {
             Button {
                 RomfsOverlayManager.openFolder(for: entry.url)
@@ -900,5 +880,68 @@ struct AppStoreProgressOverlay: View {
                     .tint(.white)
             }
         }
+    }
+}
+
+/// Isolated observer views for `CloudTransferProgress` so progress ticks during packing/uploading
+/// only redraw the active progress elements and never rebuild other cards or dismiss open Menus.
+private struct CloudTransferBannerView: View {
+    @ObservedObject var transfer: CloudTransferProgress
+    let showStop: Bool
+    let stopTitle: String
+    let onStop: () -> Void
+
+    var body: some View {
+        if let status = transfer.statusText {
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                Text(status).font(.callout).lineLimit(1)
+                Spacer()
+                if showStop {
+                    Button(stopTitle, action: onStop)
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                }
+            }
+            .padding(.horizontal, 12).padding(.vertical, 8)
+            .background(RoundedRectangle(cornerRadius: 10).fill(Color.accentColor.opacity(0.10)))
+        }
+    }
+}
+
+private struct CloudTransferCardOverlay: View {
+    @ObservedObject var transfer: CloudTransferProgress
+    let compactBadge: Bool
+
+    var body: some View {
+        if compactBadge {
+            if let p = transfer.progress {
+                VStack {
+                    Spacer()
+                    HStack {
+                        Spacer()
+                        Text("\(Int((min(1, max(0, p)) * 100).rounded()))%")
+                            .font(.system(size: 10, weight: .bold, design: .rounded).monospacedDigit())
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 6).padding(.vertical, 2)
+                            .background(Capsule().fill(Color.blue.opacity(0.9)))
+                            .padding(7)
+                    }
+                }
+            }
+        } else {
+            AppStoreProgressOverlay(progress: transfer.progress)
+        }
+    }
+}
+
+private struct CloudTransferCardStatusText: View {
+    @ObservedObject var transfer: CloudTransferProgress
+
+    var body: some View {
+        Text(transfer.statusText ?? "")
+            .font(.caption2)
+            .foregroundStyle(.blue)
+            .lineLimit(1)
     }
 }
