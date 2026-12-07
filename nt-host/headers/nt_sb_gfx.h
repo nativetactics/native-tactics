@@ -78,14 +78,10 @@ static inline size_t nt_sb_cvar_specs(NtSbQuality q, const NtSbCvarSpec **out) {
         {"r.Streaming.CharacterTextureLODGroupMipBias",              0xeb31938ull, false, false,    0,    0.f},
         {"r.Streaming.EnvironmentTextureLODGroupPoolSizeContribution",0xeb31950ull,false, false, 3000,    0.f},
         {"r.Streaming.CharacterTextureLODGroupPoolSizeContribution", 0xeb31968ull, false, false, 1000,    0.f},
-        {"r.AmbientOcclusionLevels",                                 0xea27768ull, false, false,    3,    0.f},
-        {"r.AmbientOcclusionRadiusScale",                            0xe34c408ull, true,  false,    0,   1.0f},
         {"r.ShadowQuality",                                          0xe34c438ull, false, false,    4,    0.f},
         {"r.Shadow.MaxResolution",                                   0xe34c720ull, false, false, 2048,    0.f},
         {"r.Shadow.CSM.MaxResolution",                               0xe34c738ull, false, false, 2048,    0.f},
         {"r.Shadow.DistanceScale",                                   0xe34c8d0ull, true,  false,    0,  1.15f},
-        {"r.SSR.Quality",                                            0xea9e140ull, false, false,    3,    0.f},
-        {"r.SSR.HalfResSceneColor",                                  0xea9e158ull, false, true,     0,    0.f},
         {"r.DetailMode",                                             0xe34c918ull, false, false,    2,    0.f},
         {"r.LightDetailMode",                                        0xe34c930ull, false, false,    2,    0.f},
         {"r.MaterialQualityLevel",                                   0xe34c540ull, false, false,    1,    0.f},
@@ -95,7 +91,6 @@ static inline size_t nt_sb_cvar_specs(NtSbQuality q, const NtSbCvarSpec **out) {
         {"r.VHM.LodScale",                                           0xdd72ba8ull, true,  false,    0,   1.0f},
         {"foliage.DensityScale",                                     0xeb00ec8ull, true,  false,    0,   1.0f},
         {"r.Tonemapper.Sharpen",                                     0xea115b0ull, true,  false,    0,  0.25f},
-        {"r.DOF.DeviceProfileOff",                                   0xea83d28ull, false, false,    0,    0.f},
     };
     static const NtSbCvarSpec k_ultra[] = {
         {"r.DynamicRes.OperationMode",                               0xeb06f38ull, false, false,    0,      0.f},
@@ -108,14 +103,10 @@ static inline size_t nt_sb_cvar_specs(NtSbQuality q, const NtSbCvarSpec **out) {
         {"r.Streaming.CharacterTextureLODGroupMipBias",              0xeb31938ull, false, false,    0,      0.f},
         {"r.Streaming.EnvironmentTextureLODGroupPoolSizeContribution",0xeb31950ull,false, false, 4096,      0.f},
         {"r.Streaming.CharacterTextureLODGroupPoolSizeContribution", 0xeb31968ull, false, false, 1024,      0.f},
-        {"r.AmbientOcclusionLevels",                                 0xea27768ull, false, false,    3,      0.f},
-        {"r.AmbientOcclusionRadiusScale",                            0xe34c408ull, true,  false,    0,     1.0f},
         {"r.ShadowQuality",                                          0xe34c438ull, false, false,    5,      0.f},
         {"r.Shadow.MaxResolution",                                   0xe34c720ull, false, false, 4096,      0.f},
         {"r.Shadow.CSM.MaxResolution",                               0xe34c738ull, false, false, 4096,      0.f},
         {"r.Shadow.DistanceScale",                                   0xe34c8d0ull, true,  false,    0,    1.35f},
-        {"r.SSR.Quality",                                            0xea9e140ull, false, false,    4,      0.f},
-        {"r.SSR.HalfResSceneColor",                                  0xea9e158ull, false, true,     0,      0.f},
         {"r.DetailMode",                                             0xe34c918ull, false, false,    2,      0.f},
         {"r.LightDetailMode",                                        0xe34c930ull, false, false,    2,      0.f},
         {"r.MaterialQualityLevel",                                   0xe34c540ull, false, false,    2,      0.f},
@@ -126,7 +117,6 @@ static inline size_t nt_sb_cvar_specs(NtSbQuality q, const NtSbCvarSpec **out) {
         {"r.VHM.LodScale",                                           0xdd72ba8ull, true,  false,    0,     1.0f},
         {"foliage.DensityScale",                                     0xeb00ec8ull, true,  false,    0,     1.0f},
         {"r.Tonemapper.Sharpen",                                     0xea115b0ull, true,  false,    0,    0.25f},
-        {"r.DOF.DeviceProfileOff",                                   0xea83d28ull, false, false,    0,      0.f},
     };
     static const NtSbCvarSpec k_4k[] = {
         {"r.DynamicRes.OperationMode",                               0xeb06f38ull, false, false,    0,    0.f},
@@ -139,14 +129,10 @@ static inline size_t nt_sb_cvar_specs(NtSbQuality q, const NtSbCvarSpec **out) {
         {"r.Streaming.CharacterTextureLODGroupMipBias",              0xeb31938ull, false, false,    0,    0.f},
         {"r.Streaming.EnvironmentTextureLODGroupPoolSizeContribution",0xeb31950ull,false, false, 4096,    0.f},
         {"r.Streaming.CharacterTextureLODGroupPoolSizeContribution", 0xeb31968ull, false, false, 1024,    0.f},
-        {"r.AmbientOcclusionLevels",                                 0xea27768ull, false, false,    3,    0.f},
-        {"r.AmbientOcclusionRadiusScale",                            0xe34c408ull, true,  false,    0,   1.0f},
         {"r.ShadowQuality",                                          0xe34c438ull, false, false,    5,    0.f},
         {"r.Shadow.MaxResolution",                                   0xe34c720ull, false, false, 4096,    0.f},
         {"r.Shadow.CSM.MaxResolution",                               0xe34c738ull, false, false, 4096,    0.f},
         {"r.Shadow.DistanceScale",                                   0xe34c8d0ull, true,  false,    0,  1.35f},
-        {"r.SSR.Quality",                                            0xea9e140ull, false, false,    4,    0.f},
-        {"r.SSR.HalfResSceneColor",                                  0xea9e158ull, false, true,     0,    0.f},
         {"r.DetailMode",                                             0xe34c918ull, false, false,    2,    0.f},
         {"r.LightDetailMode",                                        0xe34c930ull, false, false,    2,    0.f},
         {"r.MaterialQualityLevel",                                   0xe34c540ull, false, false,    2,    0.f},
@@ -157,7 +143,6 @@ static inline size_t nt_sb_cvar_specs(NtSbQuality q, const NtSbCvarSpec **out) {
         {"r.VHM.LodScale",                                           0xdd72ba8ull, true,  false,    0,   1.0f},
         {"foliage.DensityScale",                                     0xeb00ec8ull, true,  false,    0,   1.0f},
         {"r.Tonemapper.Sharpen",                                     0xea115b0ull, true,  false,    0,  0.25f},
-        {"r.DOF.DeviceProfileOff",                                   0xea83d28ull, false, false,    0,    0.f},
     };
     if (q == NT_SB_QUAL_HIGH)  { if (out) *out = k_high;  return sizeof(k_high)  / sizeof(k_high[0]); }
     if (q == NT_SB_QUAL_ULTRA) { if (out) *out = k_ultra; return sizeof(k_ultra) / sizeof(k_ultra[0]); }
