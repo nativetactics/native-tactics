@@ -596,6 +596,9 @@ struct LibraryShelf: View {
                                 Label(L.t("Saves", "Сохранения"), systemImage: "tray.full")
                             }
                         }
+                        if !missing && entry.engine == "nxnative" {
+                            modsMenu(entry)
+                        }
                         if let log = cache?.logFile {
                             Button {
                                 reveal(log, missingMessage: L.t("Log file will appear after the first game launch.",
@@ -783,6 +786,54 @@ struct LibraryShelf: View {
                 } label: {
                     Label(L.t("Upload to \(p.displayName)…", "Выгрузить в \(p.displayName)…"), systemImage: "icloud.and.arrow.up")
                 }
+            }
+        }
+    }
+    @ViewBuilder private func modsMenu(_ entry: LibraryEntry) -> some View {
+        let modState = RomfsOverlayManager.state(of: entry.url)
+        Menu {
+            Button {
+                RomfsOverlayManager.openFolder(for: entry.url)
+            } label: {
+                Label(L.t("Open Mods Folder (romfs-overlay)", "Открыть папку модов (romfs-overlay)"),
+                      systemImage: "folder")
+            }
+            if modState.hasFiles {
+                Divider()
+                Button {
+                    let appURL = entry.url
+                    DispatchQueue.global(qos: .userInitiated).async {
+                        let res = RomfsOverlayManager.toggle(for: appURL)
+                        DispatchQueue.main.async {
+                            if res.ok {
+                                store.reload(syncCloud: false)
+                            } else {
+                                store.message = L.t(
+                                    "Failed to toggle romfs-overlay mods or re-sign app.",
+                                    "Не удалось переключить моды romfs-overlay или переподписать приложение."
+                                )
+                            }
+                        }
+                    }
+                } label: {
+                    switch modState {
+                    case .enabled:
+                        Label(L.t("Disable Mods", "Отключить моды"), systemImage: "pause.circle")
+                    case .disabled:
+                        Label(L.t("Enable Mods", "Включить моды"), systemImage: "play.circle")
+                    case .empty:
+                        EmptyView()
+                    }
+                }
+            }
+        } label: {
+            switch modState {
+            case .enabled(let n):
+                Label(L.t("Mods (\(n) active)", "Моды (\(n) активн.)"), systemImage: "puzzlepiece.extension.fill")
+            case .disabled(let n):
+                Label(L.t("Mods (\(n) disabled)", "Моды (\(n) выкл.)"), systemImage: "puzzlepiece.extension")
+            case .empty:
+                Label(L.t("Mods (romfs-overlay)", "Моды (romfs-overlay)"), systemImage: "puzzlepiece.extension")
             }
         }
     }

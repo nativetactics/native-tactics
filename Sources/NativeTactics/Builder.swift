@@ -421,6 +421,7 @@ final class Builder {
                 let dir = URL(fileURLWithPath: staging).appendingPathComponent("Contents/Resources/achievements")
                 try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
                 try rules.write(to: dir.appendingPathComponent("\(r.titleID).achievements.json"), options: .atomic)
+                AppleDoubleCleaner.strip(in: URL(fileURLWithPath: staging, isDirectory: true))
                 let sign = Process(); sign.executableURL = URL(fileURLWithPath: "/usr/bin/codesign"); sign.arguments = ["--force", "--sign", r.macSign ?? "-", staging]
                 try sign.run(); sign.waitUntilExit(); if sign.terminationStatus != 0 { throw AchievementError.invalidInput }
                 if engineID == "nxnative", let err = NxNativeVerify.check(app: staging, expectedTitleID: r.titleID, onLine: { emit($0) }) {

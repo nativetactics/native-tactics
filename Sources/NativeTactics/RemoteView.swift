@@ -164,6 +164,7 @@ final class RemoteModel: ObservableObject {
         mailbox?.markEnded()
         mailbox = nil
         keys.removeAll(); held = 0; stopPoll()
+        video.displayLayer.flushAndRemoveImage()
         if let c = client { c.queue.async { c.input(0, [0,0,0,0]); c.close() } }; client = nil; connected = false; connecting = false; sessionEnded = true; status = L.t("Disconnected", "Отключено")
     }
     func release() { keys.removeAll(); if let c = client { c.queue.async { c.input(0, [0,0,0,0]) } }; held = 0 }
@@ -195,6 +196,7 @@ final class RemoteVideoSurface: NSView {
     override var acceptsFirstResponder: Bool { true }
     override func layout() { super.layout(); displayLayer.frame = bounds }
     override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); model?.window = window; window?.makeFirstResponder(self) }
+    override func mouseDown(with event: NSEvent) { window?.makeFirstResponder(self); super.mouseDown(with: event) }
     override func keyDown(with event: NSEvent) { guard !event.modifierFlags.contains(.command) else { model?.release(); super.keyDown(with: event); return }; model?.keys.insert(event.keyCode) }
     override func keyUp(with event: NSEvent) { model?.keys.remove(event.keyCode) }
     override func flagsChanged(with event: NSEvent) { if event.modifierFlags.contains(.command) { model?.release() }; super.flagsChanged(with: event) }
@@ -251,7 +253,9 @@ struct RemoteJoinView: View {
                             TextField(L.t("LAN IP:port (e.g. 192.168.1.10:42420)", "Локальный IP:порт (напр. 192.168.1.10:42420)"), text: $model.address)
                                 .frame(maxWidth: 360)
                         }
-                        SecureField(L.t("6-digit code", "Код из 6 цифр"), text: $model.code).frame(width: 140)
+                        SecureField(L.t("6-digit code", "Код из 6 цифр"), text: $model.code)
+                            .frame(width: 140)
+                            .onSubmit { if !model.connecting { model.join() } }
                         Button(L.t("Join", "Присоединиться")) { model.join() }
                             .buttonStyle(.borderedProminent)
                             .disabled(model.connecting)
@@ -301,5 +305,5 @@ final class RemoteWindow: NSWindowController, NSWindowDelegate {
     }
     required init?(coder: NSCoder) { fatalError() }
     func windowDidResignKey(_ notification: Notification) { model.release() }
-    func windowWillClose(_ notification: Notification) { model.disconnect(); model.browser?.cancel(); RemoteWindow.shared = nil }
+    func windowWillClose(_ notification: Notification) { model.disconnect(); model.browser?.cancel(); GCController.stopWirelessControllerDiscovery(); RemoteWindow.shared = nil }
 }

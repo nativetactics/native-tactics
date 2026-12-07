@@ -294,6 +294,7 @@ enum EngineUpdateChecker {
 
 struct EngineUpdateSheet: View {
     @ObservedObject var store: LibraryStore
+    @ObservedObject private var fastUpdater = FastHostUpdater.shared
     let entry: LibraryEntry
     let report: EngineUpdateReport?
 
@@ -363,11 +364,58 @@ struct EngineUpdateSheet: View {
                     .foregroundStyle(.secondary)
             }
 
+            if fastUpdater.isRunning {
+                VStack(alignment: .leading, spacing: 6) {
+                    ProgressView(value: fastUpdater.progress)
+                    Text(fastUpdater.phase)
+                        .font(.caption.weight(.medium))
+                    if !fastUpdater.lastLog.isEmpty {
+                        Text(fastUpdater.lastLog)
+                            .font(.caption2.monospaced())
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                }
+                .padding(10)
+                .background(RoundedRectangle(cornerRadius: 8).fill(Color.accentColor.opacity(0.08)))
+            } else if let err = fastUpdater.errorMessage {
+                Label(err, systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption)
+                    .foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if let ok = fastUpdater.successMessage {
+                Label(ok, systemImage: "checkmark.circle.fill")
+                    .font(.caption)
+                    .foregroundStyle(.green)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
             HStack {
+                if report != nil {
+                    Button {
+                        fastUpdater.update(entry: entry) {
+                            store.reload(syncCloud: false)
+                        }
+                    } label: {
+                        Label(
+                            L.t("Fast Host Update (~15s)", "Быстрое обновление хоста (~15 сек)"),
+                            systemImage: "bolt.fill"
+                        )
+                    }
+                    .disabled(fastUpdater.isRunning)
+                    .help(L.t(
+                        "Rebuilds only dmhost, launcher, and settings while keeping your existing shader bank (no multi-GB backup).",
+                        "Пересобирает только dmhost, лаунчер и настройки, сохраняя текущий банк шейдеров (без многогигабайтных бэкапов)."
+                    ))
+                }
                 Spacer()
                 Button(L.t("Close", "Закрыть")) {
+                    fastUpdater.errorMessage = nil
+                    fastUpdater.successMessage = nil
                     store.engineUpdateEntry = nil
                 }
+                .disabled(fastUpdater.isRunning)
                 .buttonStyle(.borderedProminent)
             }
         }

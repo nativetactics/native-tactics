@@ -3579,6 +3579,23 @@ enum SelfTest {
             BuildHints.removeStaging(partialBase.path)
             check("BuildHints.removeStaging removes both staging and .partial sibling",
                   !fm.fileExists(atPath: partialBase.path) && !fm.fileExists(atPath: partialSib.path))
+
+            // 5) AppleDoubleCleaner, RomfsOverlayManager, FastHostUpdater.detectShaderChain
+            let fakeApp = diagTmp.appendingPathComponent("FastHostUnit.app", isDirectory: true)
+            let fakeMsl = fakeApp.appendingPathComponent("Contents/PlugIns/ShaderLibraries.bundle/Contents/Resources/msl", isDirectory: true)
+            let fakeMods = fakeApp.appendingPathComponent("Contents/Resources/romfs-overlay/SB/Content/Paks", isDirectory: true)
+            try fm.createDirectory(at: fakeMsl, withIntermediateDirectories: true)
+            try fm.createDirectory(at: fakeMods, withIntermediateDirectories: true)
+            try Data("hdr".utf8).write(to: fakeMsl.appendingPathComponent("b-deadbeef1234.img"))
+            try Data("junk".utf8).write(to: fakeApp.appendingPathComponent("Contents/._CodeSignature"))
+            try Data("mod".utf8).write(to: fakeMods.appendingPathComponent("pakchunk0-Sage_P.pak"))
+            let stripped = AppleDoubleCleaner.strip(in: fakeApp)
+            check("AppleDoubleCleaner strips ._ sidecars recursively",
+                  stripped == 1 && !fm.fileExists(atPath: fakeApp.appendingPathComponent("Contents/._CodeSignature").path))
+            check("FastHostUpdater.detectShaderChain extracts 12-hex chain from b-<hex>.img",
+                  FastHostUpdater.detectShaderChain(in: fakeApp) == "deadbeef1234")
+            check("RomfsOverlayManager.state detects enabled overlay files",
+                  RomfsOverlayManager.state(of: fakeApp) == .enabled(fileCount: 1))
         } catch {
             check("DiagnosticReport/L10n suite threw: \(error.localizedDescription)", false)
         }

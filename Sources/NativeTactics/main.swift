@@ -31,7 +31,7 @@ let args = Array(CommandLine.arguments.dropFirst())
 let isRemote = args.contains(where: { $0.hasPrefix("--remote-") })
 let isSelfTest = args.contains("--self-test")
 let isSecureMigrate = args.contains("--secure-migrate")
-let isCLI = args.contains("--cli") || args.contains("--list-engines") || args.contains("--detect-keys")
+let isCLI = args.contains("--cli") || args.contains("--list-engines") || args.contains("--detect-keys") || isRemote
 let isSnapshots = args.contains("--snapshots")
 // CLI / secure-migrate / snapshots: synchronous SecureStore.launch.
 // GUI: schedule migration on Setup.queue BEFORE WizardModel.revalidate (same serial queue).

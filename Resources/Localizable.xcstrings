@@ -732,6 +732,23 @@
         }
       }
     },
+    "Building launcher & settings…": {
+      "comment": "FastHostUpdater.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Building launcher & settings…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Собираю лаунчер и настройки…"
+          }
+        }
+      }
+    },
     "Building…": {
       "comment": "Views.swift",
       "localizations": {
@@ -762,6 +779,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Собрать…"
+          }
+        }
+      }
+    },
+    "Built dmhost binary not found.": {
+      "comment": "FastHostUpdater.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Built dmhost binary not found."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Собранный бинарник dmhost не найден."
           }
         }
       }
@@ -1684,6 +1718,23 @@
         }
       }
     },
+    "Compiling dmhost (no shader rebuild)…": {
+      "comment": "FastHostUpdater.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compiling dmhost (no shader rebuild)…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Собираю dmhost (без пересборки шейдеров)…"
+          }
+        }
+      }
+    },
     "Conflict copies were kept when both this Mac and the cloud had different saves. Pick which version to keep.": {
       "comment": "Views.swift",
       "localizations": {
@@ -2075,6 +2126,23 @@
         }
       }
     },
+    "Detecting existing shader chain…": {
+      "comment": "FastHostUpdater.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Detecting existing shader chain…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Определяю цепочку шейдеров…"
+          }
+        }
+      }
+    },
     "Diagnostics": {
       "comment": "Views.swift",
       "localizations": {
@@ -2088,6 +2156,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Диагностика"
+          }
+        }
+      }
+    },
+    "Disable Mods": {
+      "comment": "LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disable Mods"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отключить моды"
           }
         }
       }
@@ -2207,6 +2292,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Готово"
+          }
+        }
+      }
+    },
+    "Done!": {
+      "comment": "FastHostUpdater.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Done!"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Готово!"
           }
         }
       }
@@ -2360,6 +2462,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "ОШИБКА: обновление не от этой игры"
+          }
+        }
+      }
+    },
+    "Enable Mods": {
+      "comment": "LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enable Mods"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Включить моды"
           }
         }
       }
@@ -2700,6 +2819,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Не удалось настроить git remote."
+          }
+        }
+      }
+    },
+    "Failed to toggle romfs-overlay mods or re-sign app.": {
+      "comment": "LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to toggle romfs-overlay mods or re-sign app."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось переключить моды romfs-overlay или переподписать приложение."
+          }
+        }
+      }
+    },
+    "Fast Host Update (~15s)": {
+      "comment": "EngineUpdateChecker.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fast Host Update (~15s)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Быстрое обновление хоста (~15 сек)"
           }
         }
       }
@@ -3278,6 +3431,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Установлен"
+          }
+        }
+      }
+    },
+    "Installing host files & signing…": {
+      "comment": "FastHostUpdater.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installing host files & signing…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Обновляю файлы хоста и подписываю…"
           }
         }
       }
@@ -3958,6 +4128,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Metal: нет Metal Toolchain"
+          }
+        }
+      }
+    },
+    "Missing 16-hex title ID for this app.": {
+      "comment": "FastHostUpdater.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Missing 16-hex title ID for this app."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "У приложения не указан 16-символьный Title ID."
+          }
+        }
+      }
+    },
+    "Mods (romfs-overlay)": {
+      "comment": "LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mods (romfs-overlay)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Моды (romfs-overlay)"
           }
         }
       }
@@ -4829,6 +5033,23 @@
         }
       }
     },
+    "Open Mods Folder (romfs-overlay)": {
+      "comment": "LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Mods Folder (romfs-overlay)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Открыть папку модов (romfs-overlay)"
+          }
+        }
+      }
+    },
     "Open Saves Folder": {
       "comment": "LibraryView.swift",
       "localizations": {
@@ -5216,6 +5437,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Готово — нативное приложение собрано"
+          }
+        }
+      }
+    },
+    "Rebuilds only dmhost, launcher, and settings while keeping your existing shader bank (no multi-GB backup).": {
+      "comment": "EngineUpdateChecker.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rebuilds only dmhost, launcher, and settings while keeping your existing shader bank (no multi-GB backup)."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Пересобирает только dmhost, лаунчер и настройки, сохраняя текущий банк шейдеров (без многогигабайтных бэкапов)."
           }
         }
       }
@@ -8004,6 +8242,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "не выбрано"
+          }
+        }
+      }
+    },
+    "nxnative engine not found. Install it in Settings → Engines.": {
+      "comment": "FastHostUpdater.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "nxnative engine not found. Install it in Settings → Engines."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Движок nxnative не найден. Установите его в Настройках → Движки."
           }
         }
       }
