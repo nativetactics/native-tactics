@@ -1,0 +1,26 @@
+# XCOM 2 / War of the Chosen UE3 graphics upgrade (applied via ue3_defaults.py).
+# Lifts Switch texture streaming pool (10 MB -> 1024 MB), zeroes global TextureLODBias (3 -> 0),
+# raises resolution to 1920x1080, 16x AF, FXAA 4, DetailMode 2, 3 shadow cascades,
+# and enables AO/SSAO/SSR/LightShafts/DynamicDecals/SubsurfaceScattering/SeparateTranslucency.
+XComGame/CookedNX64/Coalesced_*.bin
+NX64-XComEngine.ini	TextureStreaming	PoolSize	10	1024
+NX64-XComEngine.ini	TextureStreaming	MemoryMargin	20	64
+NX64-XComEngine.ini	TextureStreaming	DropMipLevelsLimit	16	512
+NX64-XComEngine.ini	TextureStreaming	StopIncreasingLimit	12	256
+NX64-XComEngine.ini	TextureStreaming	StopStreamingLimit	8	128
+NX64-XComEngine.ini	SystemSettings	ResX	1280	1920
+NX64-XComEngine.ini	SystemSettings	ResY	720	1080
+NX64-XComEngine.ini	SystemSettings	TextureLODBias	3	0
+NX64-XComEngine.ini	SystemSettings	MaxAnisotropy	2	16
+NX64-XComEngine.ini	SystemSettings	MaxTextureFiltering	1	16
+NX64-XComEngine.ini	SystemSettings	FXAAQuality	1	4
+NX64-XComEngine.ini	SystemSettings	DetailMode	1	2
+NX64-XComEngine.ini	SystemSettings	ShadowFilterQualityBias	-2	0
+NX64-XComEngine.ini	SystemSettings	CSMMaximumCascades	1	3
+NX64-XComEngine.ini	SystemSettings	AmbientOcclusion	False	True
+NX64-XComEngine.ini	SystemSettings	SSAO	False	True
+NX64-XComEngine.ini	SystemSettings	ScreenSpaceReflections	False	True
+NX64-XComEngine.ini	SystemSettings	bAllowLightShafts	False	True
+NX64-XComEngine.ini	SystemSettings	DynamicDecals	False	True
+NX64-XComEngine.ini	SystemSettings	AllowSubsurfaceScattering	False	True
+NX64-XComEngine.ini	SystemSettings	bAllowSeparateTranslucency	False	True

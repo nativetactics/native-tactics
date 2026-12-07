@@ -1,0 +1,45 @@
+{
+  "description": "XCOM 2 Collection (0100D0B00FB74000, p1 + p2 WotC): 60 fps (present_interval display + fps_target 60), 16x AF + MetalFX defaults, and UE3 Coalesced_*.bin graphics upgrade (1080p, 1024 MB texture pool, LODBias=0, Linear mip filter, AO/SSAO/SSR/LightShafts/Decals/3 shadow cascades).",
+  "copy_into": [
+    {"src": "headers/xcom2_ue3_defaults.tsv", "dst": "dm/games/0100D0B00FB74001/ue3_defaults.tsv"},
+    {"src": "headers/xcom2_ue3_defaults.tsv", "dst": "dm/games/0100D0B00FB74002/ue3_defaults.tsv"}
+  ],
+  "additional_files": [
+    {
+      "file": "dm/games/0100D0B00FB74000/game.tsv",
+      "replacements": [
+        {
+          "old": "shader_note\tXCOM 2 Collection shaders\n",
+          "new": "shader_note\tXCOM 2 Collection shaders\npresent_interval\tdisplay\nfps_target\t60\n"
+        }
+      ]
+    },
+    {
+      "file": "dm/games/0100D0B00FB74001/game.tsv",
+      "replacements": [
+        {
+          "old": "shader_note\tXCOM 2 Collection shaders\n",
+          "new": "shader_note\tXCOM 2 Collection shaders\npresent_interval\tdisplay\nfps_target\t60\n"
+        }
+      ]
+    },
+    {
+      "file": "dm/games/0100D0B00FB74002/game.tsv",
+      "replacements": [
+        {
+          "old": "shader_note\tXCOM 2 Collection shaders\n",
+          "new": "shader_note\tXCOM 2 Collection shaders\npresent_interval\tdisplay\nfps_target\t60\n"
+        }
+      ]
+    },
+    {
+      "file": "dm/games/settings.py",
+      "replacements": [
+        {
+          "old": "        if var == 'DM_NVN_ANISO' and g.id == '0100B8E016F76000':\n            default = '16'\n",
+          "new": "        if var == 'DM_NVN_ANISO' and g.id in ('0100B8E016F76000', '0100D0B00FB74000'):\n            default = '16'\n        if var == 'DM_PRESENT_UPSCALE' and g.id == '0100D0B00FB74000':\n            default = 'metalfx'\n"
+        }
+      ]
+    }
+  ]
+}
