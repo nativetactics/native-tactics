@@ -57,8 +57,8 @@
       "file": "dm/games/settings.tsv",
       "replacements": [
         {
-          "old": "DM_SB_QUALITY\tchoice\thigh=1080p Native (PC High),ultra=1440p (PC Ultra),stock=Switch 2 Default\thigh\tplatform:mac\tPerformance\tGraphics preset\tOverrides Switch 2 dynamic resolution cap (~626p), texture mip limits, 2-cascade shadows, half-res SSR, and low detail with PC High/Ultra UE4 CVars.\tlevel=basic\n",
-          "new": "DM_SB_QUALITY\tchoice\thigh=1080p Native (PC High),ultra=1440p (PC Ultra),stock=Switch 2 Default\thigh\tplatform:mac\tPerformance\tGraphics preset\tOverrides Switch 2 dynamic resolution cap (~626p), texture mip limits, 2-cascade shadows, half-res SSR, and low detail with PC High/Ultra UE4 CVars.\tlevel=basic\nDM_JOY_MOUSE\ttoggle\t-\t1\tplatform:mac\tControls\tMouse (Joy-Con 2 Mouse)\tRoutes macOS mouse movement & clicks to Switch 2 Joy-Con 2 optical mouse (JCMS/Nmouse). Click window to capture, Esc to release.\tlevel=basic\n"
+          "old": "DM_SB_CLEAN_PP\ttoggle\t-\t0\tplatform:mac\tPerformance\tDisable motion blur & chromatic aberration\tTurns off UE4 motion blur and chromatic aberration for a sharper image.\tlevel=basic\n",
+          "new": "DM_SB_CLEAN_PP\ttoggle\t-\t0\tplatform:mac\tPerformance\tDisable motion blur & chromatic aberration\tTurns off UE4 motion blur and chromatic aberration for a sharper image.\tlevel=basic\nDM_JOY_MOUSE\ttoggle\t-\t1\tplatform:mac\tControls\tMouse (Joy-Con 2 Mouse)\tRoutes macOS mouse movement & clicks to Switch 2 Joy-Con 2 optical mouse (JCMS/Nmouse). Click window to capture, Esc to release.\tlevel=basic\n"
         }
       ]
     },
@@ -66,8 +66,8 @@
       "file": "dm/games/settings.py",
       "replacements": [
         {
-          "old": "        if var == 'DM_SB_QUALITY' and g.id != '0400341027E14000': continue\n",
-          "new": "        if var == 'DM_SB_QUALITY' and g.id != '0400341027E14000': continue\n        if var == 'DM_JOY_MOUSE' and g.id != '0400341027E14000': continue\n"
+          "old": "        if var in ('DM_SB_QUALITY', 'DM_SB_CLEAN_PP') and g.id != '0400341027E14000': continue\n",
+          "new": "        if var in ('DM_SB_QUALITY', 'DM_SB_CLEAN_PP') and g.id != '0400341027E14000': continue\n        if var == 'DM_JOY_MOUSE' and g.id != '0400341027E14000': continue\n"
         }
       ]
     },
