@@ -1,0 +1,53 @@
+{
+  "description": "Stellar Blade (0400341027E14000): 100% legally clean procedural DualSense (PS5) button prompt renderer for all 178 Switch 2 PF_B8G8R8A8 UI icons (SW2, SW2_hud, SW2_ActionAssist, SW2_Item, SW2_RichTextImageDeco, SW2_RichTextImageDecoMini). Zero copyrighted game assets; works out of the box for all users without a PC copy.",
+  "copy_into": [
+    {"src": "headers/nt_sb_prompts.h", "dst": "dm/host/nt_sb_prompts.h"},
+    {"src": "tests/test_sb_prompts.c", "dst": "dm/host/tests/test_sb_prompts.c"}
+  ],
+  "additional_files": [
+    {
+      "file": "dm/gfx/nvn/nvn_mtl.m",
+      "replacements": [
+        {
+          "old": "#include \"../../host/nt_rdr_popup_icons.h\"\n",
+          "new": "#include \"../../host/nt_rdr_popup_icons.h\"\n#include \"../../host/nt_sb_prompts.h\"\n"
+        },
+        {
+          "old": "static id<MTLTexture> pkg_upload_(const tex_t *t, uint64_t *stamp, id<MTLTexture> reuse, MTLTextureUsage keep, id<MTLTexture> prev, const void *span, uint64_t since, unsigned *taken) {\n    id<MTLTexture> miniui_mt = nt_rdr_miniui_icon_upload(t, stamp);\n    if (miniui_mt) return miniui_mt;\n    id<MTLTexture> popup_mt = nt_rdr_popup_icon_upload(t, stamp);\n    if (popup_mt) return popup_mt;\n",
+          "new": "static int nt_sb_prompts_active(void) {\n    static int en = -1;\n    if (en < 0) en = nt_sb_prompts_parse_env(getenv(\"DM_SB_PROMPTS\"), DM_GAME_ID) ? 1 : 0;\n    return en;\n}\nstatic id<MTLTexture> nt_sb_prompt_icon_upload(const tex_t *t, uint64_t *stamp) {\n    if (!nt_sb_prompts_active() || !t || !t->mem) return nil;\n    if (t->d.target != 1 || t->d.levels != 1) return nil;\n    if (t->d.format != 0x9Au && t->d.format != 0x9Cu) return nil;\n    uint32_t w = t->d.width, h = t->d.height;\n    if (!nt_sb_prompt_size_ok(w, h)) return nil;\n    size_t pitch = (size_t)w * 4u;\n    size_t sz = pitch * (size_t)h;\n    uint8_t *lin = (uint8_t *)malloc(sz);\n    if (!lin) return nil;\n    if (t->d.flags & (NVN_TEXTURE_FLAGS_LINEAR | NVN_TEXTURE_FLAGS_LINEAR_RENDER_TARGET)) {\n        memcpy(lin, t->mem, sz);\n    } else {\n        nvn_deswizzle(&t->d, 0, 0, t->mem, lin, pitch);\n    }\n    uint32_t hash = nt_sb_fnv1a32_rows(lin, w, h, pitch);\n    const NtSbIconHash *hit = nt_sb_prompt_lookup(hash, w, h);\n    if (!hit) { free(lin); return nil; }\n    nt_sb_render_dualsense_bgra(lin, w, h, (NtSbIconBtn)hit->btn, (NtSbIconStyle)hit->style);\n    MTLTextureDescriptor *d = tex_desc(t, 1);\n    if (!d) { free(lin); return nil; }\n    id<MTLTexture> mt = [g_dev newTextureWithDescriptor:d];\n    if (!mt) { free(lin); return nil; }\n    [mt replaceRegion:MTLRegionMake2D(0, 0, w, h) mipmapLevel:0 withBytes:lin bytesPerRow:pitch];\n    free(lin);\n    res_add(mt);\n    if (stamp) {\n        tex_meta_set(mt, t, TEX_META_PACKAGED, 0);\n        *stamp = nvn_dirty_now();\n        nvn_dirty_protect(t->mem, t->L.size);\n    }\n    static int sb_logged = 0;\n    if (sb_logged < 8) { MLOG(\"[dm] sb dualsense icon (pkg): %ux%u btn=%u hash=%#010x\", w, h, hit->btn, hash); sb_logged++; }\n    return mt;\n}\nstatic id<MTLTexture> pkg_upload_(const tex_t *t, uint64_t *stamp, id<MTLTexture> reuse, MTLTextureUsage keep, id<MTLTexture> prev, const void *span, uint64_t since, unsigned *taken) {\n    id<MTLTexture> miniui_mt = nt_rdr_miniui_icon_upload(t, stamp);\n    if (miniui_mt) return miniui_mt;\n    id<MTLTexture> popup_mt = nt_rdr_popup_icon_upload(t, stamp);\n    if (popup_mt) return popup_mt;\n    id<MTLTexture> sb_mt = nt_sb_prompt_icon_upload(t, stamp);\n    if (sb_mt) return sb_mt;\n"
+        },
+        {
+          "old": "    int fam_full = !c->r.xoffset && !c->r.yoffset && (NSUInteger)c->r.width == MAX(t.width >> level, 1ul) && (NSUInteger)c->r.height == MAX(t.height >> level, 1ul);\n    fam_prepare_write(t, fam_full);\n",
+          "new": "    if (nt_sb_prompts_active() && level == 0 && !is3d && nz == 1 && !c->r.xoffset && !c->r.yoffset &&\n        c->tex && (c->tex->d.format == 0x9Au || c->tex->d.format == 0x9Cu) &&\n        nt_sb_prompt_size_ok((uint32_t)c->r.width, (uint32_t)c->r.height) && sb.contents) {\n        uint32_t sw = (uint32_t)c->r.width, sh = (uint32_t)c->r.height;\n        uint32_t h32 = nt_sb_fnv1a32_rows((const uint8_t *)sb.contents + mo, sw, sh, row);\n        const NtSbIconHash *hit = nt_sb_prompt_lookup(h32, sw, sh);\n        if (hit) {\n            size_t bsz = (size_t)sw * (size_t)sh * 4u;\n            id<MTLBuffer> ab = nil;\n            size_t ao = arena_alloc(bsz, &ab);\n            if (ab && ab.contents) {\n                nt_sb_render_dualsense_bgra((uint8_t *)ab.contents + ao, sw, sh, (NtSbIconBtn)hit->btn, (NtSbIconStyle)hit->style);\n                sb = ab; mo = ao; row = (size_t)sw * 4u; img = bsz;\n                static int sb_cbt_logged = 0;\n                if (sb_cbt_logged < 8) { MLOG(\"[dm] sb dualsense icon (cbt): %ux%u btn=%u hash=%#010x\", sw, sh, hit->btn, h32); sb_cbt_logged++; }\n            }\n        }\n    }\n    int fam_full = !c->r.xoffset && !c->r.yoffset && (NSUInteger)c->r.width == MAX(t.width >> level, 1ul) && (NSUInteger)c->r.height == MAX(t.height >> level, 1ul);\n    fam_prepare_write(t, fam_full);\n"
+        }
+      ]
+    },
+    {
+      "file": "dm/games/settings.tsv",
+      "replacements": [
+        {
+          "old": "DM_SB_KBM\ttoggle\t-\t1\tplatform:mac\tControls\tPC mouse & keyboard\tUnlocks Stellar Blade's native UE4 PC mouse & keyboard (WASD, LMB/RMB attacks, Shift dodge, E parry, Space jump, 1-4 skills, raw mouse camera). DualSense works alongside.\tlevel=basic\n",
+          "new": "DM_SB_KBM\ttoggle\t-\t1\tplatform:mac\tControls\tPC mouse & keyboard\tUnlocks Stellar Blade's native UE4 PC mouse & keyboard (WASD, LMB/RMB attacks, Shift dodge, E parry, Space jump, 1-4 skills, raw mouse camera). DualSense works alongside.\tlevel=basic\nDM_SB_PROMPTS\tchoice\tps5=DualSense (PS5),switch=Switch 2\tps5\tplatform:mac\tControls\tButton prompts\tReplaces Switch 2 button icons with clean procedural DualSense (PS5) icons on the fly.\tlevel=basic\n"
+        }
+      ]
+    },
+    {
+      "file": "dm/games/settings.py",
+      "replacements": [
+        {
+          "old": "        if var == 'DM_SB_KBM' and g.id != '0400341027E14000': continue\n",
+          "new": "        if var in ('DM_SB_KBM', 'DM_SB_PROMPTS') and g.id != '0400341027E14000': continue\n"
+        }
+      ]
+    },
+    {
+      "file": "dm/mac/Launcher.swift",
+      "replacements": [
+        {
+          "old": "    \"Mouse (Joy-Con 2 Mouse)\": \"Мышь (Joy-Con 2 Mouse)\",\n",
+          "new": "    \"Replaces Switch 2 button icons with clean procedural DualSense (PS5) icons on the fly.\": \"Заменяет иконки кнопок Switch 2 на чистые процедурные иконки DualSense (PS5) на лету.\",\n    \"Mouse (Joy-Con 2 Mouse)\": \"Мышь (Joy-Con 2 Mouse)\",\n"
+        }
+      ]
+    }
+  ]
+}
