@@ -1,0 +1,80 @@
+{
+  "copy_into": [
+    {"src": "headers/nt_nier_kbm.h", "dst": "dm/host/nt_nier_kbm.h"},
+    {"src": "tests/test_nier_kbm.c", "dst": "dm/host/tests/test_nier_kbm.c"}
+  ],
+  "additional_files": [
+    {
+      "file": "dm/host/front_mac.m",
+      "replacements": [
+        {
+          "old": "#include \"nt_sb_gfx.h\"\n",
+          "new": "#include \"nt_sb_gfx.h\"\n#include \"nt_nier_kbm.h\"\n"
+        },
+        {
+          "old": "static int nt_sb_kbm_active(void) {",
+          "new": "static int nt_nier_kbm_active(void) {\n    static int en = -1;\n    if (en < 0) en = nt_nier_kbm_parse_env(getenv(\"DM_NIER_KBM\"), DM_GAME_ID) ? 1 : 0;\n    return en;\n}\nstatic int nt_sb_kbm_active(void) {"
+        },
+        {
+          "old": "    uint64_t m = rdr_pc ? nt_rdr_pc_key(c, mini, menu) :\n                 b >= 0 ? 1ull << b : 0;",
+          "new": "    uint64_t m = rdr_pc ? nt_rdr_pc_key(c, mini, menu) :\n                 nt_nier_kbm_active() ? nt_nier_pc_key(c) :\n                 b >= 0 ? 1ull << b : 0;"
+        },
+        {
+          "old": "        nt_rdr_prompts_keyboard();\n        g_mouse_look_buttons |= e.type == NSEventTypeRightMouseDown ? DM_BTN_ZL : DM_BTN_ZR;\n        push();",
+          "new": "        nt_rdr_prompts_keyboard();\n        if (nt_nier_kbm_active()) {\n            g_mouse_look_buttons |= (e.type == NSEventTypeRightMouseDown) ? DM_BTN_X : DM_BTN_Y;\n        } else {\n            g_mouse_look_buttons |= e.type == NSEventTypeRightMouseDown ? DM_BTN_ZL : DM_BTN_ZR;\n        }\n        push();"
+        },
+        {
+          "old": "            const uint64_t trigger = e.type == NSEventTypeRightMouseUp ? DM_BTN_ZL : DM_BTN_ZR;\n            g_mouse_look_buttons &= ~trigger;",
+          "new": "            const uint64_t trigger = nt_nier_kbm_active()\n                ? ((e.type == NSEventTypeRightMouseUp) ? DM_BTN_X : DM_BTN_Y)\n                : ((e.type == NSEventTypeRightMouseUp) ? DM_BTN_ZL : DM_BTN_ZR);\n            g_mouse_look_buttons &= ~trigger;"
+        },
+        {
+          "old": "- (void)otherMouseDown:(NSEvent *)e {\n    if (nt_sb_kbm_active()) {",
+          "new": "- (void)otherMouseDown:(NSEvent *)e {\n    if (nt_nier_kbm_active() && e.buttonNumber == 2 && g_in.kbd_on && self.window.isKeyWindow && NSApp.isActive && !s2pad_blocked() && !nt_overlay_input_blocked()) {\n        g_mouse_look_buttons |= DM_BTN_ZL;\n        push();\n        return;\n    }\n    if (nt_sb_kbm_active()) {"
+        },
+        {
+          "old": "- (void)otherMouseUp:(NSEvent *)e {\n    if (nt_sb_kbm_active()) {",
+          "new": "- (void)otherMouseUp:(NSEvent *)e {\n    if (nt_nier_kbm_active() && e.buttonNumber == 2) {\n        g_mouse_look_buttons &= ~((uint64_t)DM_BTN_ZL);\n        push();\n        return;\n    }\n    if (nt_sb_kbm_active()) {"
+        },
+        {
+          "old": "        g_mouse_look_enabled = nt_mouse_look_allowed(DM_GAME_ID, getenv(\"DM_MOUSE_LOOK\"),\n                                                    getenv(\"DM_MARIO_MOUSE\"), nt_mario_mouse_mode());",
+          "new": "        g_mouse_look_enabled = nt_nier_kbm_active() || nt_mouse_look_allowed(DM_GAME_ID, getenv(\"DM_MOUSE_LOOK\"),\n                                                    getenv(\"DM_MARIO_MOUSE\"), nt_mario_mouse_mode());"
+        },
+        {
+          "old": "        if (nt_rdr_pc_keys_active() || nt_xcom_mouse_enabled() || nt_sb_kbm_active()) {\n            [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskFlagsChanged handler:^NSEvent *(NSEvent *e) {\n                if (e.window == win && g_in.kbd_on && !cp_blocks_input(g_cp.phase)) {\n                    bool blocked = s2pad_blocked() || nt_overlay_input_blocked();\n                    if (!blocked && nt_sb_kbm_active()) nt_sb_kbm_modifiers(e.modifierFlags);",
+          "new": "        if (nt_rdr_pc_keys_active() || nt_xcom_mouse_enabled() || nt_sb_kbm_active() || nt_nier_kbm_active()) {\n            [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskFlagsChanged handler:^NSEvent *(NSEvent *e) {\n                if (e.window == win && g_in.kbd_on && !cp_blocks_input(g_cp.phase)) {\n                    bool blocked = s2pad_blocked() || nt_overlay_input_blocked();\n                    if (nt_nier_kbm_active() && (e.keyCode == 56 || e.keyCode == 60)) {\n                        bool sh = (e.modifierFlags & NSEventModifierFlagShift) != 0;\n                        nt_key_set(&g_nt_keys, e.keyCode, (!blocked && sh) ? DM_BTN_ZR : 0);\n                        push();\n                    }\n                    if (!blocked && nt_sb_kbm_active()) nt_sb_kbm_modifiers(e.modifierFlags);"
+        }
+      ]
+    },
+    {
+      "file": "dm/games/settings.tsv",
+      "replacements": [
+        {
+          "old": "DM_SB_KBM\ttoggle\t-\t1\tplatform:mac\tControls\tPC mouse & keyboard\tUnlocks Stellar Blade's native UE4 PC mouse & keyboard (WASD, LMB/RMB attacks, Shift dodge, E parry, Space jump, 1-4 skills, raw mouse camera). DualSense works alongside.\tlevel=basic\n",
+          "new": "DM_SB_KBM\ttoggle\t-\t1\tplatform:mac\tControls\tPC mouse & keyboard\tUnlocks Stellar Blade's native UE4 PC mouse & keyboard (WASD, LMB/RMB attacks, Shift dodge, E parry, Space jump, 1-4 skills, raw mouse camera). DualSense works alongside.\tlevel=basic\nDM_NIER_KBM\ttoggle\t-\t1\tplatform:mac\tControls\tPC mouse & keyboard\tEnables PC-style mouse camera and keyboard combat for NieR:Automata (WASD, LMB light, RMB heavy, MMB lock-on, Shift evade, Space jump, Q Pod fire, R Pod program, E/F interact). DualSense works alongside.\tlevel=basic\n"
+        }
+      ]
+    },
+    {
+      "file": "dm/games/settings.py",
+      "replacements": [
+        {
+          "old": "        if var == 'DM_SB_KBM' and g.id != '0400341027E14000': continue\n",
+          "new": "        if var == 'DM_SB_KBM' and g.id != '0400341027E14000': continue\n        if var == 'DM_NIER_KBM' and g.id != '0100B8E016F76000': continue\n"
+        },
+        {
+          "old": "        s = {'env': var, 'kind': kind, 'section': section, 'label': label, 'note': note, 'default': value(default, n), **m}\n",
+          "new": "        if var == 'DM_NVN_ANISO' and g.id == '0100B8E016F76000':\n            default = '16'\n        s = {'env': var, 'kind': kind, 'section': section, 'label': label, 'note': note, 'default': value(default, n), **m}\n"
+        }
+      ]
+    },
+    {
+      "file": "dm/mac/Launcher.swift",
+      "replacements": [
+        {
+          "old": "    \"Mouse (Joy-Con 2 Mouse)\": \"Мышь (Joy-Con 2 Mouse)\",\n",
+          "new": "    \"Enables PC-style mouse camera and keyboard combat for NieR:Automata (WASD, LMB light, RMB heavy, MMB lock-on, Shift evade, Space jump, Q Pod fire, R Pod program, E/F interact). DualSense works alongside.\": \"Включает ПК-камеру мышью и бой с клавиатуры в NieR:Automata (WASD, ЛКМ лёгкая, ПКМ тяжёлая, СКМ захват, Shift уворот, Пробел прыжок, Q огонь Пода, R программа Пода, E/F действие). DualSense работает параллельно.\",\n    \"Mouse (Joy-Con 2 Mouse)\": \"Мышь (Joy-Con 2 Mouse)\",\n"
+        }
+      ]
+    }
+  ]
+}
