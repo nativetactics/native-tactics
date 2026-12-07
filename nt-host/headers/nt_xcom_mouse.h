@@ -184,47 +184,66 @@ typedef struct {
     uintptr_t key_rmb;              /* KEY_RightMouseButton global */
     uintptr_t key_mmb;              /* KEY_MiddleMouseButton global */
     uintptr_t lit_mouse_y;          /* UTF-16LE "MouseY" literal */
+    uintptr_t ggfx_engine;          /* GGFxEngine (FGFxEngine* global) */
+    uintptr_t gfx_handle_event;     /* GFxMovieView::HandleEvent */
+    uintptr_t gfx_set_cursor_count; /* GFxMovieView::SetMouseCursorCount */
 } NtXcomProgramSpec;
+
+typedef struct {
+    uint32_t Type;        /* +0x00: 1=MouseMove, 2=MouseDown, 3=MouseUp, 4=MouseWheel */
+    float    x;           /* +0x04: viewport pixel X */
+    float    y;           /* +0x08: viewport pixel Y */
+    float    ScrollDelta; /* +0x0c: wheel delta (Type==4) */
+    uint32_t Button;      /* +0x10: 0=LMB, 1=RMB, 2=MMB */
+    uint32_t MouseIndex;  /* +0x14: 0 */
+} NtGfxMouseEvent;
+_Static_assert(sizeof(NtGfxMouseEvent) == 0x18, "GFxMouseEvent must be 0x18 bytes");
 
 static inline const NtXcomProgramSpec *nt_xcom_program_spec(uint64_t program_id, const char *build_id) {
     static const NtXcomProgramSpec k_specs[] = {
         {
             /* p1: XCOM 2 Collection: XCOM 2 (1.0.3) */
-            .program_id       = UINT64_C(0x0100D0B00FB74001),
-            .build_id         = "d76a84b068f61c7000c38799759c5f36",
-            .viewport_vtable  = 0x2372710,
-            .input_key_thunk  = 0x0e6c110,
-            .input_axis_thunk = 0x0e6c130,
-            .text_end         = 0x166ed90,
-            .find_function    = 0x0214f00,
-            .fname_init       = 0x02145e0,
-            .fname_names_ptr  = 0x2435ab8,
-            .fname_names_num  = 0x2435ac0,
-            .fname_get2dmovie = 0x2b825d8,
-            .key_mouse_x      = 0x2528a78,
-            .key_lmb          = 0x2528a80,
-            .key_rmb          = 0x2528a88,
-            .key_mmb          = 0x2528a90,
-            .lit_mouse_y      = 0x1e8c6a6,
+            .program_id           = UINT64_C(0x0100D0B00FB74001),
+            .build_id             = "d76a84b068f61c7000c38799759c5f36",
+            .viewport_vtable      = 0x2372710,
+            .input_key_thunk      = 0x0e6c110,
+            .input_axis_thunk     = 0x0e6c130,
+            .text_end             = 0x166ed90,
+            .find_function        = 0x0214f00,
+            .fname_init           = 0x02145e0,
+            .fname_names_ptr      = 0x2435ab8,
+            .fname_names_num      = 0x2435ac0,
+            .fname_get2dmovie     = 0x2b825d8,
+            .key_mouse_x          = 0x2528a78,
+            .key_lmb              = 0x2528a80,
+            .key_rmb              = 0x2528a88,
+            .key_mmb              = 0x2528a90,
+            .lit_mouse_y          = 0x1e8c6a6,
+            .ggfx_engine          = 0x2551970,
+            .gfx_handle_event     = 0x1532c40,
+            .gfx_set_cursor_count = 0x1533b70,
         },
         {
             /* p2: XCOM 2 Collection: War of the Chosen (1.0.1) */
-            .program_id       = UINT64_C(0x0100D0B00FB74002),
-            .build_id         = "2aa620f5acda97547bac99de9bfb8f03",
-            .viewport_vtable  = 0x2938e80,
-            .input_key_thunk  = 0x0ff21f0,
-            .input_axis_thunk = 0x0ff2210,
-            .text_end         = 0x1a8a310,
-            .find_function    = 0x026b950,
-            .fname_init       = 0x026b040,
-            .fname_names_ptr  = 0x2a25ae8,
-            .fname_names_num  = 0x2a25af0,
-            .fname_get2dmovie = 0x318af98,
-            .key_mouse_x      = 0x2b30310,
-            .key_lmb          = 0x2b30318,
-            .key_rmb          = 0x2b30320,
-            .key_mmb          = 0x2b30328,
-            .lit_mouse_y      = 0x23c6368,
+            .program_id           = UINT64_C(0x0100D0B00FB74002),
+            .build_id             = "2aa620f5acda97547bac99de9bfb8f03",
+            .viewport_vtable      = 0x2938e80,
+            .input_key_thunk      = 0x0ff21f0,
+            .input_axis_thunk     = 0x0ff2210,
+            .text_end             = 0x1a8a310,
+            .find_function        = 0x026b950,
+            .fname_init           = 0x026b040,
+            .fname_names_ptr      = 0x2a25ae8,
+            .fname_names_num      = 0x2a25af0,
+            .fname_get2dmovie     = 0x318af98,
+            .key_mouse_x          = 0x2b30310,
+            .key_lmb              = 0x2b30318,
+            .key_rmb              = 0x2b30320,
+            .key_mmb              = 0x2b30328,
+            .lit_mouse_y          = 0x23c6368,
+            .ggfx_engine          = 0x2b5a300,
+            .gfx_handle_event     = 0x1931810,
+            .gfx_set_cursor_count = 0x1932740,
         },
     };
     if (!build_id) return NULL;
@@ -364,6 +383,29 @@ static inline bool nt_xcom_queue_push(NtXcomQueue *q, NtXcomEventKind kind, NtXc
 }
 
 /* Host API exposed from loader.c to front_mac.m and nvn_mtl.m. */
+enum { NT_XCOM_UI_OWNER_NONE = 0, NT_XCOM_UI_OWNER_PRES = 1, NT_XCOM_UI_OWNER_MOVIE = 2 };
+typedef struct { const char *name; int kind; } NtXcomUiOwner;
+static const NtXcomUiOwner k_nt_xcom_ui_owners[] = {
+    {"xcompresentationlayerbase", NT_XCOM_UI_OWNER_PRES},
+    {"xcomshellpresentationlayer", NT_XCOM_UI_OWNER_PRES},
+    {"xcompresentationlayer", NT_XCOM_UI_OWNER_PRES},
+    {"xcomhqpresentationlayer", NT_XCOM_UI_OWNER_PRES},
+    {"uimovie", NT_XCOM_UI_OWNER_MOVIE},
+    {"uimovie_2d", NT_XCOM_UI_OWNER_MOVIE},
+    {"uimovie_3d", NT_XCOM_UI_OWNER_MOVIE},
+};
+#define NT_XCOM_UI_OWNER_COUNT ((int)(sizeof k_nt_xcom_ui_owners / sizeof k_nt_xcom_ui_owners[0]))
+
+static inline int nt_xcom_ui_owner_kind(const char *lower) {
+    if (!lower) return NT_XCOM_UI_OWNER_NONE;
+    for (int i = 0; i < NT_XCOM_UI_OWNER_COUNT; ++i)
+        if (!strcmp(lower, k_nt_xcom_ui_owners[i].name)) return k_nt_xcom_ui_owners[i].kind;
+    return NT_XCOM_UI_OWNER_NONE;
+}
+
+#define NT_XCOM_EULA_OVERLAY_VERSION 1
+int nt_input_held(void);
+
 bool nt_xcom_mouse_enabled(void);
 void nt_xcom_mouse_shape(int width, int height);
 void nt_xcom_mouse_feed(NtXcomEventKind kind, float x, float y, float dx, float dy);

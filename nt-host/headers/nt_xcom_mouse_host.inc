@@ -4,6 +4,7 @@
 #include "nt_xcom_mouse.h"
 
 #if TARGET_OS_OSX
+#include "nt_xcom_eula.h"
 
 static _Atomic bool g_xcom_mouse_on;
 static _Atomic uint64_t g_xcom_present_extent;
@@ -32,6 +33,12 @@ static _Thread_local uint64_t g_xcom_mouse_y_name;
 static _Thread_local uint64_t g_xcom_wheel_up_name;
 static _Thread_local uint64_t g_xcom_wheel_down_name;
 static _Thread_local uint64_t g_xcom_key_names[NT_XCOM_KEY_COUNT];
+/* PC-style prompts (patch 46): a real controller was used since the last keyboard / mouse input. */
+static _Thread_local bool g_xcom_pad_recent;
+static _Thread_local bool g_xcom_ui_busy;
+static _Thread_local uint64_t g_xcom_ui_next_ns;
+static bool g_xcom_ui_prompts = true;
+static bool g_xcom_ui_icons = true;
 
 typedef unsigned (*NtXcomAxisFn)(const uintptr_t *, const void *, unsigned, uint64_t,
                                  float, float, unsigned);
@@ -40,6 +47,8 @@ typedef unsigned (*NtXcomKeyFn)(const uintptr_t *, const void *, unsigned, uint6
 typedef void (*NtXcomNameInitFn)(uint64_t *, const uint16_t *, unsigned, unsigned, unsigned);
 typedef const void *(*NtXcomFindFn)(const void *, uint64_t, unsigned);
 typedef void (*NtXcomProcessEventFn)(const void *, const void *, void *, void *);
+typedef uint32_t (*NtGfxHandleEventFn)(const void *, const NtGfxMouseEvent *);
+typedef void (*NtGfxSetCursorCountFn)(void *, uint32_t);
 
 bool nt_xcom_mouse_enabled(void) {
     return atomic_load_explicit(&g_xcom_mouse_on, memory_order_acquire);
@@ -201,13 +210,29 @@ static void nt_xcom_on_gamepad_key(const uintptr_t *client, const void *viewport
                                    unsigned controller, uint64_t key, unsigned event,
                                    unsigned gamepad, float amount) {
     (void)client; (void)viewport; (void)controller; (void)key; (void)amount;
-    if (gamepad && event == 0) g_xcom_valid = false;
+    if (gamepad && event == 0) {
+        g_xcom_valid = false;
+        if (!g_xcom_pad_recent) {
+            g_xcom_pad_recent = true;
+            g_xcom_ui_next_ns = 0; /* immediately switch UI movies back to controller mode */
+            if (getenv("DM_XCOM_UI_LOG") && atoi(getenv("DM_XCOM_UI_LOG")))
+                LOG("xcom ui: gamepad key took over (switching movies back to controller mode)");
+        } else g_xcom_pad_recent = true;
+    }
 }
 
 static void nt_xcom_on_gamepad_axis(const void *client, const void *viewport, unsigned controller,
                                     uint64_t key, unsigned gamepad, float delta, float dt) {
     (void)client; (void)viewport; (void)controller; (void)key; (void)dt;
     if (gamepad && delta != 0.f && g_xcom_valid) g_xcom_valid = false;
+    if (gamepad && (delta > 0.25f || delta < -0.25f)) {
+        if (!g_xcom_pad_recent) {
+            g_xcom_pad_recent = true;
+            g_xcom_ui_next_ns = 0;
+            if (getenv("DM_XCOM_UI_LOG") && atoi(getenv("DM_XCOM_UI_LOG")))
+                LOG("xcom ui: gamepad stick took over (switching movies back to controller mode)");
+        }
+    }
 }
 
 static bool nt_xcom_follow_guard(uintptr_t frame, uintptr_t node, unsigned original, unsigned jump) {
@@ -239,8 +264,138 @@ static unsigned nt_xcom_ray_guard(uintptr_t frame, unsigned original, unsigned j
     return nt_xcom_ray_decide(true, true, nt_xcom_node_is(node, "calculatecameravectors"), jump, original);
 }
 
+/* Patch 46 (Plan B of the PC-prompt work): the PC build makes the UI movies mouse-active after the
+ * profile is read (XComOnlineEventMgr: Data.ActivateMouse + SetControllerIconType(Mouse), skipped
+ * on console). Here the host does the movie half of it from the EX_VirtualFunction observer: when a
+ * presentation layer (or a UI movie) runs script, its 2D / 3D / modal movies are set mouse-active
+ * (SetMouseActive(true), else ActivateMouse) and given the PC icon set (SetPlatformIcons, Mouse = 0
+ * [hypothesis]). It stops while a real controller is in use, so the tactical DeactivateMouse path
+ * keeps working for gamepads. At most once per 250 ms, and only when a movie reports not active.
+ * WORKAROUND: the cause is the game's own console branch (XComOnlineEventMgr skips the PC block when
+ * IsConsoleBuild()); forcing that branch (Plan A) needs a new guest stub at a site not yet located, so
+ * the host calls the same movie functions instead. Runs only with a build-gated spec (g_xcom_spec).
+ * Open: the profile's SetControllerIconType(Mouse) is not set (the profile object is not reached). */
+static uint64_t nt_xcom_ui_name(int which) {
+    static _Thread_local uint64_t names[8];
+    static const char *const ascii[8] = {
+        "Get2DMovie", "Get3DMovie", "GetModalMovie", "IsMouseActive",
+        "SetMouseActive", "ActivateMouse", "SetPlatformIcons", "DeactivateMouse",
+    };
+    if (which < 0 || which >= 8) return 0;
+    if (!names[which]) {
+        names[which] = which == 0 ? nt_xcom_read_global_name(g_xcom_spec->fname_get2dmovie) : 0;
+        if (!names[which]) names[which] = nt_xcom_find_ascii_name(ascii[which]);
+    }
+    return names[which];
+}
+
+static int nt_xcom_ui_set_movie_mouse(const void *movie, bool want_mouse) {
+    if (!movie || ((uintptr_t)movie & 7)) return 0;
+    uintptr_t params[4] = {0};
+    if (!nt_xcom_call_movie_script(movie, nt_xcom_ui_name(3), params)) return 0;
+    bool is_mouse = (params[0] & 1) != 0;
+    if (is_mouse == want_mouse) return 0;
+    memset(params, 0, sizeof params);
+    params[0] = want_mouse ? 1u : 0u;
+    bool ok = nt_xcom_call_movie_script(movie, nt_xcom_ui_name(4), params);
+    if (!ok) {
+        memset(params, 0, sizeof params);
+        ok = nt_xcom_call_movie_script(movie, nt_xcom_ui_name(want_mouse ? 5 : 7), params);
+    } else if (!want_mouse) {
+        memset(params, 0, sizeof params);
+        nt_xcom_call_movie_script(movie, nt_xcom_ui_name(7), params);
+    }
+    if (ok && g_xcom_ui_icons) {
+        memset(params, 0, sizeof params);
+        params[0] = want_mouse ? 0u : 1u; /* 0 = Mouse, 1 = Controller */
+        nt_xcom_call_movie_script(movie, nt_xcom_ui_name(6), params);
+    }
+    return ok ? 1 : 0;
+}
+
+static void nt_xcom_ui_observe(uintptr_t frame) {
+    if (!g_xcom_ui_prompts || g_xcom_ui_busy || g_xcom_dispatching || !g_xcom_spec)
+        return;
+    const uint64_t now = now_ns();
+    if (now < g_xcom_ui_next_ns) return;
+    const uintptr_t node = nt_xcom_read_word((const unsigned char *)(frame + 0x18));
+    if (!node || (node & 7)) return;
+    const uintptr_t owner = nt_xcom_read_word((const unsigned char *)(node + 0x40));
+    if (!owner || (owner & 7)) return;
+    int kind = NT_XCOM_UI_OWNER_NONE;
+    for (int i = 0; i < NT_XCOM_UI_OWNER_COUNT && kind == NT_XCOM_UI_OWNER_NONE; ++i)
+        if (nt_xcom_node_is(owner, k_nt_xcom_ui_owners[i].name)) kind = k_nt_xcom_ui_owners[i].kind;
+    if (kind == NT_XCOM_UI_OWNER_NONE) return;
+    g_xcom_ui_next_ns = now + 250000000ULL;
+    const void *object = (const void *)nt_xcom_read_word((const unsigned char *)(frame + 0x20));
+    if (!object || ((uintptr_t)object & 7)) return;
+    const bool want_mouse = !g_xcom_pad_recent;
+    g_xcom_ui_busy = true;
+    int changed = 0;
+    if (kind == NT_XCOM_UI_OWNER_MOVIE) {
+        changed += nt_xcom_ui_set_movie_mouse(object, want_mouse);
+    } else {
+        for (int m = 0; m < 3; ++m) {
+            uintptr_t params[4] = {0};
+            if (nt_xcom_call_movie_script(object, nt_xcom_ui_name(m), params) && params[0])
+                changed += nt_xcom_ui_set_movie_mouse((const void *)params[0], want_mouse);
+        }
+    }
+    g_xcom_ui_busy = false;
+    static _Thread_local unsigned logged;
+    if (changed && logged < 12) {
+        ++logged;
+        LOG("xcom ui: %d movie(s) set mouse-active=%d icons=%d (%s)", changed, (int)want_mouse, (int)g_xcom_ui_icons,
+            kind == NT_XCOM_UI_OWNER_MOVIE ? "movie" : "presentation layer");
+    }
+}
+
+/* Deliver Scaleform mouse move/down/up/wheel directly to active OpenMovies via GFxMovieView::HandleEvent,
+ * bypassing UPlayerInput's short-circuit and zeroed GGFxEngine->MousePos so UIButton/UIPanel.OnMouseEvent fires. */
+static void nt_xcom_gfx_dispatch(uint32_t type, uint32_t button, float scroll_delta) {
+    if (!g_xcom_valid || g_xcom_pad_recent || !g_xcom_spec || !g_xcom_main_base) return;
+    if (!g_xcom_spec->ggfx_engine || !g_xcom_spec->gfx_handle_event) return;
+    const uintptr_t eng_slot = g_xcom_main_base + g_xcom_spec->ggfx_engine;
+    if (g_xcom_spec->ggfx_engine + sizeof(uintptr_t) > g_xcom_main_size) return;
+    unsigned char *eng = *(unsigned char *const *)eng_slot;
+    if (!eng || ((uintptr_t)eng & 7)) return;
+
+    float xy[2] = {0.f, 0.f};
+    nt_xcom_viewport_xy(xy);
+    *(int32_t *)(eng + 0x220) = (int32_t)xy[0];
+    *(int32_t *)(eng + 0x224) = (int32_t)xy[1];
+
+    unsigned char *const *movies = *(unsigned char *const *const *)(eng + 0x18);
+    const int32_t num = *(const int32_t *)(eng + 0x20);
+    if (!movies || ((uintptr_t)movies & 7) || num <= 0 || num > 64) return;
+
+    const NtGfxMouseEvent ev = {
+        .Type = type,
+        .x = xy[0],
+        .y = xy[1],
+        .ScrollDelta = scroll_delta,
+        .Button = button,
+        .MouseIndex = 0u,
+    };
+    NtGfxHandleEventFn handle_ev = (NtGfxHandleEventFn)(g_xcom_main_base + g_xcom_spec->gfx_handle_event);
+    NtGfxSetCursorCountFn set_cc = g_xcom_spec->gfx_set_cursor_count
+        ? (NtGfxSetCursorCountFn)(g_xcom_main_base + g_xcom_spec->gfx_set_cursor_count) : NULL;
+
+    for (int32_t i = num - 1; i >= 0; --i) {
+        unsigned char *m = movies[i];
+        if (!m || ((uintptr_t)m & 7)) continue;
+        if (*(const uint32_t *)(m + 0x54) == 0 || *(const uint32_t *)(m + 0x64) == 0) continue;
+        unsigned char *mv = *(unsigned char *const *)(m + 0x40);
+        if (!mv || ((uintptr_t)mv & 7)) continue;
+        if ((*(const uint32_t *)(mv + 0x25d8) & 0x40000u) == 0) continue;
+        if (set_cc && *(const uint32_t *)(mv + 0xa60) == 0) set_cc(mv, 1u);
+        handle_ev(mv, &ev);
+    }
+}
+
 static unsigned nt_xcom_focus_release_guard(uintptr_t frame, uintptr_t result) {
     (void)result;
+    if (frame && !g_xcom_reset_release) nt_xcom_ui_observe(frame);
     if (!g_xcom_focus_bound || !g_xcom_reset_release || !frame) return 0;
     const uintptr_t node = nt_xcom_read_word((const unsigned char *)(frame + 0x18));
     if (!nt_xcom_node_is(node, "left_mouse_button_release")) return 0;
@@ -346,6 +501,12 @@ static void nt_xcom_viewport_tick(const uintptr_t *client, const void *viewport)
             nt_xcom_release_all(send_key, client, viewport, lmb, rmb, mmb);
             continue;
         }
+        if (g_xcom_pad_recent) {
+            g_xcom_pad_recent = false;
+            g_xcom_ui_next_ns = 0;
+            if (getenv("DM_XCOM_UI_LOG") && atoi(getenv("DM_XCOM_UI_LOG")))
+                LOG("xcom ui: keyboard / mouse input; observer may set mouse-active again");
+        }
 
         if (s.kind == NT_XCOM_EV_MOVE || s.kind == NT_XCOM_EV_LMB_DOWN || s.kind == NT_XCOM_EV_LMB_UP ||
             s.kind == NT_XCOM_EV_RMB_DOWN || s.kind == NT_XCOM_EV_RMB_UP ||
@@ -357,6 +518,7 @@ static void nt_xcom_viewport_tick(const uintptr_t *client, const void *viewport)
         }
 
         if (s.kind == NT_XCOM_EV_MOVE) {
+            nt_xcom_gfx_dispatch(1u, 0u, 0.f);
             if (s.dx != 0.f) send_axis(client, viewport, 0, mouse_x, s.dx, dt, 0);
             if (s.dy != 0.f) {
                 if (!g_xcom_mouse_y_name) {
@@ -369,22 +531,26 @@ static void nt_xcom_viewport_tick(const uintptr_t *client, const void *viewport)
         } else if (s.kind == NT_XCOM_EV_LMB_DOWN || s.kind == NT_XCOM_EV_LMB_UP) {
             bool down = (s.kind == NT_XCOM_EV_LMB_DOWN);
             if (down != g_xcom_lmb_down) {
+                nt_xcom_gfx_dispatch(down ? 2u : 3u, 0u, 0.f);
                 send_key(client, viewport, 0, lmb, down ? 0 : 1, down ? 1.f : 0.f, 0);
                 g_xcom_lmb_down = down;
             }
         } else if (s.kind == NT_XCOM_EV_RMB_DOWN || s.kind == NT_XCOM_EV_RMB_UP) {
             bool down = (s.kind == NT_XCOM_EV_RMB_DOWN);
             if (rmb && down != g_xcom_rmb_down) {
+                nt_xcom_gfx_dispatch(down ? 2u : 3u, 1u, 0.f);
                 send_key(client, viewport, 0, rmb, down ? 0 : 1, down ? 1.f : 0.f, 0);
                 g_xcom_rmb_down = down;
             }
         } else if (s.kind == NT_XCOM_EV_MMB_DOWN || s.kind == NT_XCOM_EV_MMB_UP) {
             bool down = (s.kind == NT_XCOM_EV_MMB_DOWN);
             if (mmb && down != g_xcom_mmb_down) {
+                nt_xcom_gfx_dispatch(down ? 2u : 3u, 2u, 0.f);
                 send_key(client, viewport, 0, mmb, down ? 0 : 1, down ? 1.f : 0.f, 0);
                 g_xcom_mmb_down = down;
             }
         } else if (s.kind == NT_XCOM_EV_WHEEL_UP || s.kind == NT_XCOM_EV_WHEEL_DOWN) {
+            nt_xcom_gfx_dispatch(4u, 0u, (s.kind == NT_XCOM_EV_WHEEL_UP) ? 1.f : -1.f);
             uint64_t *wn = (s.kind == NT_XCOM_EV_WHEEL_UP) ? &g_xcom_wheel_up_name : &g_xcom_wheel_down_name;
             if (!*wn) *wn = nt_xcom_find_ascii_name(s.kind == NT_XCOM_EV_WHEEL_UP ? "MouseScrollUp" : "MouseScrollDown");
             if (*wn) {
@@ -413,6 +579,12 @@ static void nt_xcom_viewport_tick(const uintptr_t *client, const void *viewport)
 static void nt_xcom_mouse_post_load(void) {
     const char *env = getenv("DM_XCOM_MOUSE");
     if (env && !strcmp(env, "0")) return;
+    const char *eula = getenv("DM_XCOM_EULA_KBM");
+    if (!eula || strcmp(eula, "0")) nt_xcom_eula_overlay(DM_GAME_PROGRAM_ID);
+    const char *ui = getenv("DM_XCOM_PC_PROMPTS");
+    g_xcom_ui_prompts = !(ui && !strcmp(ui, "0"));
+    const char *icons = getenv("DM_XCOM_PC_ICONS");
+    g_xcom_ui_icons = !(icons && !strcmp(icons, "0"));
     const NtXcomProgramSpec *spec = nt_xcom_program_spec(DM_GAME_PROGRAM_ID, dm_main_build());
     if (!spec) return;
     for (int i = 0; i < g_nmod; ++i) {
@@ -440,8 +612,9 @@ static void nt_xcom_mouse_post_load(void) {
         uint8_t *foc_slot = NULL;
         g_xcom_focus_bound = nt_rdr_bind(&foc_h, 1, &foc_slot);
         atomic_store_explicit(&g_xcom_mouse_on, true, memory_order_release);
-        LOG("xcom mouse: enabled for %016llx (ray=%d focus=%d)",
-            (unsigned long long)spec->program_id, (int)g_xcom_ray_bound, (int)g_xcom_focus_bound);
+        LOG("xcom mouse: enabled for %016llx (ray=%d focus=%d pc-prompts=%d icons=%d)",
+            (unsigned long long)spec->program_id, (int)g_xcom_ray_bound, (int)g_xcom_focus_bound,
+            (int)(g_xcom_ui_prompts && g_xcom_focus_bound), (int)g_xcom_ui_icons);
         return;
     }
 }

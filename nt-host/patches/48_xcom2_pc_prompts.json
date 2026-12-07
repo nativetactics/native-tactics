@@ -1,0 +1,35 @@
+{
+  "description": "XCOM 2 Collection PC-style prompts: keyboard/mouse legal-terms page overlay (runtime html copy, no game files changed, no third-party assets), UI movies set mouse-active with PC icons while no controller is in use, and mapped XCOM keys reach a web page / applet that holds the input. Toggles: DM_XCOM_MOUSE=0 (all off), DM_XCOM_EULA_KBM=0, DM_XCOM_PC_PROMPTS=0, DM_XCOM_PC_ICONS=0.",
+  "file": "dm/host/hle_hid.c",
+  "replacements": [
+    {
+      "old": "void dm_input_hold(int on) {\n    if (atomic_exchange(&g_hold, on) == on) return;\n",
+      "new": "int nt_input_held(void) { return atomic_load(&g_hold) != 0; }   // Native Tactics (patch 46): an applet holds the input\nvoid dm_input_hold(int on) {\n    if (atomic_exchange(&g_hold, on) == on) return;\n"
+    }
+  ],
+  "additional_files": [
+    {
+      "file": "dm/host/front_mac.m",
+      "replacements": [
+        {
+          "old": "    if (nt_xcom_mouse_enabled()) {\n        NtXcomKeyId xk = nt_xcom_keycode_to_key(c);\n        if (xk != NT_XCOM_KEY_NONE) {\n",
+          "new": "    if (nt_xcom_mouse_enabled()) {\n        NtXcomKeyId xk = nt_xcom_keycode_to_key(c);\n        if (xk != NT_XCOM_KEY_NONE && nt_input_held()) {\n            // A web page / applet holds the input (the legal-terms page): the key goes to the pad path the\n            // page reads (Return = +); a key that went down in the game is released there too.\n            if (!down) nt_xcom_mouse_feed_key(xk, false);\n            xk = NT_XCOM_KEY_NONE;\n        }\n        if (xk != NT_XCOM_KEY_NONE) {\n"
+        }
+      ]
+    }
+  ],
+  "copy_into": [
+    {
+      "src": "headers/nt_xcom_eula_assets.h",
+      "dst": "dm/host/nt_xcom_eula_assets.h"
+    },
+    {
+      "src": "headers/nt_xcom_eula.h",
+      "dst": "dm/host/nt_xcom_eula.h"
+    },
+    {
+      "src": "tests/test_xcom_eula.c",
+      "dst": "dm/host/tests/test_xcom_eula.c"
+    }
+  ]
+}
