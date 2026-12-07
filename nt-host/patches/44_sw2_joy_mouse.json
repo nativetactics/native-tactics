@@ -57,8 +57,8 @@
       "file": "dm/games/settings.tsv",
       "replacements": [
         {
-          "old": "DM_SB_QUALITY\tchoice\thigh=1080p Native (PC High),ultra=1440p (PC Ultra),stock=Switch 2 Default\thigh\tplatform:mac\tPerformance\tGraphics preset\tOverrides Switch 2 dynamic resolution cap (~626p) and low detail settings with PC High/Ultra UE4 CVars.\tlevel=basic\n",
-          "new": "DM_SB_QUALITY\tchoice\thigh=1080p Native (PC High),ultra=1440p (PC Ultra),stock=Switch 2 Default\thigh\tplatform:mac\tPerformance\tGraphics preset\tOverrides Switch 2 dynamic resolution cap (~626p) and low detail settings with PC High/Ultra UE4 CVars.\tlevel=basic\nDM_JOY_MOUSE\ttoggle\t-\t1\tplatform:mac\tControls\tMouse (Joy-Con 2 Mouse)\tRoutes macOS mouse movement & clicks to Switch 2 Joy-Con 2 optical mouse (JCMS/Nmouse). Click window to capture, Esc to release.\tlevel=basic\n"
+          "old": "DM_SB_QUALITY\tchoice\thigh=1080p Native (PC High),ultra=1440p (PC Ultra),stock=Switch 2 Default\thigh\tplatform:mac\tPerformance\tGraphics preset\tOverrides Switch 2 dynamic resolution cap (~626p), texture mip limits, 2-cascade shadows, half-res SSR, and low detail with PC High/Ultra UE4 CVars.\tlevel=basic\n",
+          "new": "DM_SB_QUALITY\tchoice\thigh=1080p Native (PC High),ultra=1440p (PC Ultra),stock=Switch 2 Default\thigh\tplatform:mac\tPerformance\tGraphics preset\tOverrides Switch 2 dynamic resolution cap (~626p), texture mip limits, 2-cascade shadows, half-res SSR, and low detail with PC High/Ultra UE4 CVars.\tlevel=basic\nDM_JOY_MOUSE\ttoggle\t-\t1\tplatform:mac\tControls\tMouse (Joy-Con 2 Mouse)\tRoutes macOS mouse movement & clicks to Switch 2 Joy-Con 2 optical mouse (JCMS/Nmouse). Click window to capture, Esc to release.\tlevel=basic\n"
         }
       ]
     },

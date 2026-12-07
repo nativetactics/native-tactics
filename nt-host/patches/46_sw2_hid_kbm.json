@@ -1,0 +1,113 @@
+{
+  "copy_into": [
+    {"src": "headers/nt_hid_kbm.h", "dst": "dm/host/nt_hid_kbm.h"},
+    {"src": "tests/test_hid_kbm.c", "dst": "dm/host/tests/test_hid_kbm.c"}
+  ],
+  "additional_files": [
+    {
+      "file": "dm/host/hle_hid.c",
+      "replacements": [
+        {
+          "old": "HLE_FORCE(\"_ZN2nn3hid13GetMouseStateEPNS0_10MouseStateE\", \"mouse state: not connected (MouseState 0x28 bytes zeroed)\", void, h_hid_MouseState, void *s) {\n    memset(s, 0, 0x28); ((int64_t *)s)[0] = atomic_fetch_add(&g_sampling, 1) + 1;\n}\nHLE_FORCE(\"_ZN2nn3hid18InitializeKeyboardEv\", \"keyboard; not provided by the host\", void, h_hid_InitKbd, void) {}\nHLE_FORCE(\"_ZN2nn3hid16GetKeyboardStateEPNS0_13KeyboardStateE\", \"keyboard state: not connected (KeyboardState 0x30 bytes zeroed)\", void, h_hid_KbdState, void *s) {\n    memset(s, 0, 0x30); ((int64_t *)s)[0] = atomic_fetch_add(&g_sampling, 1) + 1;\n}",
+          "new": "#if !TARGET_OS_IPHONE\nextern int nt_hid_kbm_fill_mouse(void *out_0x28);\nextern int nt_hid_kbm_fill_kbd(void *out_0x30);\n#endif\nHLE_FORCE(\"_ZN2nn3hid13GetMouseStateEPNS0_10MouseStateE\", \"mouse state (native host KBM when enabled, else zeroed)\", void, h_hid_MouseState, void *s) {\n#if !TARGET_OS_IPHONE\n    if (nt_hid_kbm_fill_mouse(s)) return;\n#endif\n    memset(s, 0, 0x28); ((int64_t *)s)[0] = atomic_fetch_add(&g_sampling, 1) + 1;\n}\nHLE_FORCE(\"_ZN2nn3hid18InitializeKeyboardEv\", \"keyboard; initialized\", void, h_hid_InitKbd, void) {}\nHLE_FORCE(\"_ZN2nn3hid16GetKeyboardStateEPNS0_13KeyboardStateE\", \"keyboard state (native host KBM when enabled, else zeroed)\", void, h_hid_KbdState, void *s) {\n#if !TARGET_OS_IPHONE\n    if (nt_hid_kbm_fill_kbd(s)) return;\n#endif\n    memset(s, 0, 0x30); ((int64_t *)s)[0] = atomic_fetch_add(&g_sampling, 1) + 1;\n}"
+        }
+      ]
+    },
+    {
+      "file": "dm/host/front_mac.m",
+      "replacements": [
+        {
+          "old": "#include \"nt_sw2_joy_mouse.h\"\n",
+          "new": "#include \"nt_sw2_joy_mouse.h\"\n#include \"nt_hid_kbm.h\"\n#include \"nt_sb_gfx.h\"\n"
+        },
+        {
+          "old": "static int g_sw2_jmouse_captured;\nstatic NtSw2JoyMouseAccum g_sw2_jmouse_acc;\nstatic int nt_sw2_jmouse_active(void) {\n    static int en = -1;\n    if (en < 0) en = nt_sw2_joy_mouse_parse_env(getenv(\"DM_JOY_MOUSE\"), DM_GAME_ID);\n    return en && dm_joy_mouse_wanted();\n}",
+          "new": "static NtHidKbmState g_nt_hid_kbm;\nstatic int g_nt_hid_kbm_inited;\nstatic int g_nt_hid_kbm_captured;\nstatic int nt_sb_kbm_active(void) {\n    static int en = -1;\n    if (en < 0) {\n        en = (!strcmp(DM_GAME_ID, NT_SB_TITLE_ID) && nt_sb_parse_kbm_env(getenv(\"DM_SB_KBM\"))) ? 1 : 0;\n        if (en && !g_nt_hid_kbm_inited) { nt_hid_kbm_init(&g_nt_hid_kbm); g_nt_hid_kbm_inited = 1; }\n    }\n    return en;\n}\nint nt_hid_kbm_fill_mouse(void *out_0x28) {\n    if (!nt_sb_kbm_active()) return 0;\n    nt_hid_kbm_poll_mouse_s(&g_nt_hid_kbm, (NtHidMouseState *)out_0x28);\n    return 1;\n}\nint nt_hid_kbm_fill_kbd(void *out_0x30) {\n    if (!nt_sb_kbm_active()) return 0;\n    nt_hid_kbm_poll_kbd_s(&g_nt_hid_kbm, (NtHidKeyboardState *)out_0x30);\n    return 1;\n}\nstatic void nt_sb_kbm_release(void) {\n    if (g_nt_hid_kbm_inited) nt_hid_kbm_reset_s(&g_nt_hid_kbm);\n    if (!g_nt_hid_kbm_captured) return;\n    g_nt_hid_kbm_captured = 0;\n    CGAssociateMouseAndMouseCursorPosition(true);\n    [NSCursor unhide];\n}\nstatic void nt_sb_kbm_capture(void) {\n    if (g_nt_hid_kbm_captured) return;\n    g_nt_hid_kbm_captured = 1;\n    CGAssociateMouseAndMouseCursorPosition(false);\n    [NSCursor hide];\n}\nstatic void nt_sb_kbm_modifiers(NSEventModifierFlags flags) {\n    if (!nt_sb_kbm_active()) return;\n    nt_hid_kbm_set_usb_key(&g_nt_hid_kbm, 0xE1, (flags & NX_DEVICELSHIFTKEYMASK) != 0);\n    nt_hid_kbm_set_usb_key(&g_nt_hid_kbm, 0xE5, (flags & NX_DEVICERSHIFTKEYMASK) != 0);\n    nt_hid_kbm_set_usb_key(&g_nt_hid_kbm, 0xE0, (flags & NX_DEVICELCTLKEYMASK) != 0);\n    nt_hid_kbm_set_usb_key(&g_nt_hid_kbm, 0xE4, (flags & NX_DEVICERCTLKEYMASK) != 0);\n    nt_hid_kbm_set_usb_key(&g_nt_hid_kbm, 0xE2, (flags & NX_DEVICELALTKEYMASK) != 0);\n    nt_hid_kbm_set_usb_key(&g_nt_hid_kbm, 0xE6, (flags & NX_DEVICERALTKEYMASK) != 0);\n}\nstatic int g_sw2_jmouse_captured;\nstatic NtSw2JoyMouseAccum g_sw2_jmouse_acc;\nstatic int nt_sw2_jmouse_active(void) {\n    if (nt_sb_kbm_active()) return 0;\n    static int en = -1;\n    if (en < 0) en = nt_sw2_joy_mouse_parse_env(getenv(\"DM_JOY_MOUSE\"), DM_GAME_ID);\n    return en && dm_joy_mouse_wanted();\n}"
+        },
+        {
+          "old": "static void nt_mouse_look_release(void) {\n    if (g_sw2_jmouse_captured) nt_sw2_jmouse_release();\n    if (!g_mouse_look_captured) return;\n",
+          "new": "static void nt_mouse_look_release(void) {\n    if (nt_sb_kbm_active()) nt_sb_kbm_release();\n    if (g_sw2_jmouse_captured) nt_sw2_jmouse_release();\n    if (!g_mouse_look_captured) return;\n"
+        },
+        {
+          "old": "    if (g_mouse_look_captured || g_sw2_jmouse_captured) nt_mouse_look_release();\n    else push();\n",
+          "new": "    if (g_mouse_look_captured || g_sw2_jmouse_captured || g_nt_hid_kbm_captured || nt_sb_kbm_active()) nt_mouse_look_release();\n    else push();\n"
+        },
+        {
+          "old": "    if (g_sw2_jmouse_captured && c == 53 && down) { nt_sw2_jmouse_release(); return; }\n",
+          "new": "    if (nt_sb_kbm_active()) {\n        if (s2pad_blocked() || nt_overlay_input_blocked()) return;\n        uint8_t usb = nt_hid_mac_to_usb(c);\n        if (usb) nt_hid_kbm_set_usb_key(&g_nt_hid_kbm, usb, down != 0);\n        if (c == 53 && down && g_nt_hid_kbm_captured) {\n            g_nt_hid_kbm_captured = 0;\n            CGAssociateMouseAndMouseCursorPosition(true);\n            [NSCursor unhide];\n        }\n        return;\n    }\n    if (g_sw2_jmouse_captured && c == 53 && down) { nt_sw2_jmouse_release(); return; }\n"
+        },
+        {
+          "old": "    if (nt_sw2_jmouse_active()) {\n        if (s2pad_blocked() || nt_overlay_input_blocked() || !self.window.isKeyWindow || !NSApp.isActive) return;\n",
+          "new": "    if (nt_sb_kbm_active()) {\n        if (s2pad_blocked() || nt_overlay_input_blocked() || !self.window.isKeyWindow || !NSApp.isActive) return;\n        if (!g_nt_hid_kbm_captured && e.type == NSEventTypeLeftMouseDown) nt_sb_kbm_capture();\n        uint32_t mask = (e.type == NSEventTypeRightMouseDown) ? NT_HID_MOUSE_RIGHT : NT_HID_MOUSE_LEFT;\n        nt_hid_kbm_mouse_btn_s(&g_nt_hid_kbm, mask, true);\n        return;\n    }\n    if (nt_sw2_jmouse_active()) {\n        if (s2pad_blocked() || nt_overlay_input_blocked() || !self.window.isKeyWindow || !NSApp.isActive) return;\n"
+        },
+        {
+          "old": "    if (nt_sw2_jmouse_active()) { nt_sw2_jmouse_move(e); return; }\n    if (g_mouse_look_enabled) { nt_mouse_look_move(e); return; }\n",
+          "new": "    if (nt_sb_kbm_active()) {\n        if (s2pad_blocked() || nt_overlay_input_blocked() || !self.window.isKeyWindow || !NSApp.isActive) return;\n        NSRect b = self.bounds;\n        NSPoint pt = [self convertPoint:e.locationInWindow fromView:nil];\n        int32_t ax = b.size.width > 1 ? (int32_t)llround((pt.x / b.size.width) * 1920.0) : 960;\n        int32_t ay = b.size.height > 1 ? (int32_t)llround(((b.size.height - pt.y) / b.size.height) * 1080.0) : 540;\n        nt_hid_kbm_mouse_move_s(&g_nt_hid_kbm, ax, ay, e.deltaX, e.deltaY, !g_nt_hid_kbm_captured);\n        return;\n    }\n    if (nt_sw2_jmouse_active()) { nt_sw2_jmouse_move(e); return; }\n    if (g_mouse_look_enabled) { nt_mouse_look_move(e); return; }\n"
+        },
+        {
+          "old": "    if (nt_sw2_jmouse_active()) {\n        if (g_sw2_jmouse_captured) {\n            const uint64_t trigger = (e.type == NSEventTypeRightMouseUp) ? DM_BTN_R : DM_BTN_ZR;\n",
+          "new": "    if (nt_sb_kbm_active()) {\n        uint32_t mask = (e.type == NSEventTypeRightMouseUp) ? NT_HID_MOUSE_RIGHT : NT_HID_MOUSE_LEFT;\n        nt_hid_kbm_mouse_btn_s(&g_nt_hid_kbm, mask, false);\n        return;\n    }\n    if (nt_sw2_jmouse_active()) {\n        if (g_sw2_jmouse_captured) {\n            const uint64_t trigger = (e.type == NSEventTypeRightMouseUp) ? DM_BTN_R : DM_BTN_ZR;\n"
+        },
+        {
+          "old": "    if (nt_sw2_jmouse_active()) { nt_sw2_jmouse_move(e); return; }\n    if (g_mouse_look_enabled) {\n        if (g_rdr_wheel_recapture && g_in.kbd_on && self.window.isKeyWindow && NSApp.isActive &&\n",
+          "new": "    if (nt_sb_kbm_active()) {\n        if (s2pad_blocked() || nt_overlay_input_blocked() || !self.window.isKeyWindow || !NSApp.isActive) return;\n        NSRect b = self.bounds;\n        NSPoint pt = [self convertPoint:e.locationInWindow fromView:nil];\n        int32_t ax = b.size.width > 1 ? (int32_t)llround((pt.x / b.size.width) * 1920.0) : 960;\n        int32_t ay = b.size.height > 1 ? (int32_t)llround(((b.size.height - pt.y) / b.size.height) * 1080.0) : 540;\n        nt_hid_kbm_mouse_move_s(&g_nt_hid_kbm, ax, ay, e.deltaX, e.deltaY, !g_nt_hid_kbm_captured);\n        return;\n    }\n    if (nt_sw2_jmouse_active()) { nt_sw2_jmouse_move(e); return; }\n    if (g_mouse_look_enabled) {\n        if (g_rdr_wheel_recapture && g_in.kbd_on && self.window.isKeyWindow && NSApp.isActive &&\n"
+        },
+        {
+          "old": "    if (nt_sw2_jmouse_active() || g_mouse_look_enabled || nt_mario_mouse_mode()) [self mouseDown:e];\n",
+          "new": "    if (nt_sb_kbm_active() || nt_sw2_jmouse_active() || g_mouse_look_enabled || nt_mario_mouse_mode()) [self mouseDown:e];\n"
+        },
+        {
+          "old": "    if (nt_sw2_jmouse_active() || g_mouse_look_enabled || nt_mario_mouse_mode()) [self mouseUp:e];\n",
+          "new": "    if (nt_sb_kbm_active() || nt_sw2_jmouse_active() || g_mouse_look_enabled || nt_mario_mouse_mode()) [self mouseUp:e];\n"
+        },
+        {
+          "old": "    if (nt_sw2_jmouse_active() || g_mouse_look_enabled || nt_mario_mouse_mode()) [self mouseDragged:e];\n",
+          "new": "    if (nt_sb_kbm_active() || nt_sw2_jmouse_active() || g_mouse_look_enabled || nt_mario_mouse_mode()) [self mouseDragged:e];\n"
+        },
+        {
+          "old": "- (void)otherMouseDown:(NSEvent *)e {\n    if (e.buttonNumber == 2 && [self nt_xcom_mouse_event:e kind:NT_XCOM_EV_MMB_DOWN]) return;\n",
+          "new": "- (void)otherMouseDown:(NSEvent *)e {\n    if (nt_sb_kbm_active()) {\n        if (s2pad_blocked() || nt_overlay_input_blocked() || !self.window.isKeyWindow || !NSApp.isActive) return;\n        uint32_t m = e.buttonNumber == 2 ? NT_HID_MOUSE_MIDDLE : (e.buttonNumber == 3 ? NT_HID_MOUSE_BACK : (e.buttonNumber == 4 ? NT_HID_MOUSE_FORWARD : 0));\n        if (m) nt_hid_kbm_mouse_btn_s(&g_nt_hid_kbm, m, true);\n        return;\n    }\n    if (e.buttonNumber == 2 && [self nt_xcom_mouse_event:e kind:NT_XCOM_EV_MMB_DOWN]) return;\n"
+        },
+        {
+          "old": "- (void)otherMouseUp:(NSEvent *)e {\n    if (e.buttonNumber == 2 && [self nt_xcom_mouse_event:e kind:NT_XCOM_EV_MMB_UP]) return;\n",
+          "new": "- (void)otherMouseUp:(NSEvent *)e {\n    if (nt_sb_kbm_active()) {\n        uint32_t m = e.buttonNumber == 2 ? NT_HID_MOUSE_MIDDLE : (e.buttonNumber == 3 ? NT_HID_MOUSE_BACK : (e.buttonNumber == 4 ? NT_HID_MOUSE_FORWARD : 0));\n        if (m) nt_hid_kbm_mouse_btn_s(&g_nt_hid_kbm, m, false);\n        return;\n    }\n    if (e.buttonNumber == 2 && [self nt_xcom_mouse_event:e kind:NT_XCOM_EV_MMB_UP]) return;\n"
+        },
+        {
+          "old": "- (void)scrollWheel:(NSEvent *)e {\n    if (nt_xcom_mouse_enabled()) {\n",
+          "new": "- (void)scrollWheel:(NSEvent *)e {\n    if (nt_sb_kbm_active()) {\n        if (e.momentumPhase != NSEventPhaseNone) return;\n        if (g_in.kbd_on && self.window.isKeyWindow && NSApp.isActive && !s2pad_blocked() && !nt_overlay_input_blocked()) {\n            double dy = e.hasPreciseScrollingDeltas ? (e.scrollingDeltaY / 10.0) : e.scrollingDeltaY;\n            double dx = e.hasPreciseScrollingDeltas ? (e.scrollingDeltaX / 10.0) : e.scrollingDeltaX;\n            nt_hid_kbm_mouse_wheel_s(&g_nt_hid_kbm, dx, dy);\n        }\n        return;\n    }\n    if (nt_xcom_mouse_enabled()) {\n"
+        },
+        {
+          "old": "        if (nt_rdr_pc_keys_active() || nt_xcom_mouse_enabled()) {\n            [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskFlagsChanged handler:^NSEvent *(NSEvent *e) {\n                if (e.window == win && g_in.kbd_on && !cp_blocks_input(g_cp.phase)) {\n                    bool blocked = s2pad_blocked() || nt_overlay_input_blocked();\n                    if (!blocked && nt_rdr_pc_keys_active()) nt_rdr_pc_modifiers(e.keyCode, e.modifierFlags);\n                    if (nt_xcom_mouse_enabled() && (e.keyCode == 56 || e.keyCode == 60)) {\n                        bool shift_down = (e.modifierFlags & NSEventModifierFlagShift) != 0;\n                        if (!shift_down || !blocked) nt_xcom_mouse_feed_key(NT_XCOM_KEY_LSHIFT, shift_down);\n                    }\n                }\n                return e;\n            }];\n        }",
+          "new": "        if (nt_rdr_pc_keys_active() || nt_xcom_mouse_enabled() || nt_sb_kbm_active()) {\n            [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskFlagsChanged handler:^NSEvent *(NSEvent *e) {\n                if (e.window == win && g_in.kbd_on && !cp_blocks_input(g_cp.phase)) {\n                    bool blocked = s2pad_blocked() || nt_overlay_input_blocked();\n                    if (!blocked && nt_sb_kbm_active()) nt_sb_kbm_modifiers(e.modifierFlags);\n                    if (!blocked && nt_rdr_pc_keys_active()) nt_rdr_pc_modifiers(e.keyCode, e.modifierFlags);\n                    if (nt_xcom_mouse_enabled() && (e.keyCode == 56 || e.keyCode == 60)) {\n                        bool shift_down = (e.modifierFlags & NSEventModifierFlagShift) != 0;\n                        if (!shift_down || !blocked) nt_xcom_mouse_feed_key(NT_XCOM_KEY_LSHIFT, shift_down);\n                    }\n                }\n                return e;\n            }];\n        }"
+        }
+      ]
+    },
+    {
+      "file": "dm/games/settings.tsv",
+      "replacements": [
+        {
+          "old": "DM_JOY_MOUSE\ttoggle\t-\t1\tplatform:mac\tControls\tMouse (Joy-Con 2 Mouse)\tRoutes macOS mouse movement & clicks to Switch 2 Joy-Con 2 optical mouse (JCMS/Nmouse). Click window to capture, Esc to release.\tlevel=basic\n",
+          "new": "DM_SB_KBM\ttoggle\t-\t1\tplatform:mac\tControls\tPC mouse & keyboard\tUnlocks Stellar Blade's native UE4 PC mouse & keyboard (WASD, LMB/RMB attacks, Shift dodge, E parry, Space jump, 1-4 skills, raw mouse camera). DualSense works alongside.\tlevel=basic\nDM_JOY_MOUSE\ttoggle\t-\t0\tplatform:mac\tControls\tMouse (Joy-Con 2 Mouse)\tRoutes macOS mouse movement & clicks to Switch 2 Joy-Con 2 optical mouse (JCMS/Nmouse) when PC mouse & keyboard is off.\tlevel=basic\n"
+        }
+      ]
+    },
+    {
+      "file": "dm/games/settings.py",
+      "replacements": [
+        {
+          "old": "        if var == 'DM_JOY_MOUSE' and g.id != '0400341027E14000': continue\n",
+          "new": "        if var == 'DM_SB_KBM' and g.id != '0400341027E14000': continue\n        if var == 'DM_JOY_MOUSE' and g.id != '0400341027E14000': continue\n"
+        }
+      ]
+    },
+    {
+      "file": "dm/mac/Launcher.swift",
+      "replacements": [
+        {
+          "old": "    \"Mouse (Joy-Con 2 Mouse)\": \"Мышь (Joy-Con 2 Mouse)\",\n",
+          "new": "    \"PC mouse & keyboard\": \"ПК-управление (мышь и клавиатура)\",\n    \"Unlocks Stellar Blade's native UE4 PC mouse & keyboard (WASD, LMB/RMB attacks, Shift dodge, E parry, Space jump, 1-4 skills, raw mouse camera). DualSense works alongside.\": \"Включает встроенное ПК-управление UE4 в Stellar Blade (WASD, ЛКМ/ПКМ атаки, Shift уворот, E парирование, Пробел прыжок, 1–4 навыки, камера мышью). DualSense работает параллельно.\",\n    \"Mouse (Joy-Con 2 Mouse)\": \"Мышь (Joy-Con 2 Mouse)\",\n"
+        }
+      ]
+    }
+  ]
+}
