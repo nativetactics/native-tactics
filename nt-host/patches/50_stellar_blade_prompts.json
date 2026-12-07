@@ -6,6 +6,23 @@
   ],
   "additional_files": [
     {
+      "file": "dm/host/loader.c",
+      "replacements": [
+        {
+          "old": "#include \"nt_rdr_wheel_map.h\"\n",
+          "new": "#include \"nt_rdr_wheel_map.h\"\n#include \"nt_sb_prompts.h\"\n"
+        },
+        {
+          "old": "        install_key_page(m); undo_alias_cuts(m);\n        if (bl && mprotect(m->base + m->back_off, bl, PROT_READ | PROT_EXEC)) die(\"%s mprotect back patch\", m->name);\n",
+          "new": "        install_key_page(m); undo_alias_cuts(m);\n        if (!strcmp(m->name, \"main\") && nt_sb_prompts_parse_env(getenv(\"DM_SB_PROMPTS\"), DM_GAME_ID)) {\n            if (nt_sb_apply_confirm_back_patch(m->base, (size_t)m->text_end))\n                LOG(\"stellar-blade: ReverseOKCancel disabled (UI Confirm=Cross, Back=Circle; combat untouched)\");\n        }\n        if (bl && mprotect(m->base + m->back_off, bl, PROT_READ | PROT_EXEC)) die(\"%s mprotect back patch\", m->name);\n"
+        },
+        {
+          "old": "    memcpy(m->base, raw, sz); free(raw); install_key_page(m); undo_alias_cuts(m);\n    uint64_t rx = (m->text_end + 0x3FFF) & ~0x3FFFull;\n",
+          "new": "    memcpy(m->base, raw, sz); free(raw); install_key_page(m); undo_alias_cuts(m);\n    if (!strcmp(m->name, \"main\") && nt_sb_prompts_parse_env(getenv(\"DM_SB_PROMPTS\"), DM_GAME_ID)) {\n        if (nt_sb_apply_confirm_back_patch(m->base, (size_t)m->text_end))\n            LOG(\"stellar-blade: ReverseOKCancel disabled (UI Confirm=Cross, Back=Circle; combat untouched)\");\n    }\n    uint64_t rx = (m->text_end + 0x3FFF) & ~0x3FFFull;\n"
+        }
+      ]
+    },
+    {
       "file": "dm/gfx/nvn/nvn_mtl.m",
       "replacements": [
         {

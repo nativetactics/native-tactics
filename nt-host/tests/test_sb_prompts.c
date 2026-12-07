@@ -54,6 +54,11 @@ int main(void) {
     nt_sb_render_dualsense_bgra(buf, 256, 256, NT_SB_BTN_FACE_BOTTOM, NT_SB_STYLE_ITEM);
     free(buf);
 
+    /* 5. Verify ReverseOKCancel 4-word patcher bounds & exact-word guard */
+    assert(!nt_sb_apply_confirm_back_patch(NULL, 0));
+    uint8_t small[64] = {0};
+    assert(!nt_sb_apply_confirm_back_patch(small, sizeof(small)));
+
     printf("test_sb_prompts: ALL PASS (%zu icons verified)\n", NT_SB_SW2_ICON_COUNT);
     return 0;
 }
