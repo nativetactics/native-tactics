@@ -15,10 +15,10 @@
 #include <unistd.h>
 
 #ifndef OBS_MARIO_PACE_ENTRY
-#define OBS_MARIO_PACE_ENTRY 27
+#define OBS_MARIO_PACE_ENTRY 29
 #endif
 #ifndef OBS_MARIO_PACE_INTERVAL
-#define OBS_MARIO_PACE_INTERVAL 28
+#define OBS_MARIO_PACE_INTERVAL 30
 #endif
 
 enum { NT_MARIO_PACE_LOG_MAX = 20 };

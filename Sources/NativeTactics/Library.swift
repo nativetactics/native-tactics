@@ -1545,8 +1545,30 @@ final class LibraryStore: ObservableObject {
             if let open {
                 finish(open(url))
             } else {
-                NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration()) { app, _ in
-                    DispatchQueue.main.async { finish(app != nil) }
+                let targetStd = url.standardizedFileURL
+                if let running = NSWorkspace.shared.runningApplications.first(where: { $0.bundleURL?.standardizedFileURL == targetStd }) {
+                    running.activate(options: [])
+                    finish(true)
+                    return
+                }
+                let cfg = NSWorkspace.OpenConfiguration()
+                NSWorkspace.shared.openApplication(at: url, configuration: cfg) { app, _ in
+                    if app != nil {
+                        DispatchQueue.main.async { finish(true) }
+                        return
+                    }
+                    // Recover from macOS LaunchServices -10810 after ad-hoc re-signing by re-registering the bundle once.
+                    DispatchQueue.global(qos: .userInitiated).async {
+                        let lsreg = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+                        if FileManager.default.isExecutableFile(atPath: lsreg) {
+                            _ = Sh.run([lsreg, "-f", url.path], onLine: { _ in })
+                        }
+                        DispatchQueue.main.async {
+                            NSWorkspace.shared.openApplication(at: url, configuration: cfg) { retryApp, _ in
+                                DispatchQueue.main.async { finish(retryApp != nil) }
+                            }
+                        }
+                    }
                 }
             }
         }
