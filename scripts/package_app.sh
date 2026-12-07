@@ -36,7 +36,7 @@ if [ "${NATIVETACTICS_RELEASE_BUILD:-0}" = 1 ] && [ -f scripts/sparkle-release.e
   source scripts/sparkle-release.env
 fi
 sparkle="${NT_SPARKLE_DIST:-}"
-app_version="${NT_APP_VERSION:-0.4.23}"
+app_version="${NT_APP_VERSION:-0.4.24}"
 if [ -n "$sparkle${NT_SPARKLE_FEED_URL:-}${NT_SPARKLE_PUBLIC_KEY:-}" ]; then
   : "${NT_SPARKLE_DIST:?Set to the verified official Sparkle distribution directory}"
   : "${NT_SPARKLE_FEED_URL:?Set an HTTPS appcast URL}"
