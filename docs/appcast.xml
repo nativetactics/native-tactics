@@ -4,17 +4,17 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <channel>
         <title>Native Tactics</title>
         <item>
-            <title>0.4.24</title>
-            <pubDate>Mon, 07 Dec 2026 12:22:40 +1000</pubDate>
-            <link>https://github.com/nativetactics/native-tactics/releases/tag/v0.4.24</link>
-            <sparkle:version>0.4.24</sparkle:version>
-            <sparkle:shortVersionString>0.4.24</sparkle:shortVersionString>
+            <title>0.4.25</title>
+            <pubDate>Wed, 09 Dec 2026 09:26:09 +1000</pubDate>
+            <link>https://github.com/nativetactics/native-tactics/releases/tag/v0.4.25</link>
+            <sparkle:version>0.4.25</sparkle:version>
+            <sparkle:shortVersionString>0.4.25</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
             <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <enclosure url="https://github.com/nativetactics/native-tactics/releases/download/v0.4.24/Native-Tactics-v0.4.24.zip" length="7994103" type="application/octet-stream" sparkle:edSignature="aKv7RZAlmc1nVB2D9z6IMVJg8kZYNbdDgmdQAWljN1ZvjfUord4p4B2MNaynaehoVBsXYq91nvO2F5n8JL5WDg=="></enclosure>
+            <enclosure url="https://github.com/nativetactics/native-tactics/releases/download/v0.4.25/Native-Tactics-v0.4.25.zip" length="8017069" type="application/octet-stream" sparkle:edSignature="ohKwbrjjj2m3OldxyHM3jXHLEtKG1tLyG7eiC7a3dpafZwcPWzqt4HDbNUSRDZ0CV8FuUoTVmApm5zA8GiC3Dw=="></enclosure>
         </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: 69eDWvhQbtZE6Epe80pKUFIFRColSVjfkkkf1/kvYXSBYjHRIcJqsR4UpxSaM8s/ri7nQjQl+qH5MAHp+iteBw==
+edSignature: 48fInp1ed6B6YDEIPt66F+MtfTH3h5onZKPviVfSzlWsTcVckpyLLNnIwDINcDkHbbx8rsCWb0+B55S9ZWShBQ==
 length: 1247
 -->
