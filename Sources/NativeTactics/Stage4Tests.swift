@@ -104,16 +104,79 @@ enum Stage4Tests {
             test -f "$1" && test -f "$2/a.nca" && test ! -e "$2/a.nca.enc" && test -f "$NT_TEST_TITLE" || exit 90
             test "$(stat -f %Lp "$1")" = 600 && test "$(stat -f %Lp "$2/a.nca")" = 600 && test "$(stat -f %Lp "$2")" = 700 || exit 91
             printf '%s\n' "$1" "$2" "$NT_TEST_TITLE" > '\(marker.path)'
+            printf '%s' 'synthetic-engine-output'
             exit 17
             """
             try SecureStore.atomic(Data(script.utf8), to: engineDir.appendingPathComponent("probe.sh"))
-            let manifest: [String: Any] = ["id":"secure-probe", "name":"Probe", "default_path":engineDir.path, "check_file":"probe.sh", "command":["/bin/sh", "{engine}/probe.sh"], "options":["keys":["{keys}"], "firmware":["{firmware}"]], "titles":[], "title_keys_env":"NT_TEST_TITLE"]
+            let manifest: [String: Any] = ["id":"secure-probe", "name":"Probe", "default_path":engineDir.path, "check_file":"probe.sh", "command":["/bin/sh", "{engine}/probe.sh"], "options":["keys":["{keys}"], "firmware":["{firmware}"], "out":["{out}"]], "titles":[], "title_keys_env":"NT_TEST_TITLE"]
             let engine = try JSONDecoder().decode(EngineManifest.self, from: CloudSync.json(manifest))
             let request = BuildRequest(keys: Setup.keysPath, titleKeys: Setup.titleKeysPath, firmware: Setup.firmwareDir.path, base: "synthetic", outDir: tmp.appendingPathComponent("build-output").path, appName: "Probe", work: tmp.appendingPathComponent("build-work").path, compat: .experimental(engine))
-            let buildResult = Builder().run(request) { _, _ in }
+            var preflight = request; preflight.keys = ""
+            let early = Builder()
+            var earlyLines: [String] = []
+            let earlyResult = early.run(preflight) { line, _ in earlyLines.append(line) }
+            let earlyLog = early.lastLogURL.flatMap { try? String(contentsOf: $0, encoding: .utf8) }
+            check("build log preserves preflight failure before invoking an engine",
+                  earlyResult == 2 && !fm.fileExists(atPath: marker.path)
+                  && earlyLines.last?.contains("prod.keys") == true && earlyLog == earlyLines.joined(separator: "\n") + "\n")
+            let builder = Builder()
+            var buildLines: [String] = []
+            let buildResult = builder.run(request) { line, _ in buildLines.append(line) }
+            let buildLog = builder.lastLogURL.flatMap { try? String(contentsOf: $0, encoding: .utf8) }
+            check("build log preserves the final engine fragment and wrapper failure",
+                  buildLines.suffix(2).first == "synthetic-engine-output" && buildLines.last?.contains("17)") == true
+                  && buildLog == buildLines.joined(separator: "\n") + "\n")
+            check("build attempts keep independent log files",
+                  early.lastLogURL != nil && builder.lastLogURL != nil && early.lastLogURL != builder.lastLogURL)
             check("secure build consumes decrypted keys title and firmware", buildResult == 17 && fm.fileExists(atPath: marker.path))
             let consumed = try String(contentsOf: marker).split(separator: "\n").map(String.init)
             check("secure build failure cleans decrypted inputs", consumed.count == 3 && consumed.allSatisfy { !fm.fileExists(atPath: $0) })
+            do {
+                let pipeTest = tmp.appendingPathComponent("cancel-build-pipe")
+                try fm.createDirectory(at: pipeTest, withIntermediateDirectories: true)
+                let exitEngine = pipeTest.appendingPathComponent("exit-engine")
+                let releaseHelper = pipeTest.appendingPathComponent("release-helper")
+                let statusFile = pipeTest.appendingPathComponent("status")
+                let stagingFile = pipeTest.appendingPathComponent("staging-path")
+                let inheritedPipe = """
+                #!/bin/sh
+                wait_for() {
+                    ticks=0
+                    while [ ! -f "$1" ] && [ "$ticks" -lt 100 ]; do
+                        /bin/sleep 0.1
+                        ticks=$((ticks + 1))
+                    done
+                }
+                /bin/mkdir -p "$3" || exit 92
+                wait_for '\(releaseHelper.path)' &
+                printf '%s' terminal-fragment
+                printf '%s' "$3" > '\(stagingFile.path)'
+                wait_for '\(exitEngine.path)'
+                exit 0
+                """
+                try SecureStore.atomic(Data(inheritedPipe.utf8), to: engineDir.appendingPathComponent("probe.sh"))
+                let cancelledBuild = Builder()
+                let finished = DispatchSemaphore(value: 0)
+                DispatchQueue.global().async {
+                    let status = cancelledBuild.run(request) { _, _ in }
+                    try? String(status).write(to: statusFile, atomically: true, encoding: .utf8)
+                    finished.signal()
+                }
+                let started = waitUntil { cancelledBuild.process != nil && fm.fileExists(atPath: stagingFile.path) }
+                try SecureStore.atomic(Data(), to: exitEngine)
+                let engineExited = started && waitUntil { cancelledBuild.process == nil }
+                cancelledBuild.cancel()
+                let prompt = finished.wait(timeout: .now() + 2) == .success
+                try SecureStore.atomic(Data(), to: releaseHelper)
+                if !prompt { _ = finished.wait(timeout: .now() + 2) }
+                let status = try? String(contentsOf: statusFile, encoding: .utf8)
+                let staging = try? String(contentsOf: stagingFile, encoding: .utf8)
+                let log = cancelledBuild.lastLogURL.flatMap { try? String(contentsOf: $0, encoding: .utf8) }
+                check("build cancellation frees the wizard while a helper still owns its pipe",
+                      engineExited && prompt && status == "15"
+                      && log?.hasSuffix("terminal-fragment\n" + L.t("Cancelled", "Отменено") + "\n") == true
+                      && staging.map { !$0.isEmpty && !fm.fileExists(atPath: $0) } == true && !fm.fileExists(atPath: request.outApp))
+            }
             check("secure missing item deleted", SecureStore.deleteKey())
             check("secure missing key reports choose again", Setup.keysProblem() != nil && fm.fileExists(atPath: stored.path))
             check("secure missing key never regenerated", (try? SecureStore.key(create: true)) == nil)

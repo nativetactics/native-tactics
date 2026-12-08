@@ -907,12 +907,17 @@ enum SelfTest {
             let m = WizardModel()
             m.log = ["alpha", "beta"]
             m.logURL = logFile
-            // Prefer file contents when logURL is set (same rule as WizardModel.copyLog).
-            let fromFile = (try? String(contentsOf: logFile, encoding: .utf8)) ?? ""
+            let fromFile = WizardModel.buildLogText(at: logFile, incomplete: false, visible: m.log.joined(separator: "\n"))
             check("copyLog prefers log file contents", fromFile.contains("line1") && fromFile.contains("line2") && m.logURL != nil)
             m.logURL = nil
-            let fromMem = m.log.joined(separator: "\n")
+            let fromMem = WizardModel.buildLogText(at: nil, incomplete: false, visible: m.log.joined(separator: "\n"))
             check("copyLog falls back to in-memory log", fromMem.contains("alpha") && fromMem.contains("beta"))
+            let partial = WizardModel.buildLogText(at: logFile, incomplete: true, visible: "final failure")
+            check("incomplete build log retains the file prefix and final failure",
+                  partial.hasPrefix(fromFile) && partial.contains("build log incomplete") && partial.hasSuffix("final failure"))
+            let completeInWindow = fromFile + (fromFile.hasSuffix("\n") ? "" : "\n") + "final failure"
+            check("incomplete file does not duplicate a complete visible log",
+                  WizardModel.buildLogText(at: logFile, incomplete: true, visible: completeInWindow) == completeInWindow)
             // Best-effort pasteboard exercise when the environment allows it.
             m.logURL = logFile; m.copyLog()
             m.logURL = nil; m.copyLog()

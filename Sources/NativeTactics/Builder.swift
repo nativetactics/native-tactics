@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 
 struct BuildRequest {
     var keys: String; var titleKeys: String?; var firmware: String?
@@ -66,7 +67,10 @@ enum BuildError: Error, CustomStringConvertible {
 /// Runs the engine's build command as a subprocess; streams each output line with the current progress (0…1).
 final class Builder {
     private var _process: Process?
-    private(set) var lastLogURL: URL?
+    private let logLock = NSLock()
+    private var _logFile: (url: URL?, incomplete: Bool) = (nil, false)
+    var logFile: (url: URL?, incomplete: Bool) { logLock.withLock { _logFile } }
+    var lastLogURL: URL? { logFile.url }
     /// Shared with `cancel()` so GUI cancel cannot race the publish boundary (R49).
     /// Held only for short state transitions — never across filesystem publish I/O.
     private let cancelLock = NSLock()
@@ -311,12 +315,37 @@ final class Builder {
     /// Blocking; call off the main thread. Returns the exit status.
     /// Builds into a staging .app; on success publishes into outApp (failed builds never replace a working app).
     func run(_ r: BuildRequest, onLine: @escaping (String, Double?) -> Void) -> Int32 {
+        let logURL = Paths.sub("logs").appendingPathComponent("build-\(Int(Date().timeIntervalSince1970))-\(UUID().uuidString).log")
+        let created = FileManager.default.createFile(atPath: logURL.path, contents: nil, attributes: [.posixPermissions: 0o600])
+        var log = created ? (try? FileHandle(forWritingTo: logURL)) : nil
+        logLock.withLock { _logFile = (log == nil ? nil : logURL, log == nil) }
+        defer {
+            logLock.withLock {
+                do { try log?.close() } catch { _logFile.incomplete = true }
+                log = nil
+            }
+        }
+
+        func report(_ line: String, _ progress: Double?) {
+            logLock.withLock {
+                guard let handle = log else { return }
+                do { try handle.write(contentsOf: Data((line + "\n").utf8)) }
+                catch {
+                    try? handle.close()
+                    log = nil
+                    _logFile.incomplete = true
+                }
+            }
+            onLine(line, progress)
+        }
+
+        if lastLogURL != nil { report(L.t("log: \(logURL.path)", "журнал: \(logURL.path)"), nil) }
         if r.keys.isEmpty {
             if !r.keysOptional {
-                onLine(L.t("ERROR: prod.keys are required", "ОШИБКА: нужны prod.keys"), nil)
+                report(L.t("ERROR: prod.keys are required", "ОШИБКА: нужны prod.keys"), nil)
                 return 2
             }
-            return runPlain(r, onLine: onLine)
+            return runPlain(r, onLine: report)
         }
         do {
             let inputs = [r.keys] + (r.titleKeys.map { [$0] } ?? []) + (r.firmware.map { [$0] } ?? [])
@@ -324,9 +353,9 @@ final class Builder {
                 var request = r; request.keys = plain[0]; var i = 1
                 if r.titleKeys != nil { request.titleKeys = plain[i]; i += 1 }
                 if r.firmware != nil { request.firmware = plain[i] }
-                return runPlain(request, onLine: onLine)
+                return runPlain(request, onLine: report)
             }
-        } catch { onLine("[stm-secure] " + error.localizedDescription, nil); return 2 }
+        } catch { report("[stm-secure] " + error.localizedDescription, nil); return 2 }
     }
     private func runPlain(_ r: BuildRequest, onLine: @escaping (String, Double?) -> Void) -> Int32 {
         var staged = r
@@ -350,10 +379,6 @@ final class Builder {
         do { cmd = try Builder.command(staged, scratch: scratch) } catch { onLine("ERROR: \(error)", nil); return 2 }
         try? FileManager.default.createDirectory(atPath: r.outDir, withIntermediateDirectories: true)
         BuildHints.removeStaging(staging)
-        let logURL = Paths.sub("logs").appendingPathComponent("build-\(Int(Date().timeIntervalSince1970)).log")
-        lastLogURL = logURL
-        FileManager.default.createFile(atPath: logURL.path, contents: nil)
-        let log = try? FileHandle(forWritingTo: logURL)
         let useJSON = r.compat.engine?.usesJSONProgress == true
         let rules = (r.compat.engine?.progress ?? []).compactMap { rule -> (NSRegularExpression, Double)? in
             (try? NSRegularExpression(pattern: rule.regex)).map { ($0, rule.value) }
@@ -363,12 +388,11 @@ final class Builder {
         p.environment = cmd.env; p.currentDirectoryURL = URL(fileURLWithPath: cmd.cwd)
         let pipe = Pipe(); p.standardOutput = pipe; p.standardError = pipe
         onLine("$ " + ([cmd.exe] + cmd.args).map { $0.contains(" ") ? "'\($0)'" : $0 }.joined(separator: " "), 0)
-        onLine(L.t("log: \(logURL.path)", "журнал: \(logURL.path)"), nil)
         onLine(L.t("staging: \(staging) → \(r.outApp)", "staging: \(staging) → \(r.outApp)"), nil)
         var buffer = Data(); var progressState = NxNativeProgress.State(); var progress = 0.0
         let lock = NSLock()
+        var drained = false
         func emit(_ line: String) {
-            log?.write((line + "\n").data(using: .utf8)!)
             if useJSON {
                 if let v = NxNativeProgress.apply(line, state: &progressState) { progress = v }
             } else {
@@ -376,35 +400,62 @@ final class Builder {
             }
             onLine(line, progress)
         }
-        pipe.fileHandleForReading.readabilityHandler = { h in
-            let d = h.availableData
-            lock.lock(); defer { lock.unlock() }
-            if d.isEmpty { return }
-            buffer.append(d)
+        func consume(_ data: Data) {
+            buffer.append(data)
             while let nl = buffer.firstIndex(of: 0x0a) {
                 let line = String(decoding: buffer[buffer.startIndex..<nl], as: UTF8.self)
                 buffer.removeSubrange(buffer.startIndex...nl)
                 emit(line)
             }
         }
-        do { try p.run() } catch { onLine("ERROR: \(error)", nil); BuildHints.removeStaging(staging); return 2 }
-        // Register under cancelLock; if cancel() already won the race, terminate immediately.
-        if !attachProcess(p) {
-            p.terminate()
-            p.waitUntilExit()
-            pipe.fileHandleForReading.readabilityHandler = nil
-            BuildHints.removeStaging(staging)
-            onLine(L.t("Cancelled", "Отменено"), nil)
-            try? log?.close()
-            return 15
+        pipe.fileHandleForReading.readabilityHandler = { h in
+            lock.lock(); defer { lock.unlock() }
+            guard !drained else { return }
+            consume(h.availableData)
         }
+        do { try p.run() } catch {
+            pipe.fileHandleForReading.readabilityHandler = nil
+            onLine("ERROR: \(error)", nil)
+            BuildHints.removeStaging(staging)
+            return 2
+        }
+        // Register under cancelLock; if cancel() already won the race, terminate immediately.
+        let attached = attachProcess(p)
+        if !attached { p.terminate() }
         p.waitUntilExit()
         process = nil
         pipe.fileHandleForReading.readabilityHandler = nil
-        let rest = pipe.fileHandleForReading.readDataToEndOfFile()
-        lock.lock(); buffer.append(rest)
-        if !buffer.isEmpty { for l in String(decoding: buffer, as: UTF8.self).split(separator: "\n") { emit(String(l)) } }
+        lock.lock()
+        drained = true
         lock.unlock()
+        // A helper can retain stdout after the engine exits. On cancellation, make
+        // one last bounded read of ready bytes without waiting for the helper's EOF.
+        var output = pollfd(fd: pipe.fileHandleForReading.fileDescriptor, events: Int16(POLLIN), revents: 0)
+        var bytes = [UInt8](repeating: 0, count: 64 * 1024)
+        while true {
+            let stopping = cancelled
+            let ready = poll(&output, 1, stopping ? 0 : 100)
+            if ready == 0 {
+                if stopping { break }
+                continue
+            }
+            if ready < 0 {
+                if errno == EINTR && !stopping { continue }
+                break
+            }
+            guard output.revents & Int16(POLLIN | POLLHUP) != 0 else { break }
+            let count = read(output.fd, &bytes, bytes.count)
+            if count < 0 && errno == EINTR && !stopping { continue }
+            guard count > 0 else { break }
+            consume(Data(bytes.prefix(count)))
+            if stopping { break }
+        }
+        if !buffer.isEmpty { emit(String(decoding: buffer, as: UTF8.self)) }
+        if cancelled {
+            BuildHints.removeStaging(staging)
+            onLine(L.t("Cancelled", "Отменено"), nil)
+            return 15
+        }
         var status = p.terminationStatus
         let proceed = !cancelled
         if status == 0, engineID == "nxnative", proceed {
@@ -446,7 +497,6 @@ final class Builder {
             BuildHints.removeStaging(staging)
             onLine(cancelled ? L.t("Cancelled", "Отменено") : L.t("Build failed (exit \(status)); see the log above", "Сборка не удалась (код \(status)); смотрите журнал выше"), nil)
         }
-        try? log?.close()
         return status
     }
     func cancel() {
