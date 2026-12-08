@@ -6,7 +6,7 @@
 
 Native Tactics is a macOS wizard and game launcher that builds standalone native Mac `.app` bundles from Switch 1 (`.nsp`/`.xci`/`.nsz`/`.xcz`) and Switch 2 (`.nup` / unpacked dump) game dumps you already own. **[seedds/nxnative](https://github.com/seedds/nxnative) (MIT License, Metal 4) is the default build engine** across all Switch 1 and Switch 2 titles, with one-click engine installation/updating and bundled `nt-host` patches in **Settings → Engines**.
 
-It provides a local game library with **All Games / Switch 1 / Switch 2** filtering, shortcuts, custom achievements, one-click save import, signed in-app updates (Sparkle), offline diagnostic reports, and optional save/achievement sync through iCloud Drive and Google Drive for Desktop. Keys and firmware stay on your Mac by default in a Keychain-backed encrypted store (AES-256-GCM). For multi-Mac setups there is an optional client-side vault: PBKDF2-HMAC-SHA256 (600,000 iterations) + AES-256-GCM, with a master passphrase of at least 12 characters.
+It provides a local game library with **All Games / Switch 1 / Switch 2** filtering, shortcuts, custom achievements, one-click save import, signed in-app updates (Sparkle), offline diagnostic reports, and optional save/achievement sync through iCloud Drive and Google Drive for Desktop. Keys and firmware stay on your Mac by default. For multi-Mac setups, an optional encrypted vault with a master passphrase.
 
 ![Native Tactics Library](docs/library-preview.png)
 
@@ -20,13 +20,13 @@ Support / Поддержать: [Boosty](https://boosty.to/nativetactics)
 
 Download the [`.dmg` or `.zip`](https://github.com/nativetactics/native-tactics/releases/latest) from GitHub Releases, or install with Homebrew below.
 
-- **One-click `nxnative` engine setup** (**Settings → Engines**): downloads the pinned compatible `seedds/nxnative` revision, applies the bundled `nt-host` patch layer automatically, supports auto-detection and ~2-second patch refreshes.
+- **One-click `nxnative` engine setup** (**Settings → Engines**): downloads the pinned compatible `seedds/nxnative` revision, applies the bundled `nt-host` patch layer automatically, supports auto-detection.
 - **Verified Switch 2 title on `nxnative`:**
-  - **Stellar Blade Complete Edition** (`0400341027E14000`, Switch 2 `.nup`): **60 fps** on Apple Silicon, UE4 PC High (`1080p`) / PC Ultra (`1440p`) graphics preset (`DM_SB_QUALITY`), and macOS Mouse → Switch 2 Joy-Con 2 Mouse bridge (`DM_JOY_MOUSE`).
+  - **Stellar Blade Complete Edition** (`0400341027E14000`, Switch 2 `.nup`): **60 fps** on Apple Silicon, UE4 PC High (`1080p`) / PC Ultra (`1440p`) graphics preset, and macOS Mouse → Switch 2 Joy-Con 2 Mouse bridge.
 - **Verified Switch 1 titles on `nxnative` (all built & smoke-tested as standalone Mac `.app`s):**
   - **Mario + Rabbids Kingdom Battle** & **Sparks of Hope**: **60 fps**, 1080p/1440p, native mouse & keyboard + trackpad scroll, DualSense.
   - **Red Dead Redemption** (1.0.7): **60 fps**, native Render scale (`0.5×–1.5×`), PC mouse & keyboard (look/aim, menus, weapon wheel, map), dynamic DualSense/KBM prompts ([demo](https://youtu.be/B77meSEGNVI)).
-  - **XCOM 2 Collection** (`p0`/`p1`/`p2` War of the Chosen): multi-program Mac `.app` with native PC mouse & keyboard (`DM_XCOM_MOUSE`).
+  - **XCOM 2 Collection** (`p0`/`p1`/`p2` War of the Chosen): multi-program Mac `.app` with native PC mouse & keyboard.
   - **NARUTO X BORUTO Ultimate Ninja STORM CONNECTIONS** (EU 1.7.0): **60 fps**, `720p/900p/1080p` Render scale, DualSense haptics/touchpad/lightbar, live PlayStation/KBM/Switch prompts & menu confirm toggle.
   - **Astral Chain**, **Bayonetta 3**, **NieR:Automata**, **Super Smash Bros. Ultimate**: built, signed, and smoke-verified on `nxnative`.
 - **One-click save import** (`Saves ▸`): JKSV, Checkpoint, a Ryujinx save folder or a `.zip`, with an automatic backup of your current save.
@@ -40,7 +40,7 @@ Download the [`.dmg` or `.zip`](https://github.com/nativetactics/native-tactics/
 ### Credits & Upstream Projects
 - **[seedds/nxnative](https://github.com/seedds/nxnative)** (MIT License) — primary native Switch / Switch 2 runtime & Metal 4 translation engine.
 - **[ly05010419/MacNativeGames](https://github.com/ly05010419/MacNativeGames)** (MIT License) — legacy engine integration and engine overlay base.
-- **[fxgl/steamac](https://github.com/fxgl/steamac)** — inspiration for engineering practices implemented from scratch in Swift/Python (content-based `.inputs.json` build receipts, `Localizable.xcstrings` validation, `GamePerfStats`, Liquid Glass `AppIcon.icon`, offline scrubbed diagnostic reports).
+- **[fxgl/steamac](https://github.com/fxgl/steamac)** — inspiration for engineering practices, implemented from scratch.
 - **Kenney** — replacement controller/keyboard glyphs (see `Kenney-License.txt` inside the glyph folder).
 
 ### Install with Homebrew

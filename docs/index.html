@@ -50,9 +50,7 @@
     body {
       margin: 0;
       font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Segoe UI", sans-serif;
-      background: radial-gradient(circle at 20% 0%, rgba(10,132,255,0.12), transparent 45%),
-                  radial-gradient(circle at 80% 10%, rgba(94,92,230,0.10), transparent 40%),
-                  var(--bg);
+      background: var(--bg);
       color: var(--text);
       line-height: 1.55;
       -webkit-font-smoothing: antialiased;
@@ -200,11 +198,6 @@
         </a>
       </div>
 
-      <p class="subtitle" style="margin-top: 18px; margin-bottom: 0;">
-        <span data-lang="en"><strong>Current build: <a href="https://github.com/nativetactics/native-tactics/releases/latest">v0.4.24</a></strong> — <strong>nxnative</strong> is the default engine for Switch 1 and Switch 2. <strong>10 verified games</strong>, including <strong>Stellar Blade Complete Edition</strong> (Switch 2, 60 fps). One-click engine setup, Switch 1/Switch 2 library tabs, fast host-only update, a <code>romfs-overlay</code> mod manager, and signed in-app updates. Watch the <a href="https://youtu.be/B77meSEGNVI">RDR demo</a>.</span>
-        <span data-lang="ru"><strong>Текущая сборка: <a href="https://github.com/nativetactics/native-tactics/releases/latest">v0.4.24</a></strong> — <strong>nxnative</strong> — движок по умолчанию для Switch 1 и Switch 2. <strong>10 проверенных игр</strong>, включая <strong>Stellar Blade Complete Edition</strong> (Switch 2, 60 fps). Установка движка в один клик, вкладки Switch 1/Switch 2, быстрое обновление хоста, менеджер модов <code>romfs-overlay</code> и обновления внутри приложения. Смотрите <a href="https://youtu.be/B77meSEGNVI">демо RDR</a>.</span>
-      </p>
-
       <div class="code-box">
         <code id="brew-cmd">brew install --cask nativetactics/tap/native-tactics</code>
         <button class="copy-btn" type="button" onclick="copyBrew()">
@@ -225,8 +218,8 @@
 
     <div class="notice">
       <p>
-        <span data-lang="en"><strong>Status:</strong> <strong>seedds/nxnative</strong> is the default build path for Switch 1 and Switch 2 dumps. <strong>10 games are verified</strong> on nxnative, including Switch 2 <em>Stellar Blade Complete Edition</em> at 60 fps. LAN Remote Play is still in development. Native Tactics is listed among nxnative’s <a href="https://github.com/seedds/nxnative#community-front-ends">Community front ends</a>. Found a bug or have an idea? Please post in <a href="https://www.reddit.com/r/NativeTactics">r/NativeTactics</a> or open a GitHub Issue — you can attach a scrubbed offline report from <em>Settings → General → Diagnostics → Collect Diagnostic Report…</em> <strong>Community:</strong> <a href="https://www.reddit.com/r/NativeTactics">r/NativeTactics</a> — tester feedback and bug reports.</span>
-        <span data-lang="ru"><strong>Статус:</strong> <strong>seedds/nxnative</strong> — путь сборки по умолчанию для дампов Switch 1 и Switch 2. <strong>Проверены 10 игр</strong> на nxnative, включая Switch 2 <em>Stellar Blade Complete Edition</em> при 60 fps. Сетевая игра по LAN ещё в разработке. Native Tactics входит в список <a href="https://github.com/seedds/nxnative#community-front-ends">Community front ends</a> у nxnative. Нашли баг или есть предложение? Напишите в <a href="https://www.reddit.com/r/NativeTactics">r/NativeTactics</a> или в GitHub Issues — удобно приложить очищенный офлайн-отчёт из <em>Settings → General → Diagnostics → Collect Diagnostic Report…</em> <strong>Сообщество:</strong> <a href="https://www.reddit.com/r/NativeTactics">r/NativeTactics</a> — отзывы тестеров и сообщения об ошибках.</span>
+        <span data-lang="en">LAN Remote Play is still in development. Bug reports and ideas: <a href="https://www.reddit.com/r/NativeTactics/">r/NativeTactics</a> or <a href="https://github.com/nativetactics/native-tactics/issues">GitHub Issues</a>.</span>
+        <span data-lang="ru">Сетевая игра по LAN ещё в разработке. Сообщения об ошибках и идеи: <a href="https://www.reddit.com/r/NativeTactics/">r/NativeTactics</a> или <a href="https://github.com/nativetactics/native-tactics/issues">GitHub Issues</a>.</span>
       </p>
       <a class="btn btn-secondary" href="https://github.com/nativetactics/native-tactics/issues">
         <span data-lang="en">Report Bug / Suggest</span>
@@ -238,8 +231,8 @@
       <div class="card">
         <h3><span data-lang="en">Metal 4 Native Apps</span><span data-lang="ru">Нативные .app на Metal 4</span></h3>
         <p>
-          <span data-lang="en"><strong>seedds/nxnative</strong> is the default engine for Switch 1 and Switch 2, with optional MacNativeGames support. 10 titles are verified as standalone Mac apps, including Switch 2 Stellar Blade Complete Edition at 60 fps.</span>
-          <span data-lang="ru"><strong>seedds/nxnative</strong> — движок по умолчанию для Switch 1 и Switch 2, плюс опциональная поддержка MacNativeGames. 10 игр проверены как автономные приложения Mac, включая Switch 2 Stellar Blade Complete Edition при 60 fps.</span>
+          <span data-lang="en">Native Mac apps built with <strong>seedds/nxnative</strong> (Metal 4) for Switch 1 and Switch 2, with optional MacNativeGames support.</span>
+          <span data-lang="ru">Нативные приложения Mac, собранные на <strong>seedds/nxnative</strong> (Metal 4) для Switch 1 и Switch 2, плюс опциональная поддержка MacNativeGames.</span>
         </p>
       </div>
       <div class="card">
@@ -268,15 +261,15 @@
       <div class="card">
         <h3><span data-lang="en">One-click Engine &amp; Updates</span><span data-lang="ru">Движок и обновления в один клик</span></h3>
         <p>
-          <span data-lang="en">Install or update nxnative from <em>Settings → Engines</em>, with automatic nt-host patches and a ~2-second patch refresh. A fast host-only update rebuilds the host in about 15 seconds without a shader rebuild. Signed in-app updates (Sparkle) install from inside the app.</span>
-          <span data-lang="ru">Установка и обновление nxnative в <em>Настройки → Движки</em>, с автоматическими патчами nt-host и перепатчиванием за ~2 секунды. Быстрое обновление хоста пересобирает его примерно за 15 секунд без пересборки шейдеров. Подписанные обновления (Sparkle) ставятся из приложения.</span>
+          <span data-lang="en">Install or update the nxnative engine from Settings → Engines. App updates install from inside the app.</span>
+          <span data-lang="ru">Установка или обновление движка nxnative в Настройки → Движки. Обновления приложения устанавливаются из самого приложения.</span>
         </p>
       </div>
       <div class="card">
-        <h3><span data-lang="en">Library Tabs &amp; Mods</span><span data-lang="ru">Вкладки библиотеки и моды</span></h3>
+        <h3><span data-lang="en">Mods</span><span data-lang="ru">Моды</span></h3>
         <p>
-          <span data-lang="en">Filter the library with All Games, Switch 1, and Switch 2 tabs. Each nxnative game card has a <code>romfs-overlay</code> mod manager to open the mods folder and enable or disable mods.</span>
-          <span data-lang="ru">Фильтр библиотеки: Все игры, Switch 1 и Switch 2. В карточке каждой игры на nxnative есть менеджер модов <code>romfs-overlay</code>: открыть папку модов, включить или выключить мод.</span>
+          <span data-lang="en">Each game card has a mods menu: open the mods folder, or enable and disable mods.</span>
+          <span data-lang="ru">В карточке каждой игры есть меню модов: открыть папку модов, включить или выключить моды.</span>
         </p>
       </div>
     </div>
