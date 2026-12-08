@@ -323,6 +323,7 @@ final class WizardModel: ObservableObject {
     @Published var appName = ""
     @Published var log: [String] = []
     @Published var logURL: URL?
+    private var incompleteLogFile = false
     @Published var progress = 0.0
     @Published var buildHint: String? = nil
     @Published var building = false
@@ -971,6 +972,8 @@ final class WizardModel: ObservableObject {
         guard let r = cachedRequest ?? computeRequest(), activeInspectTokens.isEmpty, !inspectPending else { return }
         Prefs.outputDir = outDir
         log = []; logURL = nil; progress = 0; result = nil; buildHint = nil; building = true
+        incompleteLogFile = false
+        showBuildLog = false
         lastBuiltAppURL = nil
         bumpLogRevision()
         let builtURL = URL(fileURLWithPath: r.outApp)
@@ -985,7 +988,9 @@ final class WizardModel: ObservableObject {
                         self.log += chunk
                         self.trimLog(&self.log)
                         self.bumpLogRevision()
-                        if self.logURL == nil { self.logURL = b.lastLogURL }
+                        let file = b.logFile
+                        self.incompleteLogFile = file.incomplete
+                        self.logURL = file.url
                         self.progress = pp
                     }
                 }
@@ -994,27 +999,39 @@ final class WizardModel: ObservableObject {
                 self.log += pending
                 self.trimLog(&self.log)
                 self.bumpLogRevision()
-                self.logURL = b.lastLogURL
+                let file = b.logFile
+                self.incompleteLogFile = file.incomplete
+                self.logURL = file.url
                 self.progress = status == 0 ? 1 : lastP
                 self.result = status
                 self.building = false
                 if status == 0 { self.lastBuiltAppURL = builtURL }
                 self.library.reload()
                 if status != 0 {
-                    self.showBuildLog = true
                     self.buildHint = BuildHints.classify(log: self.log, status: status, cancelled: b.cancelled)
                 }
             }
         }
     }
 
+    static func buildLogText(at url: URL?, incomplete: Bool, visible: String) -> String {
+        let data = url.flatMap { try? Data(contentsOf: $0) } ?? Data()
+        if !incomplete {
+            return (data.isEmpty ? nil : String(data: data, encoding: .utf8)) ?? visible
+        }
+        let prefix = String(decoding: data, as: UTF8.self)
+        if !prefix.isEmpty && (visible.hasPrefix(prefix) || prefix == visible + "\n") { return visible }
+        let boundary = "[build log incomplete; retained window output follows]\n"
+        let separator = prefix.isEmpty || prefix.hasSuffix("\n") ? "" : "\n"
+        return prefix + separator + boundary + visible
+    }
+
     func copyLog() {
         let url = logURL
+        let incomplete = incompleteLogFile
         let fallback = log.joined(separator: "\n")
         DispatchQueue.global(qos: .utility).async {
-            let text: String
-            if let u = url, let s = try? String(contentsOf: u, encoding: .utf8), !s.isEmpty { text = s }
-            else { text = fallback }
+            let text = Self.buildLogText(at: url, incomplete: incomplete, visible: fallback)
             guard !text.isEmpty else { return }
             DispatchQueue.main.async {
                 NSPasteboard.general.clearContents()
@@ -1024,15 +1041,14 @@ final class WizardModel: ObservableObject {
     }
     func saveLog() {
         let url = logURL
+        let incomplete = incompleteLogFile
         let fallback = log.joined(separator: "\n")
         let suggested = logURL?.lastPathComponent ?? "build.log"
         let p = NSSavePanel(); p.nameFieldStringValue = suggested
         p.allowedContentTypes = [.plainText]
         guard p.runModal() == .OK, let dest = p.url else { return }
         DispatchQueue.global(qos: .utility).async { [weak self] in
-            let text: String
-            if let u = url, let s = try? String(contentsOf: u, encoding: .utf8), !s.isEmpty { text = s }
-            else { text = fallback }
+            let text = Self.buildLogText(at: url, incomplete: incomplete, visible: fallback)
             do {
                 try text.write(to: dest, atomically: true, encoding: .utf8)
             } catch {

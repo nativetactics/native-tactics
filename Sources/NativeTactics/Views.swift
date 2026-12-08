@@ -74,7 +74,9 @@ struct LibraryView: View {
             if m.showingBuild {
                 HSplitView {
                     GameView(m: m).padding(20).frame(minWidth: 380, maxHeight: .infinity, alignment: .topLeading)
-                    BuildView(m: m).padding(20).frame(minWidth: 380, maxHeight: .infinity, alignment: .topLeading)
+                    ScrollView {
+                        BuildView(m: m).padding(20).frame(maxWidth: .infinity, alignment: .topLeading)
+                    }.frame(minWidth: 380, maxHeight: .infinity, alignment: .topLeading)
                 }
             } else {
                 LibraryShelf(store: m.library) { m.showingBuild = true }
@@ -1040,6 +1042,14 @@ struct GameView: View {
 
 struct BuildView: View {
     @ObservedObject var m: WizardModel
+
+    private var logFileActions: some View {
+        Group {
+            Button(L.t("Save log…", "Сохранить журнал…")) { m.saveLog() }
+            Button(L.t("Show log in Finder", "Журнал в Finder")) { m.revealLog() }.disabled(m.logURL == nil)
+        }
+    }
+
     var body: some View {
         let canBuild = m.request != nil && !m.building && !m.inspectPending && m.pendingInspectionsForTest == 0
         VStack(alignment: .leading, spacing: 12) {
@@ -1053,7 +1063,6 @@ struct BuildView: View {
                 TextField("", text: $m.appName).onChange(of: m.appName) { _, _ in m.rebuildCachedRequest() }
             }
             if let r = m.request { Text("→ \(r.outApp)").font(.callout.monospaced()).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle) }
-            if m.metal?.ok == false { MetalNoticeView(m: m, compact: true) }
             HStack(spacing: 10) {
                 Button(m.building ? L.t("Building…", "Сборка…") : L.t("Build", "Собрать")) { m.requestBuild() }
                     .buttonStyle(.borderedProminent)
@@ -1093,14 +1102,17 @@ struct BuildView: View {
                 Label(L.t("Ready — your native app is built", "Готово — нативное приложение собрано"), systemImage: "checkmark.seal.fill")
                     .font(.headline).foregroundStyle(.green)
             }
-            DisclosureGroup(L.t("Build log", "Подробный журнал"), isExpanded: $m.showBuildLog) {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        Button(L.t("Copy log", "Копировать журнал")) { m.copyLog() }.disabled(m.log.isEmpty && m.logURL == nil)
-                        Button(L.t("Save log…", "Сохранить журнал…")) { m.saveLog() }.disabled(m.log.isEmpty && m.logURL == nil)
-                        Button(L.t("Show log in Finder", "Журнал в Finder")) { m.revealLog() }.disabled(m.logURL == nil)
-                        Spacer()
-                    }.padding(.top, 4)
+            if !m.log.isEmpty || m.logURL != nil {
+                HStack {
+                    Button(L.t("Copy log", "Копировать журнал")) { m.copyLog() }
+                    ViewThatFits(in: .horizontal) {
+                        HStack { logFileActions }
+                        Menu { logFileActions } label: { Image(systemName: "ellipsis.circle") }
+                            .fixedSize()
+                            .accessibilityLabel(L.t("Build log", "Подробный журнал"))
+                    }
+                }.controlSize(.small)
+                DisclosureGroup(L.t("Build log", "Подробный журнал"), isExpanded: $m.showBuildLog) {
                     ScrollViewReader { sv in
                         ScrollView {
                             Text(m.log.joined(separator: "\n"))
@@ -1110,13 +1122,14 @@ struct BuildView: View {
                                 .padding(6)
                                 .id("logbody")
                         }
-                        .frame(minHeight: 160)
+                        .frame(height: 160)
+                        .defaultScrollAnchor(.bottom)
                         .background(Color(nsColor: .textBackgroundColor)).border(.quaternary)
                         .onChange(of: m.logRevision) { _, _ in if !m.log.isEmpty { sv.scrollTo("logbody", anchor: .bottom) } }
                     }
                 }
             }
-            Spacer(minLength: 0)
+            if m.metal?.ok == false { MetalNoticeView(m: m, compact: true) }
         }
         .confirmationDialog(
             L.t("Replace existing app?", "Заменить существующее приложение?"),

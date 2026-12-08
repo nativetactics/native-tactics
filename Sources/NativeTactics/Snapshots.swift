@@ -36,6 +36,28 @@ enum Snapshots {
             let deadline = Date().addingTimeInterval(10)
             while !done && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
         }
+        if val("--flow") == "build-error" {
+            guard ProcessInfo.processInfo.environment["SWITCHTOMAC_SUPPORT"] != nil else { return 64 }
+            LocaleState.shared.setLanguage(val("--language") ?? "en")
+            m.accepted = true; waitSetup(); m.setupDone = true; m.showingBuild = true
+            m.log = (1...5000).map { "[\($0)] Preparing the synthetic build inputs" }
+            m.log[m.log.count - 1] = "[error] Synthetic compiler failure"
+            let log = URL(fileURLWithPath: dir).appendingPathComponent("build.log")
+            do { try m.log.joined(separator: "\n").write(to: log, atomically: true, encoding: .utf8) }
+            catch { print(error); return 1 }
+            m.logURL = log
+            m.progress = 0.6
+            m.result = 1
+            m.buildHint = "Synthetic compiler failure. The detailed output can be opened or saved."
+            let size = NSSize(width: 800, height: 440)
+            let content = ContentView(m: m).environmentObject(LocaleState.shared)
+            shot(content, "\(dir)/build-error-collapsed.png", size: size)
+            m.showBuildLog = true
+            shot(content, "\(dir)/build-error-expanded.png", size: size)
+            m.building = true; m.result = nil; m.buildHint = nil
+            shot(content, "\(dir)/build-running-expanded.png", size: size)
+            return 0
+        }
         if val("--flow") == "settings-ui" {
             LocaleState.shared.setLanguage("ru")
             waitSetup()
