@@ -1,6 +1,6 @@
 # Native Tactics
 
-[English](README.md) · **Русский** · [Сайт](https://nativetactics.github.io/native-tactics/) · [Обсуждения](https://github.com/nativetactics/native-tactics/discussions) · [X](https://x.com/NativeTactics) · [YouTube](https://www.youtube.com/@nativetacticsapp) · [Reddit](https://www.reddit.com/user/NativeTactics) · [r/NativeTactics](https://www.reddit.com/r/NativeTactics)
+[English](README.md) · **Русский** · [Сайт](https://nativetactics.github.io/native-tactics/) · [Обсуждения](https://github.com/nativetactics/native-tactics/discussions) · [X](https://x.com/NativeTactics) · [YouTube](https://www.youtube.com/@nativetacticsapp) · [Reddit](https://www.reddit.com/user/NativeTactics) · [r/NativeTactics](https://www.reddit.com/r/NativeTactics) · [Discord](https://discord.gg/eWP6amZnX4)
 
 ![Native Tactics](docs/social-preview.png)
 
