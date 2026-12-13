@@ -222,6 +222,39 @@ final class FastHostUpdater: ObservableObject {
         return chain
     }
 
+    /// Old Kingdom Battle 1.9 builds stored the two pacing IDs in main.gates.tsv.
+    /// Later hosts reused 27/28 for the Snowdrop allocator. Shader identity cannot
+    /// prove callback compatibility. Check the actual dispatch table, never edit it.
+    nonisolated static func pacingGatesMatch(_ titleID: String, in root: URL, app: URL) -> Bool {
+        guard titleID.uppercased() == "010067300059A000" else { return true }
+        let gates = app.appendingPathComponent("Contents/Resources/dm/main.gates.tsv")
+        guard FileManager.default.fileExists(atPath: gates.path) else { return true }
+        guard let table = try? String(contentsOf: gates, encoding: .utf8) else { return false }
+        let sites: [UInt64: String] = [0x11084d4: "OBS_MARIO_PACE_ENTRY",
+                                       0x110860c: "OBS_MARIO_PACE_INTERVAL"]
+        var required: [String: Int] = [:]
+        for line in table.split(whereSeparator: \.isNewline) {
+            let fields = line.split(whereSeparator: \.isWhitespace)
+            guard fields.count == 4, fields[1] == "obs" else { continue }
+            let hex = fields[3].lowercased()
+            guard let site = UInt64(hex.hasPrefix("0x") ? hex.dropFirst(2) : hex[...], radix: 16),
+                  let symbol = sites[site] else { continue }
+            guard let id = Int(fields[2]), required.updateValue(id, forKey: symbol) == nil else { return false }
+        }
+        guard !required.isEmpty else { return true }
+        guard required.count == sites.count,
+              let header = try? String(contentsOf: root.appendingPathComponent("dm/host/dm.h"), encoding: .utf8)
+        else { return false }
+        for (symbol, id) in required {
+            let pattern = #"(?m)^[ \t]*"# + symbol + #"[ \t]*=[ \t]*([0-9]+)[ \t]*,"#
+            guard let re = try? NSRegularExpression(pattern: pattern) else { return false }
+            let matches = re.matches(in: header, range: NSRange(header.startIndex..., in: header))
+            guard matches.count == 1, let range = Range(matches[0].range(at: 1), in: header),
+                  Int(header[range]) == id else { return false }
+        }
+        return true
+    }
+
     func update(entry: LibraryEntry, onDone: (() -> Void)? = nil) {
         guard !isRunning else { return }
         let appURL = URL(fileURLWithPath: entry.path, isDirectory: true).resolvingSymlinksInPath()
@@ -289,6 +322,11 @@ final class FastHostUpdater: ObservableObject {
                 return
             }
             let buildRoot = snapshot.root
+            guard Self.pacingGatesMatch(titleID, in: buildRoot, app: appURL) else {
+                fail(L.t("A fast host update could not be verified for this game. Use a full rebuild.",
+                         "Для этой игры нельзя подтвердить совместимость быстрой замены хоста. Пересоберите игру."))
+                return
+            }
             guard let chain = Self.matchingShaderChain(plist["DMChain"] as? String, in: buildRoot, app: appURL) else {
                 fail(L.t("The installed shader bank does not match the engine. Use a full rebuild.",
                          "Установленный банк шейдеров не совпадает с движком. Пересоберите игру."))
@@ -370,6 +408,10 @@ pack_app.build_launcher(Path(sys.argv[2]), sys.argv[3], xcrun("--find", "clang")
                 try Self.installVerifiedClone(at: appURL, canReplace: {
                     (try? Data(contentsOf: info)) == originalInfo && DispatchQueue.main.sync { !Self.isRunning(appURL) }
                 }) { candidate in
+                    guard Self.pacingGatesMatch(titleID, in: buildRoot, app: candidate) else {
+                        throw BuildError.message(L.t("A fast host update could not be verified for this game. Use a full rebuild.",
+                                                     "Для этой игры нельзя подтвердить совместимость быстрой замены хоста. Пересоберите игру."))
+                    }
                     guard ShaderTableProof.reusable(candidate, plist: plist) else {
                         throw BuildError.message(L.t("The installed NVN shader tables could not be verified. Use a full rebuild.",
                                                      "Не удалось проверить таблицы шейдеров NVN. Пересоберите игру."))

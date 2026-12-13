@@ -4360,6 +4360,8 @@ enum SelfTest {
         _ = try git(["init", "-q"])
         try write("#define DMSH_CHAIN \"\(chain)\"\n", to: shaderHeader, in: repo)
         try write("baseline\n", to: hostFile, in: repo)
+        try write("  OBS_SNOWDROP_POOLS = 27,\n  OBS_SNOWDROP_PAGES = 28,\n  OBS_MARIO_PACE_ENTRY = 30,\n  OBS_MARIO_PACE_INTERVAL = 31,\n",
+                  to: "dm/host/dm.h", in: repo)
         try write("profile\n", to: gameTSV, in: repo)
         _ = try git(["add", "."])
         _ = try git(["commit", "-qm", "base"])
@@ -4437,6 +4439,26 @@ enum SelfTest {
         check("replaced equal-length NVN map blocks fast update", report()?.recommendation == .fullRebuild)
         try goodTable.write(to: table)
         check("restored original NVN map permits matching update", report()?.fastSource == candidate)
+
+        let gates = "Contents/Resources/dm/main.gates.tsv"
+        let entryGate = "0x3d65fe0\tobs\t27\t0x11084d4\n"
+        let intervalGate = "0x3d6600c\tobs\t28\t0x110860c\n"
+        try write(entryGate + intervalGate, to: gates, in: app)
+        check("legacy Mario pacing IDs cannot be replaced by Snowdrop handlers even with matching shaders",
+              report()?.recommendation == .fullRebuild && report()?.fastSource == nil)
+        check("Mario pacing check ignores unrelated games",
+              FastHostUpdater.pacingGatesMatch("01007820196A6000", in: repo, app: app))
+        let updatedEntry = entryGate.replacingOccurrences(of: "\t27\t", with: "\t30\t")
+        let updatedInterval = intervalGate.replacingOccurrences(of: "\t28\t", with: "\t31\t")
+        try write(updatedEntry, to: gates, in: app)
+        check("incomplete Mario pacing pair requires full rebuild", report()?.fastSource == nil)
+        try write(updatedEntry + intervalGate, to: gates, in: app)
+        check("mixed Mario pacing IDs require full rebuild", report()?.fastSource == nil)
+        try write(updatedEntry + updatedInterval, to: gates, in: app)
+        check("current pacing IDs permit fast update", report()?.fastSource == candidate)
+        try write("0x100\tobs\t5403\t0x200\n", to: gates, in: app)
+        check("unrelated parameterized Snowdrop observer remains compatible", report()?.fastSource == candidate)
+        try fm.removeItem(at: app.appendingPathComponent(gates))
 
         let staging = fixture.appendingPathComponent("private")
         try fm.createDirectory(at: staging, withIntermediateDirectories: false)

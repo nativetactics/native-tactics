@@ -353,6 +353,7 @@ enum EngineUpdateChecker {
                 (hostChanges.contains(.host) && EngineBuildProvenance.profileDigest(in: plist) == nil))
         if report.recommendation == .hostOnly {
             if ShaderTableProof.reusable(app, plist: plist),
+               FastHostUpdater.pacingGatesMatch(titleID, in: root, app: app),
                FastHostUpdater.matchingShaderChain(plist["DMChain"] as? String, in: root, app: app) != nil {
                 report.fastSource = source
             } else {
