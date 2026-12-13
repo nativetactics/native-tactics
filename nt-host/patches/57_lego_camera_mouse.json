@@ -1,0 +1,74 @@
+{
+  "file": "dm/host/loader.c",
+  "copy_into": [
+    {
+      "src": "headers/nt_lego_camera.h",
+      "dst": "dm/host/nt_lego_camera.h"
+    },
+    {
+      "src": "headers/nt_lego_camera_host.inc",
+      "dst": "dm/host/nt_lego_camera_host.inc"
+    },
+    {
+      "src": "tests/test_lego_camera.c",
+      "dst": "dm/host/tests/test_lego_camera.c"
+    }
+  ],
+  "replacements": [
+    {
+      "old": "#include \"nt_lego_pda_host.inc\"\n",
+      "new": "#include \"nt_lego_pda_host.inc\"\n#include \"nt_lego_camera_host.inc\"\n"
+    },
+    {
+      "old": "    nt_lego_pda_post_load();\n",
+      "new": "    nt_lego_pda_post_load();\n    nt_lego_camera_post_load();\n"
+    }
+  ],
+  "additional_files": [
+    {
+      "file": "dm/host/front_mac.m",
+      "replacements": [
+        {
+          "old": "extern void nt_lego_pda_cancel(void);\n",
+          "new": "extern void nt_lego_pda_cancel(void);\nextern bool nt_lego_camera_mouse_enabled(void);\nextern void nt_lego_camera_mouse_delta(double dx, double dy);\nextern void nt_lego_camera_mouse_cancel(void);\nextern bool nt_lego_scanner_scroll(double notches);\nextern bool nt_lego_map_scroll_at(float x, float y, double notches);\nstatic bool g_lego_camera_drag;\n\nstatic void nt_lego_camera_abort_drag(void) {\n    g_lego_camera_drag = false;\n    nt_lego_camera_mouse_cancel();\n}\n"
+        },
+        {
+          "old": "static void kbd_reset(void) {\n    nt_lego_pda_cancel();\n",
+          "new": "static void kbd_reset(void) {\n    nt_lego_pda_cancel();\n    nt_lego_camera_abort_drag();\n"
+        },
+        {
+          "old": "static void input_modal_begin(void) {\n    nt_lego_pda_cancel();\n",
+          "new": "static void input_modal_begin(void) {\n    nt_lego_pda_cancel();\n    nt_lego_camera_abort_drag();\n"
+        },
+        {
+          "old": "    case HQ_PROMPT: {\n        nt_lego_pda_cancel();\n",
+          "new": "    case HQ_PROMPT: {\n        nt_lego_pda_cancel();\n        nt_lego_camera_abort_drag();\n"
+        },
+        {
+          "old": "    if (nt_lego_pda_enabled()) o |= NSTrackingEnabledDuringMouseDrag;",
+          "new": "    if (nt_lego_pda_enabled() || nt_lego_camera_mouse_enabled()) o |= NSTrackingEnabledDuringMouseDrag;"
+        },
+        {
+          "old": "- (void)mouseExited:(NSEvent *)e {\n    (void)e;\n    if (g_mouse_down && nt_lego_pda_enabled())",
+          "new": "- (void)mouseExited:(NSEvent *)e {\n    (void)e;\n    if (g_lego_camera_drag) nt_lego_camera_abort_drag();\n    if (g_mouse_down && nt_lego_pda_enabled())"
+        },
+        {
+          "old": "- (void)rightMouseDown:(NSEvent *)e {\n    if ([self nt_xcom_mouse_event:e kind:NT_XCOM_EV_RMB_DOWN]) return;",
+          "new": "- (BOOL)nt_lego_camera_accepts_event:(NSEvent *)e {\n    if (!g_in.kbd_on || e.window != self.window || !self.window.isKeyWindow || !NSApp.isActive ||\n        s2pad_blocked() || nt_overlay_input_blocked()) return NO;\n    const NSRect b = self.bounds;\n    const NSPoint p = [self convertPoint:e.locationInWindow fromView:nil];\n    nt_mouse_point hit;\n    return nt_mouse_view_point(p.x - b.origin.x, p.y - b.origin.y, b.size.width, b.size.height,\n                               g_picture_aspect, &hit);\n}\n- (BOOL)nt_lego_pda_scroll_event:(NSEvent *)e {\n    if ((!nt_lego_camera_mouse_enabled() && !nt_lego_pda_enabled()) || e.momentumPhase != NSEventPhaseNone ||\n        ![self nt_lego_camera_accepts_event:e]) return NO;\n    const double units = e.scrollingDeltaY / (e.hasPreciseScrollingDeltas ? 12.0 : 1.0);\n    return nt_lego_map_scroll(units) || nt_lego_scanner_scroll(units);\n}\n- (void)rightMouseDown:(NSEvent *)e {\n    if (nt_lego_camera_mouse_enabled()) {\n        g_lego_camera_drag = [self nt_lego_camera_accepts_event:e];\n        return;\n    }\n    if ([self nt_xcom_mouse_event:e kind:NT_XCOM_EV_RMB_DOWN]) return;"
+        },
+        {
+          "old": "- (void)rightMouseUp:(NSEvent *)e {\n    if ([self nt_xcom_mouse_event:e kind:NT_XCOM_EV_RMB_UP]) return;",
+          "new": "- (void)rightMouseUp:(NSEvent *)e {\n    if (nt_lego_camera_mouse_enabled()) {\n        g_lego_camera_drag = false;\n        return;\n    }\n    if ([self nt_xcom_mouse_event:e kind:NT_XCOM_EV_RMB_UP]) return;"
+        },
+        {
+          "old": "- (void)rightMouseDragged:(NSEvent *)e {\n    if ([self nt_xcom_mouse_event:e kind:NT_XCOM_EV_MOVE]) return;\n",
+          "new": "- (void)rightMouseDragged:(NSEvent *)e {\n    if (nt_lego_camera_mouse_enabled()) {\n        if (!g_lego_camera_drag) return;\n        if ([self nt_lego_camera_accepts_event:e]) {\n            nt_lego_camera_mouse_delta(e.deltaX, e.deltaY);\n        } else {\n            nt_lego_camera_abort_drag();\n        }\n        return;\n    }\n    if ([self nt_xcom_mouse_event:e kind:NT_XCOM_EV_MOVE]) return;\n"
+        },
+        {
+          "old": "    if (!nt_mario_mouse_mode() || !g_in.kbd_on || !self.window.isKeyWindow || !NSApp.isActive ||\n        s2pad_blocked() || nt_overlay_input_blocked()) return;\n    double lines = nt_mario_trackpad_scroll",
+          "new": "    if ([self nt_lego_pda_scroll_event:e]) return;\n    if (!nt_mario_mouse_mode() || !g_in.kbd_on || !self.window.isKeyWindow || !NSApp.isActive ||\n        s2pad_blocked() || nt_overlay_input_blocked()) return;\n    double lines = nt_mario_trackpad_scroll"
+        }
+      ]
+    }
+  ]
+}

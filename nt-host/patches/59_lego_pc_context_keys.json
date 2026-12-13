@@ -1,0 +1,95 @@
+{
+  "file": "dm/host/front_mac.m",
+  "replacements": [
+    {
+      "old": "    if (pm && *pm) { int bad = pad_map_parse(&g_padmap, pm);",
+      "new": "    if (!km || !*km) nt_lego_pc_context_map(&g_keys, DM_GAME_ID, getenv(\"DM_LEGO_PC_KEYS\"));\n    if (pm && *pm) { int bad = pad_map_parse(&g_padmap, pm);"
+    }
+  ],
+  "additional_files": [
+    {
+      "file": "dm/host/input_map.h",
+      "replacements": [
+        {
+          "old": "    IM_LUP = 16, IM_LDOWN, IM_LLEFT, IM_LRIGHT,\n    IM_RUP, IM_RDOWN, IM_RLEFT, IM_RRIGHT,\n    IM_SL, IM_SR, IM_SHAKE,\n    IM_N\n};\nenum { IM_PAD_GL = IM_BUTTONS, IM_PAD_GR, IM_PAD_N };   // source-only controller back buttons (DM_BTN_GL / DM_BTN_GR), unassigned (-1) by default\n#define IM_KEYS 128   // macOS virtual key codes are 0..127\n\ntypedef struct { int8_t fn[IM_KEYS]; } key_map;         // function held by each virtual key code, -1 = none\n",
+          "new": "    IM_LUP = 16, IM_LDOWN, IM_LLEFT, IM_LRIGHT,\n    IM_RUP, IM_RDOWN, IM_RLEFT, IM_RRIGHT,\n    IM_SL, IM_SR, IM_SHAKE,\n    IM_N, IM_LEGO_J = IM_N, IM_LEGO_K, IM_LEGO_SPACE, IM_LEGO_CTRL\n};\nenum { IM_PAD_GL = IM_BUTTONS, IM_PAD_GR, IM_PAD_N };   // source-only controller back buttons (DM_BTN_GL / DM_BTN_GR), unassigned (-1) by default\n// Private physical keyboard tags. HID resolves these before exposing buttons to the game.\n#define NT_LEGO_PC_J (UINT64_C(1) << 60)\n#define NT_LEGO_PC_K (UINT64_C(1) << 61)\n#define NT_LEGO_PC_SPACE (UINT64_C(1) << 58)\n#define NT_LEGO_PC_CTRL (UINT64_C(1) << 59)\n#define NT_LEGO_PC_MASK (NT_LEGO_PC_J | NT_LEGO_PC_K | NT_LEGO_PC_SPACE | NT_LEGO_PC_CTRL)\n\n#define IM_KEYS 128   // macOS virtual key codes are 0..127\n\ntypedef struct { int8_t fn[IM_KEYS]; } key_map;         // function held by each virtual key code, -1 = none\n"
+        },
+        {
+          "old": "    return (uint64_t)(held & 0xffffu)\n         | ((held >> IM_SL & 1u) ? DM_BTN_RSL : 0ull)\n         | ((held >> IM_SR & 1u) ? DM_BTN_RSR : 0ull)\n         | ((held >> IM_SHAKE & 1u) ? DM_BTN_SHAKE : 0ull);\n}\n\nstatic inline void key_state_sticks(uint32_t held, int32_t *lx, int32_t *ly, int32_t *rx, int32_t *ry) {\n",
+          "new": "    return (uint64_t)(held & 0xffffu)\n         | ((held >> IM_SL & 1u) ? DM_BTN_RSL : 0ull)\n         | ((held >> IM_SR & 1u) ? DM_BTN_RSR : 0ull)\n         | ((held >> IM_SHAKE & 1u) ? DM_BTN_SHAKE : 0ull)\n         | ((held >> IM_LEGO_J & 1u) ? NT_LEGO_PC_J : 0ull)\n         | ((held >> IM_LEGO_K & 1u) ? NT_LEGO_PC_K : 0ull)\n         | ((held >> IM_LEGO_SPACE & 1u) ? NT_LEGO_PC_SPACE : 0ull)\n         | ((held >> IM_LEGO_CTRL & 1u) ? NT_LEGO_PC_CTRL : 0ull);\n}\n\nstatic inline void key_state_sticks(uint32_t held, int32_t *lx, int32_t *ly, int32_t *rx, int32_t *ry) {\n"
+        }
+      ]
+    },
+    {
+      "file": "dm/host/kbd_hid_mac.h",
+      "replacements": [
+        {
+          "old": "        *a |= !!(m & DM_BTN_A);\n        *b |= !!(m & DM_BTN_B);",
+          "new": "        *a |= !!(m & (DM_BTN_A | NT_LEGO_PC_J));\n        *b |= !!(m & (DM_BTN_B | NT_LEGO_PC_K));"
+        }
+      ]
+    },
+    {
+      "file": "dm/host/hle_hid.c",
+      "replacements": [
+        {
+          "old": "#include \"dm_input.h\"\n",
+          "new": "#include \"dm_input.h\"\n#include \"nt_lego_pc_keys.h\"\n"
+        },
+        {
+          "old": "static _Atomic uint64_t g_peek_latch;   // presses since the last dm_input_peek (the applet's reader)\n",
+          "new": "static _Atomic uint64_t g_peek_latch;   // presses since the last dm_input_peek (the applet's reader)\n// Private keyboard aliases keep separate applet edges for each owner.\nstatic _Atomic uint64_t g_lego_pc_peek[DM_PLAYERS + 1];\n\nstatic void nt_lego_pc_note_peek(int source, uint64_t edges) {\n    atomic_fetch_or(&g_peek_latch, edges & ~NT_LEGO_PC_MASK);\n    if (edges & NT_LEGO_PC_MASK)\n        atomic_fetch_or(&g_lego_pc_peek[source], edges & NT_LEGO_PC_MASK);\n}\n\nstatic uint64_t nt_lego_pc_read_peek(bool consume) {\n    uint64_t edges = 0;\n    for (int p = 0; p <= DM_PLAYERS; ++p)\n        edges |= consume ? atomic_exchange(&g_lego_pc_peek[p], 0) : atomic_load(&g_lego_pc_peek[p]);\n    return edges;\n}\n"
+        },
+        {
+          "old": "uint64_t old = atomic_exchange(&g_pad_btn[p], buttons); atomic_fetch_or(&g_pad_latch[p], buttons & ~old); atomic_fetch_or(&g_peek_latch, buttons & ~old);",
+          "new": "uint64_t old = atomic_exchange(&g_pad_btn[p], buttons); atomic_fetch_or(&g_pad_latch[p], buttons & ~old); nt_lego_pc_note_peek(p + 1, buttons & ~old);"
+        },
+        {
+          "old": "uint64_t old = atomic_exchange(&g_btn, buttons); atomic_fetch_or(&g_latch, buttons & ~old); atomic_fetch_or(&g_peek_latch, buttons & ~old);",
+          "new": "uint64_t old = atomic_exchange(&g_btn, buttons); atomic_fetch_or(&g_latch, buttons & ~old); nt_lego_pc_note_peek(0, buttons & ~old);"
+        },
+        {
+          "old": "void nt_rdr_clear_front_edges(void) {\n",
+          "new": "#if TARGET_OS_OSX\nstatic _Atomic unsigned g_lego_pc_delivery_epoch[NT_LEGO_LOCAL_PLAYERS];\nvoid nt_lego_pc_clear_delivery(int slot) {\n    if (slot < 0) {\n        atomic_fetch_and(&g_latch, ~NT_LEGO_PC_MASK);\n        for (int p = 0; p < DM_PLAYERS; ++p) atomic_fetch_and(&g_pad_latch[p], ~NT_LEGO_PC_MASK);\n        for (int p = 0; p <= DM_PLAYERS; ++p) atomic_store(&g_lego_pc_peek[p], 0);\n        for (int p = 0; p < NT_LEGO_LOCAL_PLAYERS; ++p) atomic_fetch_add(&g_lego_pc_delivery_epoch[p], 1);\n    } else if (slot < DM_PLAYERS) {\n        atomic_fetch_and(&g_pad_latch[slot], ~NT_LEGO_PC_MASK);\n        atomic_store(&g_lego_pc_peek[slot + 1], 0);\n        if (slot < NT_LEGO_LOCAL_PLAYERS) atomic_fetch_add(&g_lego_pc_delivery_epoch[slot], 1);\n    }\n}\n#endif\nvoid nt_rdr_clear_front_edges(void) {\n#if TARGET_OS_OSX\n    nt_lego_pc_clear_delivery(-1);\n#endif\n"
+        },
+        {
+          "old": "static void fill(NpadState *s, uint32_t id, uint32_t style) {\n",
+          "new": "#if TARGET_OS_OSX\nextern NtLegoPcMode nt_lego_pc_poll_mode(int player) __attribute__((weak_import));\n\nstatic uint64_t nt_lego_pc_finish(int player, uint32_t sources, unsigned sample_epoch, uint64_t held, uint64_t edges) {\n    if (player >= NT_LEGO_LOCAL_PLAYERS || !nt_lego_pc_poll_mode)\n        return nt_lego_pc_menu_buttons(held | edges);\n    static _Thread_local struct {\n        NtLegoPcRoute route;\n        uint32_t sources;\n        unsigned epoch;\n        bool started;\n    } state[NT_LEGO_LOCAL_PLAYERS];\n    NtLegoPcRoute *route = &state[player].route;\n    if (atomic_load(&g_hold)) {\n        *route = (NtLegoPcRoute){0};\n        return 0;\n    }\n    const unsigned epoch = atomic_load(&g_lego_pc_delivery_epoch[player]);\n    const NtLegoPcMode mode = nt_lego_pc_poll_mode(player);\n    if (sample_epoch != epoch) {\n        *route = (NtLegoPcRoute){0};\n        return 0;\n    }\n    if (state[player].epoch != epoch) {\n        state[player].epoch = epoch;\n        *route = (NtLegoPcRoute){0};\n    }\n    if (mode != NT_LEGO_PC_REPEAT) {\n        if (state[player].started && state[player].sources != sources) {\n            // A held alias from a reassigned source is not a new gameplay command.\n            *route = (NtLegoPcRoute){.blocked = held};\n            edges = 0;\n        }\n        state[player].sources = sources;\n        state[player].started = true;\n    }\n    return nt_lego_pc_route(route, mode, held, edges);\n}\n#endif\n\nstatic uint64_t nt_lego_pc_keep_edges(int player) {\n#if TARGET_OS_OSX\n    if (nt_lego_pc_poll_mode && nt_lego_pc_poll_mode(player) == NT_LEGO_PC_REPEAT)\n        return NT_LEGO_PC_MASK;\n#else\n    (void)player;\n#endif\n    return 0;\n}\n\nstatic void fill(NpadState *s, uint32_t id, uint32_t style) {\n"
+        },
+        {
+          "old": "    if (!pl) {\n        kbd_b = atomic_load(&g_btn) | atomic_exchange(&g_latch, 0);",
+          "new": "#if TARGET_OS_OSX\n    const unsigned lego_epoch = pl < NT_LEGO_LOCAL_PLAYERS ? atomic_load(&g_lego_pc_delivery_epoch[pl]) : 0;\n#endif\n    const uint64_t lego_keep = nt_lego_pc_keep_edges(pl);\n    uint64_t lego_held = 0, lego_edges = 0;\n    if (!pl) {\n        lego_held = atomic_load(&g_btn);\n        lego_edges = atomic_fetch_and(&g_latch, lego_keep) & ~lego_keep;\n        kbd_b = lego_held | lego_edges;"
+        },
+        {
+          "old": "        pad_b |= atomic_load(&g_pad_btn[p]) | atomic_exchange(&g_pad_latch[p], 0);",
+          "new": "        const uint64_t held = atomic_load(&g_pad_btn[p]);\n        const uint64_t edges = atomic_fetch_and(&g_pad_latch[p], lego_keep) & ~lego_keep;\n        pad_b |= held | edges;\n        lego_held |= held;\n        lego_edges |= edges;"
+        },
+        {
+          "old": "    if (!pl) {   // physical sources so far, then scripted path — hold_kbd vs hold_pad1 stay separate\n",
+          "new": "#if TARGET_OS_OSX\n    static _Thread_local bool lego_was_held[NT_LEGO_LOCAL_PLAYERS];\n    const bool lego_held_now = ((lego_held | lego_edges) & NT_LEGO_PC_MASK) != 0;\n    const bool local = pl < NT_LEGO_LOCAL_PLAYERS;\n    if (lego_held_now || (local && lego_was_held[pl])) {\n        uint64_t mapped = nt_lego_pc_finish(pl, src, lego_epoch, lego_held & NT_LEGO_PC_MASK, lego_edges & NT_LEGO_PC_MASK);\n        kbd_b &= ~NT_LEGO_PC_MASK;\n        pad_b &= ~NT_LEGO_PC_MASK;\n        if (pl) pad_b |= mapped;\n        else kbd_b |= mapped;\n    }\n    if (local && !lego_keep) lego_was_held[pl] = lego_held_now;\n#endif\n    if (!pl) {   // physical sources so far, then scripted path — hold_kbd vs hold_pad1 stay separate\n"
+        },
+        {
+          "old": "    *buttons = b & 0xffffull;\n}\n/* M5b R54: read-only peek",
+          "new": "    *buttons = nt_lego_pc_menu_buttons(b | nt_lego_pc_read_peek(true)) & 0xffffull;\n}\n/* M5b R54: read-only peek"
+        },
+        {
+          "old": "    *buttons = b & 0xffffull;\n}\n/* M5b R55/R57: independent pad-event latch",
+          "new": "    *buttons = nt_lego_pc_menu_buttons(b | nt_lego_pc_read_peek(false)) & 0xffffull;\n}\n/* M5b R55/R57: independent pad-event latch"
+        }
+      ]
+    },
+    {
+      "file": "dm/host/tests/t_hid.c",
+      "replacements": [
+        {
+          "old": "bool nt_rdr_pc_keys_active(void) { return test_rdr_input; }\n",
+          "new": "bool nt_rdr_pc_keys_active(void) { return test_rdr_input; }\nint nt_hid_kbm_fill_mouse(void *out) { (void)out; return 0; }\nint nt_hid_kbm_fill_kbd(void *out) { (void)out; return 0; }\nstatic NtLegoPcMode test_lego_mode;\nstatic NtLegoPcMode test_lego_mode_p2;\nNtLegoPcMode nt_lego_pc_poll_mode(int player) {\n    if (test_lego_mode == NT_LEGO_PC_REPEAT) return NT_LEGO_PC_REPEAT;\n    return player == 1 ? test_lego_mode_p2 : test_lego_mode;\n}\n"
+        },
+        {
+          "old": "    CHECK(buttons_of(0, STYLE_FULLKEY) == DM_BTN_ZR, \"RDR: a new quick click still reaches the game\");\n",
+          "new": "    CHECK(buttons_of(0, STYLE_FULLKEY) == DM_BTN_ZR, \"RDR: a new quick click still reaches the game\");\n\n    dm_pad_set_player(0, DM_BTN_X, 0, 0, 0, 0);\n    test_lego_mode = NT_LEGO_PC_REPEAT;\n    dm_input_set(NT_LEGO_PC_J, 0, 0, 0, 0);\n    dm_input_set(0, 0, 0, 0, 0);\n    CHECK(buttons_of(0, STYLE_FULLKEY) == DM_BTN_X, \"LEGO Start poll preserves a quick keyboard press and controller X\");\n    test_lego_mode = NT_LEGO_PC_WALK;\n    CHECK(buttons_of(0, STYLE_FULLKEY) == (DM_BTN_B | DM_BTN_X), \"LEGO walk gets the preserved J tap as jump\");\n    dm_input_set(NT_LEGO_PC_J, 0, 0, 0, 0);\n    CHECK(buttons_of(0, STYLE_FULLKEY) == (DM_BTN_B | DM_BTN_X), \"LEGO walk keeps the jump while J is held\");\n    test_lego_mode = NT_LEGO_PC_DRIVE;\n    CHECK(buttons_of(0, STYLE_FULLKEY) == DM_BTN_X, \"LEGO entering a car does not accelerate with J already held\");\n    dm_input_set(NT_LEGO_PC_K, 0, 0, 0, 0);\n    CHECK(buttons_of(0, STYLE_FULLKEY) == (DM_BTN_ZL | DM_BTN_X), \"LEGO driver gets brake without losing the controller\");\n    dm_input_set(0, 0, 0, 0, 0);\n    buttons_of(0, STYLE_FULLKEY);\n    dm_input_set(NT_LEGO_PC_J, 0, 0, 0, 0);\n    CHECK(buttons_of(0, STYLE_FULLKEY) == (DM_BTN_ZR | DM_BTN_X), \"LEGO driver gets accelerator on a new J\");\n    dm_input_set(0, 0, 0, 0, 0);\n    dm_input_set(NT_LEGO_PC_SPACE, 0, 0, 0, 0);\n    dm_input_set(0, 0, 0, 0, 0);\n    CHECK(buttons_of(0, STYLE_FULLKEY) == (DM_BTN_R | DM_BTN_X), \"LEGO Space uses the native R hop while driving\");\n    dm_input_set(NT_LEGO_PC_CTRL, 0, 0, 0, 0);\n    dm_input_set(0, 0, 0, 0, 0);\n    CHECK(buttons_of(0, STYLE_FULLKEY) == (DM_BTN_L | DM_BTN_X), \"LEGO Control uses the native L horn while driving\");\n    test_lego_mode = NT_LEGO_PC_WALK;\n    dm_input_set(NT_LEGO_PC_CTRL, 0, 0, 0, 0);\n    dm_input_set(0, 0, 0, 0, 0);\n    CHECK(buttons_of(0, STYLE_FULLKEY) == (DM_BTN_ZL | DM_BTN_X), \"LEGO Control cycles back on foot\");\n    dm_pad_players(3);\n    ids((uint32_t[]){0, 1}, 2);\n    dm_pad_set_player(1, 0, 0, 0, 0, 0);\n    buttons_of(1, STYLE_FULLKEY);\n    dm_pad_set_player(1, NT_LEGO_PC_K, 0, 0, 0, 0);\n    CHECK(buttons_of(1, STYLE_FULLKEY) == DM_BTN_B, \"LEGO second keyboard retains its regular K\");\n    dm_pad_set_player(1, 0, 0, 0, 0, 0);\n    buttons_of(1, STYLE_FULLKEY);\n    test_lego_mode_p2 = NT_LEGO_PC_DRIVE;\n    dm_input_set(NT_LEGO_PC_J, 0, 0, 0, 0);\n    dm_pad_set_player(1, NT_LEGO_PC_J | DM_BTN_Y, 0, 0, 0, 0);\n    CHECK(buttons_of(0, STYLE_FULLKEY) == (DM_BTN_B | DM_BTN_X), \"LEGO player 1 jumps while player 2 drives\");\n    CHECK(buttons_of(1, STYLE_FULLKEY) == (DM_BTN_ZR | DM_BTN_Y), \"LEGO player 2 accelerates and keeps its controller button\");\n    test_lego_mode_p2 = NT_LEGO_PC_MENU;\n    CHECK(buttons_of(1, STYLE_FULLKEY) == DM_BTN_Y, \"LEGO opening player 2 menu cancels its accelerator\");\n    CHECK(buttons_of(0, STYLE_FULLKEY) == (DM_BTN_B | DM_BTN_X), \"LEGO player 2 menu preserves player 1's held jump\");\n    dm_input_set(0, 0, 0, 0, 0);\n    buttons_of(0, STYLE_FULLKEY);\n    dm_pad_set_player(1, 0, 0, 0, 0, 0);\n    buttons_of(1, STYLE_FULLKEY);\n    test_lego_mode_p2 = NT_LEGO_PC_DRIVE;\n    dm_pad_set_player(1, NT_LEGO_PC_SPACE, 0, 0, 0, 0);\n    dm_pad_set_player(1, 0, 0, 0, 0, 0);\n    test_lego_mode = NT_LEGO_PC_REPEAT;\n    CHECK(buttons_of(1, STYLE_FULLKEY) == 0, \"LEGO extra Start poll leaves the second keyboard tap pending\");\n    test_lego_mode = NT_LEGO_PC_WALK;\n    CHECK(buttons_of(1, STYLE_FULLKEY) == DM_BTN_R, \"LEGO real second slot gets vehicle jump\");\n    dm_pad_set_player(1, NT_LEGO_PC_CTRL, 0, 0, 0, 0);\n    dm_pad_set_player(1, 0, 0, 0, 0, 0);\n    nt_lego_pc_clear_delivery(1);\n    CHECK(buttons_of(1, STYLE_FULLKEY) == 0, \"LEGO releasing the second keyboard's slot cancels a stale action\");\n    uint64_t applet_buttons = 0;\n    int32_t applet_axes[4] = {0};\n    dm_pad_set_player(0, 0, 0, 0, 0, 0);\n    dm_input_peek(&applet_buttons, applet_axes);\n    dm_input_set(NT_LEGO_PC_J, 0, 0, 0, 0);\n    dm_input_set(0, 0, 0, 0, 0);\n    dm_pad_set_player(1, NT_LEGO_PC_K, 0, 0, 0, 0);\n    dm_pad_set_player(1, 0, 0, 0, 0, 0);\n    unsigned old_epoch = atomic_load(&g_lego_pc_delivery_epoch[1]);\n    nt_lego_pc_clear_delivery(1);\n    dm_input_peek(&applet_buttons, applet_axes);\n    CHECK(applet_buttons == DM_BTN_A, \"LEGO dropping slot 2 keeps slot 1's applet tap only\");\n    CHECK(nt_lego_pc_finish(1, 2, old_epoch, 0, NT_LEGO_PC_K) == 0,\n          \"LEGO stale edge already collected before slot replacement cannot fire afterwards\");\n    test_lego_mode_p2 = NT_LEGO_PC_UNSCOPED;\n    dm_pad_set_player(1, NT_LEGO_PC_J, 0, 0, 0, 0);\n    dm_pad_set_player(1, 0, 0, 0, 0, 0);\n    nt_rdr_clear_front_edges();\n    CHECK(buttons_of(1, STYLE_FULLKEY) == 0, \"LEGO focus loss drops a pending HID keyboard tap\");\n    test_lego_mode = NT_LEGO_PC_UNSCOPED;\n"
+        }
+      ]
+    }
+  ]
+}

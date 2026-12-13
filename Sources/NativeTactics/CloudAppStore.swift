@@ -790,14 +790,20 @@ enum CloudAppStore {
                 defer { close(dirFD) }
                 // Read filenames without requiring every part to be present.
                 let info = readManifest(dirFD: dirFD, dirURL: target.dir, titleID: tid, provider: target.provider)
+                var targetRemovalFailed = false
+                for name in info?.archiveFileNames ?? [] {
+                    if unlinkat(dirFD, name, 0) != 0 && errno != ENOENT { targetRemovalFailed = true }
+                }
+                if targetRemovalFailed {
+                    // Keep the manifest so a retry still knows the remaining archive filenames.
+                    archiveRemovalFailed = true
+                    continue
+                }
                 guard unlinkat(dirFD, metaName(titleID: tid), 0) == 0 else {
                     if errno == ENOENT { continue }
                     throw StoreError.unavailable
                 }
                 removed = true
-                for name in info?.archiveFileNames ?? [] {
-                    if unlinkat(dirFD, name, 0) != 0 && errno != ENOENT { archiveRemovalFailed = true }
-                }
             }
             guard removed, !archiveRemovalFailed else { throw StoreError.unavailable }
         }

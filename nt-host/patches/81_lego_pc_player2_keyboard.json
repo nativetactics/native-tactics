@@ -1,0 +1,65 @@
+{
+  "file": "dm/host/front_mac.m",
+  "replacements": [
+    {
+      "old": "static int kbd_slot_of(const void *owner)",
+      "new": "static int kbd_next_slot(void) {\n    for (int p = 0; p < DM_PLAYERS; ++p)\n        if (!g_slots.owner[p]) return p;\n    return -1;\n}\nstatic int kbd_slot_of(const void *owner)"
+    },
+    {
+      "old": "        static const kbd_hid_front kf = {kbd_slot_of, kbd_slot_join, kbd_slot_leave, kbd_can_input, kbd_prompt_phase, cp_poll, kbd_prompt_key, cursor_hide_for_input, kbd_publish, &g_keys, kbd_game_key_down};",
+      "new": "        if (lego_player2) nt_lego_pc_player2_map(&g_lego_player2_keys, &g_keys, false);\n        const kbd_hid_front kf = {\n            kbd_slot_of, kbd_slot_join, kbd_slot_leave, kbd_can_input, kbd_prompt_phase, cp_poll,\n            kbd_prompt_key, cursor_hide_for_input, kbd_publish, &g_keys, kbd_game_key_down,\n            lego_player2 ? &g_lego_player2_keys : NULL, lego_player2 ? kbd_next_slot : NULL,\n        };"
+    },
+    {
+      "old": "static int kbd_slot_join(const void *owner, const char *name);\nstatic nt_key_buttons g_nt_keys;",
+      "new": "static int kbd_slot_join(const void *owner, const char *name);\nstatic key_map g_lego_player2_keys;\nstatic bool g_lego_shared_keyboard;\nstatic bool nt_lego_shared_key(unsigned code, bool down, bool repeat);\nstatic void nt_lego_shared_reset(void);\nstatic nt_key_buttons g_nt_keys;"
+    },
+    {
+      "old": "    const bool nier_kbd = nt_nier_kbm_active();\n    if (!mario_kbd && !nt_rdr_pc_keys_active() && !nier_kbd)",
+      "new": "    if (nt_lego_shared_key(c, down, e.isARepeat)) return;\n    const bool nier_kbd = nt_nier_kbm_active();\n    if (!mario_kbd && !nt_rdr_pc_keys_active() && !nier_kbd)"
+    },
+    {
+      "old": "static pad_slots g_slots;\nstatic GCController *g_held",
+      "new": "static pad_slots g_slots;\nstatic key_state g_lego_shared_keys;\nstatic const char g_lego_shared_owner;\n\nstatic void nt_lego_shared_reset(void) {\n    key_state_clear(&g_lego_shared_keys);\n    if (g_slots.owner[1] == &g_lego_shared_owner) {\n        dm_pad_set_player(1, 0, 0, 0, 0, 0);\n        nt_lego_pc_clear_delivery(1);\n    }\n}\n\nstatic bool nt_lego_shared_key(unsigned code, bool down, bool repeat) {\n    if (!g_lego_shared_keyboard || code >= IM_KEYS || g_key_state.fn[code]) return false;\n    if (g_slots.owner[1] != &g_lego_shared_owner) {\n        if (code != 76) return false;  /* Keypad Enter explicitly joins P2. */\n        if (!down || repeat || g_slots.owner[1]) return true;\n        g_slots.owner[1] = &g_lego_shared_owner;\n        dm_pad_players(pad_slot_mask(&g_slots));\n    }\n    if (key_map_fn(&g_lego_player2_keys, code) < 0) return false;\n    if (!key_state_event(&g_lego_shared_keys, &g_lego_player2_keys, code, down, 0)) return true;\n\n    int32_t lx, ly, rx, ry;\n    key_state_sticks(g_lego_shared_keys.held, &lx, &ly, &rx, &ry);\n    nt_clamp_stick_circle(&lx, &ly);\n    nt_clamp_stick_circle(&rx, &ry);\n    dm_pad_set_player(1, nt_lego_pc_keyboard_buttons(&g_lego_shared_keys, false), lx, ly, rx, ry);\n    if (down) cursor_hide_for_input();\n    return true;\n}\n\nstatic GCController *g_held"
+    },
+    {
+      "old": "static void kbd_reset(void) {\n    g_lego_ctrl",
+      "new": "static void kbd_reset(void) {\n    nt_lego_shared_reset();\n    g_lego_ctrl"
+    },
+    {
+      "old": "static void pads_reassign(void) {\n    if (g_merge) return;\n    key_state_clear(&g_key_state); push();",
+      "new": "static void pads_reassign(void) {\n    if (g_merge) return;\n    nt_lego_shared_reset();\n    key_state_clear(&g_key_state); push();"
+    },
+    {
+      "old": "    int kbd_each = !g_merge && e && !strcmp(e, \"each\");\n    e = getenv(\"DM_PAD_PRESS_TO_JOIN\");",
+      "new": "    int kbd_each = !g_merge && e && !strcmp(e, \"each\");\n    const bool lego_player2 = nt_lego_pc_keys_enabled(DM_GAME_ID, getenv(\"DM_LEGO_PC_KEYS\")) &&\n                              (!km || !*km);\n    g_lego_shared_keyboard = !g_merge && lego_player2 && e && !strcmp(e, \"split\");\n    if (g_lego_shared_keyboard) nt_lego_pc_player2_map(&g_lego_player2_keys, &g_keys, true);\n    e = getenv(\"DM_PAD_PRESS_TO_JOIN\");"
+    }
+  ],
+  "additional_files": [
+    {
+      "file": "dm/host/kbd_hid_mac.h",
+      "replacements": [
+        {
+          "old": "    const key_map *keys;\n    void (*on_game_key_down)(int player);  // optional, only for accepted gameplay presses\n} kbd_hid_front;",
+          "new": "    const key_map *keys;\n    void (*on_game_key_down)(int player);  // optional, only for accepted gameplay presses\n    const key_map *player2_keys;\n    int (*next_slot)(void);\n} kbd_hid_front;"
+        },
+        {
+          "old": "    if (!nt_lego_pc_key_event(&d->st, g_kbd_front.keys, (unsigned)code, down, d->shift_left || d->shift_right,\n                             nt_lego_shell_shortcuts_active())) return;\n    int p = g_kbd_front.slot_of(d);\n    if (p < 0 && (!kbd_hid_should_join(down, d->st.held) || (p = g_kbd_front.join(d, d->name)) < 0)) return;",
+          "new": "    int p = g_kbd_front.slot_of(d);\n    const int shift = d->shift_left || d->shift_right;\n    const bool shell = nt_lego_shell_shortcuts_active();\n    if (p < 0 && g_kbd_front.next_slot) {\n        const int next = g_kbd_front.next_slot();\n        const key_map *next_keys = next == 1 && g_kbd_front.player2_keys ? g_kbd_front.player2_keys : g_kbd_front.keys;\n        key_state pending = {0};\n        if (next < 0 || !down || !nt_lego_pc_key_event(&pending, next_keys, (unsigned)code, down, shift, shell))\n            return;\n        p = g_kbd_front.join(d, d->name);\n        if (p < 0) return;\n    }\n    const key_map *keys = p == 1 && g_kbd_front.player2_keys ? g_kbd_front.player2_keys : g_kbd_front.keys;\n    if (!nt_lego_pc_key_event(&d->st, keys, (unsigned)code, down, shift, shell)) return;\n    if (p < 0 && (!kbd_hid_should_join(down, d->st.held) || (p = g_kbd_front.join(d, d->name)) < 0)) return;"
+        }
+      ]
+    },
+    {
+      "file": "dm/host/tests/t_kbd_hid_mac.m",
+      "replacements": [
+        {
+          "old": "static int t_slot_of(const void *owner)",
+          "new": "static int t_next_slot(void) {\n    for (int p = 0; p < DM_PLAYERS; ++p)\n        if (!g_tslots.owner[p]) return p;\n    return -1;\n}\nstatic int t_slot_of(const void *owner)"
+        },
+        {
+          "old": "        // Disconnecting kb1 cleanly unschedules, closes, frees slot 0, and zeroes output",
+          "new": "        // LEGO's keypad can join and publish to P2, without writing any foreign slot.\n        kbd_hid_release();\n        pad_slots_reset(&g_tslots);\n        key_map saved_keys = g_tkeys, player2_keys;\n        nt_lego_pc_keys_apply(&g_tkeys, \"010085500130A000\", \"1\");\n        nt_lego_pc_context_map(&g_tkeys, \"010085500130A000\", \"1\");\n        nt_lego_pc_player2_map(&player2_keys, &g_tkeys, true);\n        assert(key_map_fn(&player2_keys, 13) < 0 && key_map_fn(&player2_keys, 38) < 0);\n        assert(key_map_fn(&player2_keys, 76) == im_name(\"Plus\", 4));\n        assert(key_map_fn(&player2_keys, 123) == IM_LLEFT);\n        nt_lego_pc_player2_map(&player2_keys, &g_tkeys, false);\n        g_kbd_front.player2_keys = &player2_keys;\n        g_kbd_front.next_slot = t_next_slot;\n        send_key(kb2, 0x54, 1);   // Num Divide must not claim player 1.\n        send_key(kb2, 0x54, 0);\n        assert(kbd_hid_waiting() == 2 && g_tbtn[0] == 0);\n        send_key(kb1, 0x1A, 1);   // W, player 1.\n        assert(g_tax[0][1] == DM_STICK_MAX);\n        static const char controller;\n        assert(pad_slot_take_lowest(&g_tslots, &controller, \"test pad\") == 1);\n        g_tbtn[1] = DM_BTN_X;\n        const int p2_count = g_tpub_count[1], p3_count = g_tpub_count[2];\n        send_key(kb2, 0x54, 1);\n        send_key(kb2, 0x54, 0);\n        assert(g_tbtn[1] == DM_BTN_X && g_tpub_count[1] == p2_count);\n        assert(g_tpub_count[2] == p3_count && kbd_hid_waiting() == 1);\n        pad_slot_free(&g_tslots, &controller);\n        g_tbtn[1] = 0;\n        send_key(kb2, 0x54, 1);   // Num Divide: the first accepted event joins P2.\n        assert(g_tbtn[1] == DM_BTN_UP && g_tpub_count[1] == p2_count + 1);\n        send_key(kb2, 0x54, 1);\n        assert(g_tpub_count[1] == p2_count + 1 && g_tax[0][1] == DM_STICK_MAX);\n        send_key(kb2, 0x54, 0);\n        send_key(kb2, 0x5E, 1);   // Num 6\n        send_key(kb2, 0x5F, 1);   // Num 7\n        send_key(kb2, 0x60, 1);   // Num 8\n        send_key(kb2, 0x61, 1);   // Num 9\n        send_key(kb2, 0x50, 1);   // P2's left arrow is a movement axis.\n        assert(g_tbtn[1] == (DM_BTN_MINUS | DM_BTN_LEFT | DM_BTN_DOWN | DM_BTN_RIGHT));\n        assert(g_tax[1][0] == -DM_STICK_MAX && g_tax[0][1] == DM_STICK_MAX);\n        kbd_hid_release();\n        assert(g_tbtn[1] == 0 && g_tax[1][0] == 0 && g_tax[0][1] == 0);\n        g_kbd_front.player2_keys = NULL;\n        g_kbd_front.next_slot = NULL;\n        g_tkeys = saved_keys;\n\n        // Disconnecting kb1 cleanly unschedules, closes, frees slot 0, and zeroes output"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "file": "dm/gfx/tests/t_sparse_shadow.m",
+  "description": "Validate contiguous sparse mappings at absolute run boundaries even when the small virtual pool straddles a segment.",
+  "replacements": [
+    {
+      "old": "    // 3. Misaligned CPU-accessible physical mappings (+0x1000 and +0x3000) join into one contiguous run, sync CPU writes,",
+      "new": "    // 3. Misaligned CPU-accessible physical mappings (+0x1000 and +0x3000) merge per absolute segment, sync CPU writes,"
+    },
+    {
+      "old": "    CHECK(\"all 3 runs merged into 1 contiguous run\", ((pool_t *)&virt)->vp->nrun == 1);",
+      "new": "    // Reservations below 4 MiB need only page alignment. Require exact coverage\n    // of [0,6*pg), split only at absolute segment boundaries, with no gaps.\n    const struct vpool *mapped = ((pool_t *)&virt)->vp;\n    uint64_t covered = 0;\n    int expected = 0;\n    while (covered < 6 * pg && expected < mapped->nrun) {\n        uint64_t span = VRUN_SEG - (((uintptr_t)vbase + covered) % VRUN_SEG);\n        uint64_t end = covered + span < 6 * pg ? covered + span : 6 * pg;\n        if (mapped->run[expected].lo != covered || mapped->run[expected].hi != end) break;\n        covered = end;\n        expected++;\n    }\n    CHECK(\"adjacent mappings merge exactly within each 4 MiB segment\", covered == 6 * pg && mapped->nrun == expected);"
+    }
+  ]
+}

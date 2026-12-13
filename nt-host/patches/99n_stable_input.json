@@ -1,0 +1,14 @@
+{
+  "file": "scripts/build_ipa_from_nsp.py",
+  "replacements": [
+    {
+      "old": "def fingerprint(*items, env=None):",
+      "new": "def _nt_input_digest(path):\n    # Compare the path around the entire read. A producer can atomically replace\n    # a file without changing its size or mtime while our stream holds the old inode.\n    def identity():\n        try: s = path.stat()\n        except OSError: return None\n        return s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns\n    for _ in range(3):\n        before = identity()\n        try:\n            fh = hashlib.sha256()\n            with rfs.open(path, 'rb') as f:\n                while chunk := f.read(1 << 20): fh.update(chunk)\n        except OSError: digest = b'missing'\n        else: digest = fh.digest()\n        if before == identity(): return digest\n    raise BuildError(f'Input kept changing during hashing. Retry after writes finish ({path})')\n\n\ndef fingerprint(*items, env=None):"
+    },
+    {
+      "old": "                try:\n                    fh = hashlib.sha256()\n                    with rfs.open(p, 'rb') as f:\n                        while chunk := f.read(1 << 20): fh.update(chunk)\n                except OSError: h.update(b'missing')\n                else: h.update(fh.digest())",
+      "new": "                h.update(_nt_input_digest(p))"
+    }
+  ],
+  "description": "Retry a streamed fingerprint when a file changes during hashing. Stop before publishing a key if no consistent read is possible. Candidate 68."
+}

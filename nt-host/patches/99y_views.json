@@ -1,0 +1,26 @@
+{
+  "description": "Restore compatible single-row GPU-only RGBA8 aliases at first resolve from the last overlapping GPU writer",
+  "additional_files": [
+    {
+      "file": "dm/gfx/nvn/nvn_mtl.m",
+      "replacements": [
+        {
+          "old": "static void ua_note_write(const tex_t *t, id<MTLTexture> mt, int is_clear, int zero_clear);",
+          "new": "static void ua_note_write(const tex_t *t, id<MTLTexture> mt, int is_clear, int zero_clear);\nstatic void ua_restore_columns(const tex_t *t, id<MTLTexture> dst);"
+        },
+        {
+          "old": "    if (!have) have = (retired && t->d.target == NVN_TEXTURE_TARGET_BUFFER) ? own_alias_take_retired(&ak) : own_alias_take(t->serial, &ak);",
+          "new": "    if (!have) {\n        have = (retired && t->d.target == NVN_TEXTURE_TARGET_BUFFER) ? own_alias_take_retired(&ak) : own_alias_take(t->serial, &ak);\n        if (!off && have && obj_is_tex(have)) ua_restore_columns(t, have);\n    }"
+        },
+        {
+          "old": "    res_add(mt);\n    // The takeover of the storage, the entry and the serial's publication",
+          "new": "    res_add(mt);\n    if (!off) ua_restore_columns(t, mt);\n    // The takeover of the storage, the entry and the serial's publication"
+        },
+        {
+          "old": "static void ua_note_write_ex(const tex_t *t, id<MTLTexture> mt0, int is_clear, int zero_clear, uint64_t bar) {",
+          "new": "// A single block row of RGBA8 has consecutive 16-texel-wide columns in guest storage.\n// Restore only the visible intersection at a new alias, including a reattached texture.\n// No CPU writeback, cross-format interpretation, active render pass, or same-submit copy.\nstatic int ua_column_shape(const tex_t *t) {\n    return pair_shape(t) && t->d.target == NVN_TEXTURE_TARGET_2D && t->d.format == NVN_FORMAT_RGBA8 &&\n        !t->d.flags && !t->d.pkg_layout && !(t->pool->flags & NVN_MEMORY_POOL_FLAGS_VIRTUAL) &&\n        t->L.tileH <= 5 && t->d.height == (8u << t->L.tileH) && t->d.width && t->d.width <= 4096 &&\n        t->off >= 0 && (uint64_t)t->off <= t->pool->size && t->L.size <= t->pool->size - t->off &&\n        t->mem == (const uint8_t *)t->pool->mem + t->off;\n}\nstatic int ua_column_image(const tex_t *t, id<MTLTexture> m) {\n    return m && !m.parentTexture && !m.buffer && m.textureType == MTLTextureType2D &&\n        m.pixelFormat == MTLPixelFormatRGBA8Unorm && m.storageMode == MTLStorageModePrivate &&\n        m.width == t->d.width && m.height == t->d.height;\n}\nstatic void ua_restore_columns(const tex_t *t, id<MTLTexture> dst) {\n    if (!bcp_on() || !atomic_load(&g_sub_thread_set) || !on_sub_thread() ||\n        !g_cb || g_enc || g_pool_walk || !ua_column_shape(t) || !ua_column_image(t, dst)) return;\n    ua_drain_drops();\n    const int n = (int)nvn_tex_level_gobs(&t->d, 0), col = 64 * (int)t->d.height;\n    if (n <= 0 || n > 256 || t->L.size != (uint64_t)n * col) return;\n    const ua_entry *self = nvn_hm_get(&g_ua_wr, &t->mem), *other = NULL;\n    uint64_t gen = self && self->root == (__bridge void *)dst ? self->gen : 0;\n    int offset = 0;\n    for (int step = 1 - n; step < n; ++step) {\n        int64_t off = (int64_t)t->off + step * col;\n        if (off < 0 || (uint64_t)off >= t->pool->size) continue;\n        const void *p = (const uint8_t *)t->pool->mem + off;\n        const ua_entry *w = nvn_hm_get(&g_ua_wr, &p);\n        if (!w || w->pool != t->pool || w->gen <= gen) continue;\n        // Ambiguous or incompatible overlaps are left to the existing storage path.\n        if (other || w->bar == ~0ull || w->sub == g_sub_serial || !ua_column_shape(&w->t) ||\n            w->t.d.height != t->d.height || w->t.d.gob_order != t->d.gob_order ||\n            w->t.L.size != t->L.size || nvn_tex_level_gobs(&w->t.d, 0) != (unsigned)n) return;\n        other = w;\n        offset = step;\n    }\n    if (!other) return;\n    ua_entry w = *other;\n    id<MTLTexture> src = bcp_have(&w.t);\n    if (!src || src == dst || (__bridge void *)src != w.root || !ua_column_image(&w.t, src) || !fam_is_valid(src)) return;\n    unsigned sx = offset < 0 ? -offset * 16 : 0, dx = offset > 0 ? offset * 16 : 0;\n    if (sx >= w.t.d.width || dx >= t->d.width) return;\n    unsigned width = MIN(w.t.d.width - sx, t->d.width - dx);\n    enc_b_copy_texture(blit(), src, 0, 0, MTLOriginMake(sx, 0, 0), MTLSizeMake(width, t->d.height, 1),\n                       dst, 0, 0, MTLOriginMake(dx, 0, 0));\n    fam_mark_valid(dst);\n}\nstatic void ua_note_write_ex(const tex_t *t, id<MTLTexture> mt0, int is_clear, int zero_clear, uint64_t bar) {"
+        }
+      ]
+    }
+  ]
+}

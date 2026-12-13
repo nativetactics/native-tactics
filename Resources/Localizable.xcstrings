@@ -1,6 +1,23 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    " Update the engine in Settings → Engines.": {
+      "comment": "Builder.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " Update the engine in Settings → Engines."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " Обновите движок в Настройках → Движки."
+          }
+        }
+      }
+    },
     " · Conflict copy: ": {
       "comment": "Views.swift",
       "localizations": {
@@ -133,6 +150,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Код из 6 цифр"
+          }
+        }
+      }
+    },
+    "A fast host update could not be verified for this game. Use a full rebuild.": {
+      "comment": "FastHostUpdater.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A fast host update could not be verified for this game. Use a full rebuild."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Для этой игры нельзя подтвердить совместимость быстрой замены хоста. Пересоберите игру."
           }
         }
       }
@@ -528,6 +562,23 @@
         }
       }
     },
+    "Application on disk": {
+      "comment": "GameDetailsSheet.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Application on disk"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Приложение на диске"
+          }
+        }
+      }
+    },
     "Applying Native Tactics patches…": {
       "comment": "EngineInstaller.swift",
       "localizations": {
@@ -630,6 +681,23 @@
         }
       }
     },
+    "Backups tagged for this profile": {
+      "comment": "GameDetailsSheet.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Backups tagged for this profile"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Копии с меткой профиля"
+          }
+        }
+      }
+    },
     "Base game (NSP/XCI/NUP/dump)": {
       "comment": "Views.swift",
       "localizations": {
@@ -643,6 +711,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Базовая игра (NSP/XCI/NUP/dump)"
+          }
+        }
+      }
+    },
+    "Batches ": {
+      "comment": "BuildProgressDetails.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Batches "
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Пакеты "
           }
         }
       }
@@ -732,19 +817,36 @@
         }
       }
     },
-    "Building launcher & settings…": {
-      "comment": "FastHostUpdater.swift",
+    "Building Mac runtime": {
+      "comment": "BuildProgressDetails.swift",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Building launcher & settings…"
+            "value": "Building Mac runtime"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Собираю лаунчер и настройки…"
+            "value": "Сборка игрового модуля Mac"
+          }
+        }
+      }
+    },
+    "Building launcher…": {
+      "comment": "FastHostUpdater.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Building launcher…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Собираю лаунчер…"
           }
         }
       }
@@ -818,7 +920,7 @@
       }
     },
     "Bundled nt-host patches not found.": {
-      "comment": "EngineInstaller.swift",
+      "comment": "EngineInstaller.swift, FastHostUpdater.swift",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -869,7 +971,7 @@
       }
     },
     "Cancel": {
-      "comment": "Library.swift, LibraryView.swift, Views.swift",
+      "comment": "Library.swift, LibraryView.swift, ManualSaveProfilePicker.swift, Views.swift",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -932,6 +1034,74 @@
           "stringUnit": {
             "state": "translated",
             "value": "Отменено"
+          }
+        }
+      }
+    },
+    "Cannot determine the macOS target. Check that dm/mac/min_os.mk exists and is readable as UTF-8.": {
+      "comment": "MetalBuildProbe.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cannot determine the macOS target. Check that dm/mac/min_os.mk exists and is readable as UTF-8."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось определить целевую версию macOS. Убедитесь, что файл dm/mac/min_os.mk существует и доступен для чтения в кодировке UTF-8."
+          }
+        }
+      }
+    },
+    "Cannot determine the selected SDK.": {
+      "comment": "MetalBuildProbe.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cannot determine the selected SDK."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось определить выбранный SDK."
+          }
+        }
+      }
+    },
+    "Change cover…": {
+      "comment": "LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Change cover…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Изменить обложку…"
+          }
+        }
+      }
+    },
+    "Changes between the installed and local revisions": {
+      "comment": "EngineUpdateChecker.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Changes between the installed and local revisions"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Изменения между установленной и локальной ревизиями"
           }
         }
       }
@@ -1004,6 +1174,23 @@
         }
       }
     },
+    "Check the MACOS_MIN assignment in dm/mac/min_os.mk before compiling shaders.": {
+      "comment": "EngineTarget.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check the MACOS_MIN assignment in dm/mac/min_os.mk before compiling shaders."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Перед сборкой шейдеров проверьте значение MACOS_MIN в dm/mac/min_os.mk."
+          }
+        }
+      }
+    },
     "Checking archive…": {
       "comment": "CloudAppStore.swift",
       "localizations": {
@@ -1017,6 +1204,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Проверка архива…"
+          }
+        }
+      }
+    },
+    "Checking cache": {
+      "comment": "BuildProgressDetails.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking cache"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверка кэша"
           }
         }
       }
@@ -1051,6 +1255,74 @@
           "stringUnit": {
             "state": "translated",
             "value": "Проверяем файлы игры…"
+          }
+        }
+      }
+    },
+    "Checking game heap": {
+      "comment": "BuildProgressDetails.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking game heap"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверка размера памяти игры"
+          }
+        }
+      }
+    },
+    "Checking host update compatibility…": {
+      "comment": "FastHostUpdater.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking host update compatibility…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверяю совместимость обновления хоста…"
+          }
+        }
+      }
+    },
+    "Checking inputs": {
+      "comment": "BuildProgressDetails.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking inputs"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверка исходных данных"
+          }
+        }
+      }
+    },
+    "Checking memory address ranges": {
+      "comment": "BuildProgressDetails.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking memory address ranges"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверка областей памяти"
           }
         }
       }
@@ -1157,6 +1429,40 @@
         }
       }
     },
+    "Choose a folder or archive containing one player’s save. A player registry or multiple profiles cannot be imported together.": {
+      "comment": "ManualSaveProfiles.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a folder or archive containing one player’s save. A player registry or multiple profiles cannot be imported together."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выберите папку или архив с сохранением одного игрока. Реестр и несколько профилей вместе импортировать нельзя."
+          }
+        }
+      }
+    },
+    "Choose a folder outside the game app.": {
+      "comment": "Library.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a folder outside the game app."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выберите папку за пределами приложения игры."
+          }
+        }
+      }
+    },
     "Choose a game app built by Native Tactics.": {
       "comment": "Library.swift",
       "localizations": {
@@ -1204,6 +1510,74 @@
           "stringUnit": {
             "state": "translated",
             "value": "Выберите хост или введите адрес в локальной сети"
+          }
+        }
+      }
+    },
+    "Choose a local cover": {
+      "comment": "LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a local cover"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выберите локальную обложку"
+          }
+        }
+      }
+    },
+    "Choose a local folder…": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a local folder…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выбрать локальную папку…"
+          }
+        }
+      }
+    },
+    "Choose a local games folder. Use Refresh for network folders.": {
+      "comment": "Library.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a local games folder. Use Refresh for network folders."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выберите локальную папку игр. Для сетевых папок используйте «Обновить»."
+          }
+        }
+      }
+    },
+    "Choose a profile…": {
+      "comment": "ManualSaveProfilePicker.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a profile…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выберите профиль…"
           }
         }
       }
@@ -1327,8 +1701,25 @@
         }
       }
     },
+    "Clear search": {
+      "comment": "LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear search"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Очистить поиск"
+          }
+        }
+      }
+    },
     "Close": {
-      "comment": "EngineUpdateChecker.swift",
+      "comment": "EngineUpdateChecker.swift, Views.swift",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -1718,6 +2109,40 @@
         }
       }
     },
+    "Compiler timed out.": {
+      "comment": "MetalBuildProbe.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compiler timed out."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Превышено время ожидания компилятора."
+          }
+        }
+      }
+    },
+    "Compiling": {
+      "comment": "BuildProgressDetails.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compiling"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Компиляция"
+          }
+        }
+      }
+    },
     "Compiling dmhost (no shader rebuild)…": {
       "comment": "FastHostUpdater.swift",
       "localizations": {
@@ -1765,23 +2190,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Подключить Google Диск"
-          }
-        }
-      }
-    },
-    "Connect a local nxnative git checkout in Settings → Engines to inspect engine updates per game.": {
-      "comment": "EngineUpdateChecker.swift",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Connect a local nxnative git checkout in Settings → Engines to inspect engine updates per game."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Укажите локальный git-репозиторий nxnative в Настройках → Движки, чтобы проверять обновления движка для каждой игры."
           }
         }
       }
@@ -1855,7 +2263,7 @@
       }
     },
     "Continue": {
-      "comment": "AppUpdater.swift",
+      "comment": "AppUpdater.swift, ManualSaveProfilePicker.swift",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -1939,6 +2347,40 @@
         }
       }
     },
+    "Could not check the engine checkout for local changes.": {
+      "comment": "EngineInstaller.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not check the engine checkout for local changes."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось проверить локальные изменения в исходниках движка."
+          }
+        }
+      }
+    },
+    "Could not confirm the save folder. Check the game’s save settings.": {
+      "comment": "ManualSaveProfiles.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not confirm the save folder. Check the game’s save settings."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось определить папку сохранений. Проверьте настройки игры."
+          }
+        }
+      }
+    },
     "Could not pack or unpack the save archive.": {
       "comment": "SaveTransfer.swift",
       "localizations": {
@@ -2003,6 +2445,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Не удалось записать settings.json."
+          }
+        }
+      }
+    },
+    "Couldn’t update the cover. ": {
+      "comment": "Library.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t update the cover. "
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось изменить обложку. "
           }
         }
       }
@@ -2126,23 +2585,6 @@
         }
       }
     },
-    "Detecting existing shader chain…": {
-      "comment": "FastHostUpdater.swift",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Detecting existing shader chain…"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Определяю цепочку шейдеров…"
-          }
-        }
-      }
-    },
     "Diagnostics": {
       "comment": "Views.swift",
       "localizations": {
@@ -2262,6 +2704,40 @@
         }
       }
     },
+    "Disk usage": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disk usage"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Место на диске"
+          }
+        }
+      }
+    },
+    "Disk usage…": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disk usage…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Место на диске…"
+          }
+        }
+      }
+    },
     "Dismiss until next version": {
       "comment": "LibraryView.swift",
       "localizations": {
@@ -2280,7 +2756,7 @@
       }
     },
     "Done": {
-      "comment": "Views.swift",
+      "comment": "GameDetailsSheet.swift, Views.swift",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -2602,19 +3078,70 @@
         }
       }
     },
-    "Engine repository not configured": {
-      "comment": "EngineUpdateChecker.swift",
+    "Engine revision": {
+      "comment": "GameDetailsSheet.swift",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Engine repository not configured"
+            "value": "Engine revision"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Репозиторий движка не найден"
+            "value": "Ревизия движка"
+          }
+        }
+      }
+    },
+    "Engine source could not be verified": {
+      "comment": "EngineUpdateChecker.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Engine source could not be verified"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось проверить исходники движка"
+          }
+        }
+      }
+    },
+    "Engine sources changed during the build.": {
+      "comment": "Builder.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Engine sources changed during the build."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Исходники движка изменились во время сборки."
+          }
+        }
+      }
+    },
+    "Engine update required": {
+      "comment": "EngineInstallerView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Engine update required"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нужно обновить движок"
           }
         }
       }
@@ -2806,6 +3333,23 @@
         }
       }
     },
+    "Extracting shaders": {
+      "comment": "BuildProgressDetails.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Extracting shaders"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Извлечение шейдеров"
+          }
+        }
+      }
+    },
     "Failed to configure git remote.": {
       "comment": "EngineInstaller.swift",
       "localizations": {
@@ -2840,19 +3384,19 @@
         }
       }
     },
-    "Fast Host Update (~15s)": {
+    "Fast Host Update": {
       "comment": "EngineUpdateChecker.swift",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Fast Host Update (~15s)"
+            "value": "Fast Host Update"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Быстрое обновление хоста (~15 сек)"
+            "value": "Быстрое обновление хоста"
           }
         }
       }
@@ -2887,6 +3431,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Сначала избранные"
+          }
+        }
+      }
+    },
+    "Files ": {
+      "comment": "BuildProgressDetails.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Files "
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Файлы "
           }
         }
       }
@@ -2938,6 +3499,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Укажите файлы игры, движок и папку для приложения."
+          }
+        }
+      }
+    },
+    "Finalizing the app": {
+      "comment": "Builder.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finalizing the app"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Завершение сборки приложения"
           }
         }
       }
@@ -3044,6 +3622,23 @@
         }
       }
     },
+    "For NUP files and Switch 2 dumps, select the nxnative engine.": {
+      "comment": "NxNative.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "For NUP files and Switch 2 dumps, select the nxnative engine."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Для файлов NUP и распакованных игр Switch 2 выберите движок nxnative."
+          }
+        }
+      }
+    },
     "Found on this Mac (Ryujinx / Ryubing / yuzu…)": {
       "comment": "Views.swift",
       "localizations": {
@@ -3061,6 +3656,23 @@
         }
       }
     },
+    "Full rebuild required": {
+      "comment": "EngineUpdateChecker.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Full rebuild required"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нужна полная пересборка"
+          }
+        }
+      }
+    },
     "Game": {
       "comment": "Views.swift",
       "localizations": {
@@ -3074,6 +3686,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Игра"
+          }
+        }
+      }
+    },
+    "Game details…": {
+      "comment": "LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Game details…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сведения об игре…"
           }
         }
       }
@@ -3108,6 +3737,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Обновлён профиль этой игры"
+          }
+        }
+      }
+    },
+    "Game save": {
+      "comment": "ManualSaveProfiles.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Game save"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сохранение игры"
+          }
+        }
+      }
+    },
+    "Game version": {
+      "comment": "GameDetailsSheet.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Game version"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Версия игры"
           }
         }
       }
@@ -3278,6 +3941,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Понимаю и использую только свои законно полученные дампы"
+          }
+        }
+      }
+    },
+    "Import": {
+      "comment": "ManualSaveProfilePicker.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Импортировать"
           }
         }
       }
@@ -4047,6 +4727,23 @@
         }
       }
     },
+    "Mac shaders": {
+      "comment": "BuildProgressDetails.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac shaders"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Шейдеры Mac"
+          }
+        }
+      }
+    },
     "Managed automatically in Application Support/NativeTactics/Engine.": {
       "comment": "EngineInstallerView.swift",
       "localizations": {
@@ -4077,6 +4774,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Мастер-фраза"
+          }
+        }
+      }
+    },
+    "Metal device unavailable.": {
+      "comment": "MetalBuildProbe.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Metal device unavailable."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Устройство Metal недоступно."
           }
         }
       }
@@ -4149,6 +4863,23 @@
         }
       }
     },
+    "Missing test shaders.": {
+      "comment": "MetalBuildProbe.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Missing test shaders."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В библиотеке отсутствуют тестовые шейдеры."
+          }
+        }
+      }
+    },
     "Mods (romfs-overlay)": {
       "comment": "LibraryView.swift",
       "localizations": {
@@ -4179,23 +4910,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ещё"
-          }
-        }
-      }
-    },
-    "Most played": {
-      "comment": "Library.swift",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Most played"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "По времени в игре"
           }
         }
       }
@@ -4315,6 +5029,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Выключить звук"
+          }
+        }
+      }
+    },
+    "NCA header validation failed. Check the sample and keys.": {
+      "comment": "Keys.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "NCA header validation failed. Check the sample and keys."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось проверить заголовок NCA. Проверьте образец и ключи."
           }
         }
       }
@@ -4880,6 +5611,23 @@
         }
       }
     },
+    "No matching games": {
+      "comment": "LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No matching games"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нет подходящих игр"
+          }
+        }
+      }
+    },
     "No relevant host, profile, or shader changes since this app was built. Rebuilding is not needed.": {
       "comment": "EngineUpdateChecker.swift",
       "localizations": {
@@ -4999,6 +5747,23 @@
         }
       }
     },
+    "Only on this Mac. The center square will be used.": {
+      "comment": "LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only on this Mac. The center square will be used."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Только на этом Mac. Будет использован квадрат в центре изображения."
+          }
+        }
+      }
+    },
     "Only the copies in Application Support are removed; your original files stay where they are.": {
       "comment": "Views.swift",
       "localizations": {
@@ -5097,6 +5862,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Открыть настройки…"
+          }
+        }
+      }
+    },
+    "Open builder": {
+      "comment": "EngineUpdateChecker.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open builder"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Открыть мастер"
           }
         }
       }
@@ -5203,6 +5985,23 @@
         }
       }
     },
+    "Packaging Mac app": {
+      "comment": "BuildProgressDetails.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Packaging Mac app"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Упаковка приложения Mac"
+          }
+        }
+      }
+    },
     "Pairing…": {
       "comment": "RemoteView.swift",
       "localizations": {
@@ -5254,6 +6053,40 @@
         }
       }
     },
+    "Pipeline archive": {
+      "comment": "BuildProgressDetails.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pipeline archive"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Архив конвейеров"
+          }
+        }
+      }
+    },
+    "Pipeline prewarm": {
+      "comment": "BuildProgressDetails.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pipeline prewarm"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Прогрев конвейеров"
+          }
+        }
+      }
+    },
     "Preparing engine folder…": {
       "comment": "EngineInstaller.swift",
       "localizations": {
@@ -5267,6 +6100,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Подготовка папки движка…"
+          }
+        }
+      }
+    },
+    "Preparing game code": {
+      "comment": "BuildProgressDetails.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preparing game code"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подготовка кода игры"
+          }
+        }
+      }
+    },
+    "Preparing pipelines": {
+      "comment": "BuildProgressDetails.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preparing pipelines"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подготовка конвейеров"
           }
         }
       }
@@ -5458,19 +6325,36 @@
         }
       }
     },
-    "Rebuilds only dmhost, launcher, and settings while keeping your existing shader bank (no multi-GB backup).": {
+    "Rebuild": {
       "comment": "EngineUpdateChecker.swift",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Rebuilds only dmhost, launcher, and settings while keeping your existing shader bank (no multi-GB backup)."
+            "value": "Rebuild"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Пересобирает только dmhost, лаунчер и настройки, сохраняя текущий банк шейдеров (без многогигабайтных бэкапов)."
+            "value": "Пересборка"
+          }
+        }
+      }
+    },
+    "Rebuilds dmhost and the launcher while keeping your game profile, settings and shader bank.": {
+      "comment": "EngineUpdateChecker.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rebuilds dmhost and the launcher while keeping your game profile, settings and shader bank."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Пересобирает dmhost и лаунчер, сохраняя игровой профиль, настройки и банк шейдеров."
           }
         }
       }
@@ -5522,6 +6406,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Переподключить Google Диск…"
+          }
+        }
+      }
+    },
+    "Refresh": {
+      "comment": "GameDetailsSheet.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Refresh"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Обновить"
           }
         }
       }
@@ -5730,6 +6631,23 @@
         }
       }
     },
+    "Rescan local games (⌘R)": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rescan local games (⌘R)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Найти игры на этом Mac (⌘R)"
+          }
+        }
+      }
+    },
     "Reset": {
       "comment": "Views.swift",
       "localizations": {
@@ -5828,6 +6746,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Восстановить из сейфа…"
+          }
+        }
+      }
+    },
+    "Restore original cover": {
+      "comment": "LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore original cover"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вернуть исходную обложку"
           }
         }
       }
@@ -5934,6 +6869,23 @@
         }
       }
     },
+    "Save folder modified": {
+      "comment": "GameDetailsSheet.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save folder modified"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Изменение папки сохранений"
+          }
+        }
+      }
+    },
     "Save log…": {
       "comment": "Views.swift",
       "localizations": {
@@ -5947,6 +6899,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Сохранить журнал…"
+          }
+        }
+      }
+    },
+    "Save profile": {
+      "comment": "GameDetailsSheet.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save profile"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Профиль сохранений"
+          }
+        }
+      }
+    },
+    "Save the ZIP outside the game's save folders.": {
+      "comment": "ManualSaveProfiles.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save the ZIP outside the game's save folders."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сохраните ZIP вне папок с сохранениями игры."
           }
         }
       }
@@ -5985,6 +6971,23 @@
         }
       }
     },
+    "Save your local changes to the engine checkout before updating.": {
+      "comment": "EngineInstaller.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save your local changes to the engine checkout before updating."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сохраните локальные изменения в исходниках движка перед обновлением."
+          }
+        }
+      }
+    },
     "Saves": {
       "comment": "LibraryView.swift",
       "localizations": {
@@ -5998,6 +7001,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Сохранения"
+          }
+        }
+      }
+    },
+    "Saves on disk": {
+      "comment": "GameDetailsSheet.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saves on disk"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сохранения на диске"
           }
         }
       }
@@ -6053,6 +7073,23 @@
         }
       }
     },
+    "Search games": {
+      "comment": "LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search games"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Поиск игр"
+          }
+        }
+      }
+    },
     "Searching local network…": {
       "comment": "RemoteView.swift",
       "localizations": {
@@ -6087,6 +7124,40 @@
         }
       }
     },
+    "Select a clean local nxnative checkout in Settings → Engines and prepare its patches before checking updates.": {
+      "comment": "EngineUpdateChecker.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Select a clean local nxnative checkout in Settings → Engines and prepare its patches before checking updates."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Укажите чистый локальный репозиторий nxnative в Настройках → Движки и подготовьте его патчи перед проверкой обновлений."
+          }
+        }
+      }
+    },
+    "Select a newer Xcode.": {
+      "comment": "MetalBuildProbe.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Select a newer Xcode."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выберите более новый Xcode."
+          }
+        }
+      }
+    },
     "Selected app belongs to a different game.": {
       "comment": "Library.swift",
       "localizations": {
@@ -6100,6 +7171,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Выбранное приложение относится к другой игре."
+          }
+        }
+      }
+    },
+    "Session time": {
+      "comment": "LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Session time"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Время сеансов"
+          }
+        }
+      }
+    },
+    "Session time including menus": {
+      "comment": "GameDetailsSheet.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Session time including menus"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Время сеансов с учётом меню"
           }
         }
       }
@@ -6168,6 +7273,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Шейдеры"
+          }
+        }
+      }
+    },
+    "Shaders ": {
+      "comment": "BuildProgressDetails.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shaders "
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Шейдеры "
           }
         }
       }
@@ -6376,6 +7498,23 @@
         }
       }
     },
+    "Starting the game": {
+      "comment": "BuildProgressDetails.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Starting the game"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Запуск игры"
+          }
+        }
+      }
+    },
     "Startup": {
       "comment": "Views.swift",
       "localizations": {
@@ -6427,6 +7566,23 @@
         }
       }
     },
+    "Stop watching": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop watching"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Прекратить наблюдение"
+          }
+        }
+      }
+    },
     "Stopping active upload… Progress is saved for resume.": {
       "comment": "Library.swift",
       "localizations": {
@@ -6474,6 +7630,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Сохранённая прошивка неполная; выберите её заново."
+          }
+        }
+      }
+    },
+    "Supported languages": {
+      "comment": "GameDetailsSheet.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Supported languages"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Поддерживаемые языки"
           }
         }
       }
@@ -6580,6 +7753,23 @@
         }
       }
     },
+    "The active player is uncertain. Choose a registered profile to continue.": {
+      "comment": "ManualSaveProfilePicker.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The active player is uncertain. Choose a registered profile to continue."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось определить активного игрока. Выберите зарегистрированный профиль."
+          }
+        }
+      }
+    },
     "The cloud save could not be restored while preserving local-only files. The local save was kept.": {
       "comment": "CloudSync.swift",
       "localizations": {
@@ -6631,6 +7821,23 @@
         }
       }
     },
+    "The downloaded engine revision does not match the pinned commit.": {
+      "comment": "EngineInstaller.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The downloaded engine revision does not match the pinned commit."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Скачанная ревизия движка не совпадает с закреплённым коммитом."
+          }
+        }
+      }
+    },
     "The game could not be opened.": {
       "comment": "Library.swift",
       "localizations": {
@@ -6665,6 +7872,125 @@
         }
       }
     },
+    "The game's shader inputs changed. This build will refresh the shader cache.": {
+      "comment": "BuildProgressDetails.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The game's shader inputs changed. This build will refresh the shader cache."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Изменились данные шейдеров игры. Текущая сборка обновит кэш."
+          }
+        }
+      }
+    },
+    "The game’s player registry could not be read. Check the profiles in the game launcher.": {
+      "comment": "ManualSaveProfiles.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The game’s player registry could not be read. Check the profiles in the game launcher."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось прочитать реестр игроков. Проверьте профили в окне запуска игры."
+          }
+        }
+      }
+    },
+    "The host game profile differs from the installed build. Use a full rebuild.": {
+      "comment": "FastHostUpdater.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The host game profile differs from the installed build. Use a full rebuild."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Профиль хоста отличается от установленной сборки. Пересоберите игру."
+          }
+        }
+      }
+    },
+    "The installed NVN shader tables could not be verified. Use a full rebuild.": {
+      "comment": "FastHostUpdater.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The installed NVN shader tables could not be verified. Use a full rebuild."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось проверить таблицы шейдеров NVN. Пересоберите игру."
+          }
+        }
+      }
+    },
+    "The installed app failed signature verification.": {
+      "comment": "FastHostUpdater.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The installed app failed signature verification."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Установленная игра не прошла проверку подписи."
+          }
+        }
+      }
+    },
+    "The installed game and local engine do not have a verified host-only update path. Rebuild the game to apply changes.": {
+      "comment": "EngineUpdateChecker.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The installed game and local engine do not have a verified host-only update path. Rebuild the game to apply changes."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Для установленной игры и локального движка нельзя подтвердить совместимость быстрой замены хоста. Для обновления пересоберите игру."
+          }
+        }
+      }
+    },
+    "The installed shader bank does not match the engine. Use a full rebuild.": {
+      "comment": "FastHostUpdater.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The installed shader bank does not match the engine. Use a full rebuild."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Установленный банк шейдеров не совпадает с движком. Пересоберите игру."
+          }
+        }
+      }
+    },
     "The prepared derived-nxnative tree is out of date with upstream-nxnative. Re-run nt-host/apply_nt_host.py before building so Native Tactics patches are not lost.": {
       "comment": "Engines.swift",
       "localizations": {
@@ -6682,6 +8008,23 @@
         }
       }
     },
+    "The save folder or profiles changed. Select the player again.": {
+      "comment": "ManualSaveProfiles.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The save folder or profiles changed. Select the player again."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Папка сохранений или профили изменились. Выберите игрока заново."
+          }
+        }
+      }
+    },
     "The selected folder or archive contains no save files.": {
       "comment": "SaveTransfer.swift",
       "localizations": {
@@ -6695,6 +8038,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Выбранная папка или архив не содержит файлов сохранений."
+          }
+        }
+      }
+    },
+    "The shader compiler changed. This build will refresh the shader cache.": {
+      "comment": "BuildProgressDetails.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The shader compiler changed. This build will refresh the shader cache."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Изменился компилятор шейдеров. Текущая сборка обновит кэш."
+          }
+        }
+      }
+    },
+    "The staged engine revision or patch recipe differs from the verified update.": {
+      "comment": "FastHostUpdater.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The staged engine revision or patch recipe differs from the verified update."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ревизия или состав патчей копии движка отличаются от проверенного обновления."
           }
         }
       }
@@ -6784,6 +8161,23 @@
         }
       }
     },
+    "This MacNativeGames version cannot build this game. Choose another engine.": {
+      "comment": "Engines.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This MacNativeGames version cannot build this game. Choose another engine."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Эта версия MacNativeGames не собирает эту игру. Выберите другой движок."
+          }
+        }
+      }
+    },
     "This app is not in the library.": {
       "comment": "Library.swift",
       "localizations": {
@@ -6797,6 +8191,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Этого приложения нет в библиотеке."
+          }
+        }
+      }
+    },
+    "This choice only applies to this operation. It won't change the active player in the game.": {
+      "comment": "ManualSaveProfilePicker.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This choice only applies to this operation. It won't change the active player in the game."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выбор действует только для этой операции. Активный игрок в игре не изменится."
           }
         }
       }
@@ -6852,6 +8263,23 @@
         }
       }
     },
+    "Total session time": {
+      "comment": "Library.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Total session time"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "По времени сеансов"
+          }
+        }
+      }
+    },
     "Uninstall from this Mac?": {
       "comment": "LibraryView.swift",
       "localizations": {
@@ -6882,6 +8310,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Удалить с этого Mac…"
+          }
+        }
+      }
+    },
+    "Unknown": {
+      "comment": "GameDetailsSheet.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unknown"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Неизвестно"
           }
         }
       }
@@ -7039,19 +8484,19 @@
         }
       }
     },
-    "Updated Native Tactics host patches (derived-nxnative)": {
-      "comment": "EngineUpdateChecker.swift",
+    "Update the local engine checkout and its patches before building.": {
+      "comment": "FastHostUpdater.swift",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Updated Native Tactics host patches (derived-nxnative)"
+            "value": "Update the local engine checkout and its patches before building."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Обновлены патчи хоста Native Tactics (derived-nxnative)"
+            "value": "Перед сборкой обновите локальный репозиторий движка и его патчи."
           }
         }
       }
@@ -7362,6 +8807,23 @@
         }
       }
     },
+    "Watch game folders": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Watch game folders"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Следить за папками игр"
+          }
+        }
+      }
+    },
     "What's New": {
       "comment": "LibraryView.swift",
       "localizations": {
@@ -7430,6 +8892,23 @@
         }
       }
     },
+    "Writing shader library": {
+      "comment": "BuildProgressDetails.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Writing shader library"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Запись библиотеки шейдеров"
+          }
+        }
+      }
+    },
     "Wrong passphrase or the vault file is corrupt.": {
       "comment": "SetupVault.swift",
       "localizations": {
@@ -7443,6 +8922,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Неверная мастер-фраза или файл сейфа повреждён."
+          }
+        }
+      }
+    },
+    "Xcode has not reported download progress for a minute. You can wait or check Metal Toolchain in Xcode → Settings → Components.": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xcode has not reported download progress for a minute. You can wait or check Metal Toolchain in Xcode → Settings → Components."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "За минуту Xcode не сообщил о ходе загрузки. Можно подождать или проверить Metal Toolchain в Xcode → Настройки → Компоненты."
           }
         }
       }
@@ -7889,6 +9385,23 @@
         }
       }
     },
+    "invalid sample, check the package": {
+      "comment": "Keys.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "invalid sample, check the package"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "образец недоступен, проверьте пакет"
+          }
+        }
+      }
+    },
     "keys": {
       "comment": "CLI.swift",
       "localizations": {
@@ -8327,6 +9840,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "выберите базовую игру"
+          }
+        }
+      }
+    },
+    "plain header, keys not tested": {
+      "comment": "Keys.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "plain header, keys not tested"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "открытый заголовок, проверка ключей не выполнена"
           }
         }
       }

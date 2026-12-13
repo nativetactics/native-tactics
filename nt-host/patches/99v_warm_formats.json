@@ -1,0 +1,29 @@
+{
+  "file": "dm/gfx/nvn/nvn_mtl.m",
+  "replacements": [
+    {
+      "old": "static NSArray<WarmTask *> *warm_parse_cap(NSArray<NSString *> *paths, long max_lines, long *lines, long *skipped) {",
+      "new": "static NSArray<WarmTask *> *warm_parse_stats(NSArray<NSString *> *paths, long max_lines, long *lines, long *skipped, unsigned long *invalid_formats) {\n    unsigned long rejected = 0;"
+    },
+    {
+      "old": "                    pso_skey sk; if (pso_skey_parse(hex, &sk) || !pso_formats_valid(sk.k.cfmt, sk.k.dfmt, sk.k.sfmt) || !pso_fz_valid(&sk)) continue;",
+      "new": "                    pso_skey sk; if (pso_skey_parse(hex, &sk)) continue;\n                    if (!pso_formats_valid(sk.k.cfmt, sk.k.dfmt, sk.k.sfmt)) { rejected++; continue; }\n                    if (!pso_fz_valid(&sk)) continue;"
+    },
+    {
+      "old": "    if (skipped) *skipped = drop;\n    *lines = n; return tasks;",
+      "new": "    if (skipped) *skipped = drop;\n    if (invalid_formats) *invalid_formats = rejected;\n    if (rejected) MLOG(\"pipeline prewarm: skipped %lu render rows with incompatible attachment formats\", rejected);\n    *lines = n; return tasks;\n}\nstatic NSArray<WarmTask *> *warm_parse_cap(NSArray<NSString *> *paths, long max_lines, long *lines, long *skipped) {\n    return warm_parse_stats(paths, max_lines, lines, skipped, NULL);"
+    }
+  ],
+  "description": "Report invalid attachment formats separately from capped and stale pipeline rows. Do not lose valid adjacent records.",
+  "additional_files": [
+    {
+      "file": "dm/gfx/tests/t_pso_depth_stencil.m",
+      "replacements": [
+        {
+          "old": "        long lines = 0; NSArray<WarmTask *> *tasks = warm_parse(@[@(tmp)], &lines);",
+          "new": "        long lines = 0, skipped = -1; unsigned long invalid = 0;\n        NSArray<WarmTask *> *tasks = warm_parse_stats(@[@(tmp)], 0, &lines, &skipped, &invalid);\n        CHECK(invalid == 1 && skipped == 0, \"one invalid depth color row counted separately from tile-read or caps\");"
+        }
+      ]
+    }
+  ]
+}

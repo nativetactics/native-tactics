@@ -1,0 +1,14 @@
+{
+  "file": "dm/host/front_mac.m",
+  "description": "Show the lower reported Joy-Con battery category in Controls, identifying a lone valid side. Requires 99z_reassign.",
+  "replacements": [
+    {
+      "old": "static void nt_reassign_label(NSMenuItem *item) {",
+      "new": "// First-generation Joy-Con input report 0x30, byte 2 bits 7..5. These are levels, not percentages.\n// Linux v6.12 drivers/hid/hid-nintendo.c, joycon_input_report and battery_capacity.\nstatic int nt_jc1_level(const jc1_pad *pair, int side, uint64_t now) {\n    const jc1_dev *d = pair->side[side];\n    if (!d || d->pad != pair || d->right != side || d->pid != 0x2006 + side ||\n        !d->have || d->last[0] != 0x30) return -1;\n    const jc1_stream *s = &d->unit.stream;\n    if (!s->seen || !s->received || now < s->received || now - s->received >= JC1_STALE_NS) return -1;\n    int level = d->last[2] >> 5;\n    return level <= 4 ? level : -1;\n}\n\nstatic NSString *nt_jc1_charge(const void *owner) {\n    for (const jc1_pad *p = g_jc1_pads; p; p = p->next) {\n        if (p != owner || jc1_pad_sides(p) != 3) continue;\n        uint64_t now = now_ns();\n        int l = nt_jc1_level(p, 0, now), r = nt_jc1_level(p, 1, now);\n        if (l < 0 && r < 0) return nil;\n        int level = l < 0 ? r : r < 0 ? l : MIN(l, r);\n        NSString *labels[] = {OVT(\"критический\", \"critical\"), OVT(\"низкий\", \"low\"),\n            OVT(\"средний\", \"medium\"), OVT(\"высокий\", \"high\"), OVT(\"полный\", \"full\")};\n        NSString *which = l < 0 ? @\"R\" : r < 0 ? @\"L\" : OVT(\"пары\", \"pair\");\n        return [NSString stringWithFormat:OVT(\"заряд %@ — %@\", \"%@ battery — %@\"), which, labels[level]];\n    }\n    return nil;\n}\n\nstatic void nt_reassign_label(NSMenuItem *item) {"
+    },
+    {
+      "old": "        if (!name.length) name = OVT(\"Контроллер\", \"Controller\");",
+      "new": "        if (!name.length) name = OVT(\"Контроллер\", \"Controller\");\n        NSString *charge = nt_jc1_charge(owner);\n        if (charge) name = [NSString stringWithFormat:@\"%@ (%@)\", name, charge];"
+    }
+  ]
+}

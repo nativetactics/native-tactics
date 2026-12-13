@@ -1,0 +1,29 @@
+{
+  "description": "Read the existing drawable history on overlay refresh. Count intervals between actual timed game presents and expire stale FPS while the renderer is active.",
+  "file": "dm/gfx/nvn/nvn_mtl.m",
+  "replacements": [
+    {
+      "old": "_Atomic int g_nt_present_fps = -1;\nstatic inline void nt_overlay_note_present(void) {\n    static uint64_t s_win_ns = 0;\n    static int s_frames = 0;\n    uint64_t now = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);\n    if (!s_win_ns) { s_win_ns = now; s_frames = 1; return; }\n    s_frames++;\n    uint64_t dt = now - s_win_ns;\n    if (dt >= 500000000ull) {\n        int fps = (int)((double)s_frames * 1e9 / (double)dt + 0.5);\n        atomic_store_explicit(&g_nt_present_fps, fps, memory_order_relaxed);\n        s_win_ns = now;\n        s_frames = 0;\n    }\n}\n",
+      "new": ""
+    },
+    {
+      "old": "    nt_overlay_note_present();\n",
+      "new": ""
+    },
+    {
+      "old": "static nvn_present_history g_present_history = NVN_PRESENT_HISTORY_INIT;\n",
+      "new": "static nvn_present_history g_present_history = NVN_PRESENT_HISTORY_INIT;\n// Overlay only. Look back through timed game presents, never through queue\n// submissions or display-link ticks. The first timestamp starts an interval.\n// Reading on demand lets a stalled renderer show zero without a timer on it.\nstatic int nt_overlay_history_fps(nvn_present_history *h, double now, int suspended) {\n    const double window = 0.5;\n    double latest = 0, prev = 0;\n    int intervals = 0, fps = -1;\n    pthread_mutex_lock(&h->mutex);\n    uint64_t n = h->last_timed;\n    if (n) fps = 0;  // known timed screen, but no current measurement\n    for (unsigned i = 0; n && i < NVN_PRESENT_HISTORY_CAP; ++i, --n) {\n        nvn_present_time e = h->presented[n % NVN_PRESENT_HISTORY_CAP];\n        if (e.n != n || !(e.t > 0)) continue;  // missing, dropped or untimed\n        if (!latest) {\n            if (!suspended && now - e.t >= window) break;\n            latest = prev = e.t;\n            fps = -1;  // warming up\n            continue;\n        }\n        if (e.t >= prev) continue;\n        if (prev - e.t >= window) { fps = 0; break; }  // restart after idle\n        prev = e.t;\n        ++intervals;\n        double span = latest - prev;\n        if (span >= window - 1e-6) {\n            fps = (int)(intervals / span + 0.5);\n            break;\n        }\n    }\n    pthread_mutex_unlock(&h->mutex);\n    return fps;\n}\nint nt_overlay_display_fps(void) {\n    return nt_overlay_history_fps(&g_present_history, CACurrentMediaTime(), atomic_load(&g_present_suspended));\n}\n"
+    }
+  ],
+  "additional_files": [
+    {
+      "file": "dm/host/front_mac.m",
+      "replacements": [
+        {
+          "old": "#include \"nt_overlay.h\"",
+          "new": "// nt_overlay.h also builds without the Metal backend.\nextern int nt_overlay_display_fps(void) __attribute__((weak_import));\nstatic inline int nt_front_display_fps(int *gen) {\n    if (gen) *gen = 0;\n    return nt_overlay_display_fps ? nt_overlay_display_fps() : -1;\n}\n#define dm_gfx_fps_now nt_front_display_fps\n#include \"nt_overlay.h\"\n#undef dm_gfx_fps_now"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "copy_into": [
+    {
+      "src": "games/0100B8E016F76000/pso_manifest.tsv.gz",
+      "dst": "dm/games/0100B8E016F76000/pso_manifest.tsv.gz"
+    }
+  ]
+}

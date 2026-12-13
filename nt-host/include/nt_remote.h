@@ -249,7 +249,7 @@ static void sr_input_reset(int paired) {
 @property NSMutableData *incoming;
 @property uint16_t port;
 @property int failures;
-@property BOOL paired, forceKey, locked;
+@property BOOL paired, forceKey, locked, guestAudio;
 @property uint64_t tx, rx, frames, bytes, inputs, started, lastStats, lastBytes, lastFrames, lastCapture;
 @property double rtt, fps, kbps;
 @property NSUInteger pendingBytes, maxPendingBytes;
@@ -278,6 +278,7 @@ static NTRemote *srHost;
 static dispatch_once_t srOnce;
 _Atomic int srVideoActive = 0;
 static _Atomic uint64_t srSession;
+static _Atomic uint64_t srAudioEpoch;
 static uint8_t srKeys[128];
 #define SR_SEND_BUDGET (1024u * 1024u)
 #define SR_CONTROL_RESERVE (64u * 1024u)
@@ -415,7 +416,7 @@ static void sr_encoded(void *ref, void *frame, OSStatus status, VTEncodeInfoFlag
         [self queueBody:data video:NO];
 }
 - (void)secure:(uint8_t)type data:(NSData *)data {
-    if (!self.paired)
+    if (!self.paired || (type == 22 && !self.guestAudio))
         return;
     BOOL media = (type == 17 || type == 22);
     if (![self budget:data.length + 46 video:media]) {
@@ -480,6 +481,8 @@ static void sr_encoded(void *ref, void *frame, OSStatus status, VTEncodeInfoFlag
         self.peer = nil;
     }
     self.paired = NO;
+    self.guestAudio = NO;
+    atomic_store(&srAudioEpoch, 0);
     atomic_store(&srVideoActive, 0);
     self.generation++;
     atomic_fetch_add(&srSession, 1);
@@ -739,7 +742,9 @@ static void sr_encoded(void *ref, void *frame, OSStatus status, VTEncodeInfoFlag
             CFRelease(self.ephemeral);
             self.ephemeral = NULL;
             [self.transcript appendData:[self framed:data]];
-            self.guest = [[NSString alloc] initWithBytes:p + 99 length:n - 99 encoding:NSUTF8StringEncoding] ?: @"Guest";
+            size_t prefixSize = sr_guest_audio_prefix_size(p + 99, n - 99);
+            self.guestAudio = prefixSize != 0;
+            self.guest = [[NSString alloc] initWithBytes:p + 99 + prefixSize length:n - 99 - prefixSize encoding:NSUTF8StringEncoding] ?: @"Guest";
             self.guest = [[self.guest componentsSeparatedByCharactersInSet:NSCharacterSet.controlCharacterSet]
                 componentsJoinedByString:@""];
             self.round = 0;
@@ -801,6 +806,8 @@ static void sr_encoded(void *ref, void *frame, OSStatus status, VTEncodeInfoFlag
             self.lastPeerPing = self.pingToken = 0;
             self.forceKey = YES;
             sr_input_reset(1);
+            if (self.guestAudio)
+                atomic_store(&srAudioEpoch, atomic_load(&srSession) + 1);
             atomic_store(&srVideoActive, 1);
             fprintf(stderr, "[nt-remote] guest paired (P2 only) epoch=%llu\n", (unsigned long long)runtime_remote_epoch());
             self.transcript = nil;
@@ -1135,6 +1142,7 @@ static pthread_mutex_t srAudioLock = PTHREAD_MUTEX_INITIALIZER;
 static int16_t srAudioStaging[960 * 2];
 static uint32_t srAudioFrames = 0;
 static uint32_t srAudioRate = 48000;
+static uint64_t srAudioStagingEpoch;
 
 static inline int16_t sr_clamp_i16(int32_t v) {
     if (v > 32767) return 32767;
@@ -1143,15 +1151,17 @@ static inline int16_t sr_clamp_i16(int32_t v) {
 }
 
 void nt_remote_submit_audio(const int16_t *pcm, uint32_t frames, int channels, uint32_t sample_rate) {
-    if (!atomic_load_explicit(&srVideoActive, memory_order_relaxed) || !pcm || !frames || channels <= 0)
+    uint64_t epoch = atomic_load_explicit(&srAudioEpoch, memory_order_relaxed);
+    if (!epoch || !pcm || !frames || channels <= 0)
         return;
     if (sample_rate < 8000 || sample_rate > 96000)
         sample_rate = 48000;
     if (pthread_mutex_trylock(&srAudioLock) != 0)
         return; /* never block CoreAudio RT thread */
-    if (srAudioRate != sample_rate) {
+    if (srAudioRate != sample_rate || srAudioStagingEpoch != epoch) {
         srAudioFrames = 0;
         srAudioRate = sample_rate;
+        srAudioStagingEpoch = epoch;
     }
     uint32_t i = 0;
     while (i < frames) {
@@ -1197,7 +1207,7 @@ void nt_remote_submit_audio(const int16_t *pcm, uint32_t frames, int channels, u
             NSData *payload = [NSData dataWithBytes:pkt length:sizeof(pkt)];
             NTRemote *h = sr_host();
             dispatch_async(h.queue, ^{
-                if (h.paired)
+                if (epoch == atomic_load(&srAudioEpoch))
                     [h secure:22 data:payload];
             });
         }

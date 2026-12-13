@@ -1,7 +1,13 @@
 {
   "copy_into": [
-    {"src": "headers/nt_nier_kbm.h", "dst": "dm/host/nt_nier_kbm.h"},
-    {"src": "tests/test_nier_kbm.c", "dst": "dm/host/tests/test_nier_kbm.c"}
+    {
+      "src": "headers/nt_nier_kbm.h",
+      "dst": "dm/host/nt_nier_kbm.h"
+    },
+    {
+      "src": "tests/test_nier_kbm.c",
+      "dst": "dm/host/tests/test_nier_kbm.c"
+    }
   ],
   "additional_files": [
     {
@@ -17,7 +23,7 @@
         },
         {
           "old": "    uint64_t m = rdr_pc ? nt_rdr_pc_key(c, mini, menu) :\n                 b >= 0 ? 1ull << b : 0;",
-          "new": "    uint64_t m = rdr_pc ? nt_rdr_pc_key(c, mini, menu) :\n                 nt_nier_kbm_active() ? nt_nier_pc_key(c) :\n                 b >= 0 ? 1ull << b : 0;"
+          "new": "    uint64_t m = rdr_pc ? nt_rdr_pc_key(c, mini, menu) :\n                 nier_kbd ? nt_nier_pc_key(c) :\n                 b >= 0 ? 1ull << b : 0;"
         },
         {
           "old": "        nt_rdr_prompts_keyboard();\n        g_mouse_look_buttons |= e.type == NSEventTypeRightMouseDown ? DM_BTN_ZL : DM_BTN_ZR;\n        push();",
@@ -41,7 +47,19 @@
         },
         {
           "old": "        if (nt_rdr_pc_keys_active() || nt_xcom_mouse_enabled() || nt_sb_kbm_active()) {\n            [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskFlagsChanged handler:^NSEvent *(NSEvent *e) {\n                if (e.window == win && g_in.kbd_on && !cp_blocks_input(g_cp.phase)) {\n                    bool blocked = s2pad_blocked() || nt_overlay_input_blocked();\n                    if (!blocked && nt_sb_kbm_active()) nt_sb_kbm_modifiers(e.modifierFlags);",
-          "new": "        if (nt_rdr_pc_keys_active() || nt_xcom_mouse_enabled() || nt_sb_kbm_active() || nt_nier_kbm_active()) {\n            [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskFlagsChanged handler:^NSEvent *(NSEvent *e) {\n                if (e.window == win && g_in.kbd_on && !cp_blocks_input(g_cp.phase)) {\n                    bool blocked = s2pad_blocked() || nt_overlay_input_blocked();\n                    if (nt_nier_kbm_active() && (e.keyCode == 56 || e.keyCode == 60)) {\n                        bool sh = (e.modifierFlags & NSEventModifierFlagShift) != 0;\n                        nt_key_set(&g_nt_keys, e.keyCode, (!blocked && sh) ? DM_BTN_ZR : 0);\n                        push();\n                    }\n                    if (!blocked && nt_sb_kbm_active()) nt_sb_kbm_modifiers(e.modifierFlags);"
+          "new": "        if (nt_rdr_pc_keys_active() || nt_xcom_mouse_enabled() || nt_sb_kbm_active() || nt_nier_kbm_active()) {\n            [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskFlagsChanged handler:^NSEvent *(NSEvent *e) {\n                if (e.window == win && g_in.kbd_on && !cp_blocks_input(g_cp.phase)) {\n                    bool blocked = s2pad_blocked() || nt_overlay_input_blocked();\n                    if (nt_nier_kbm_active() && (e.keyCode == 56 || e.keyCode == 60)) {\n                        nt_nier_shift_keys(&g_nt_keys,\n                                           !blocked && (e.modifierFlags & NX_DEVICELSHIFTKEYMASK),\n                                           !blocked && (e.modifierFlags & NX_DEVICERSHIFTKEYMASK));\n                        push();\n                    }\n                    if (!blocked && nt_sb_kbm_active()) nt_sb_kbm_modifiers(e.modifierFlags);"
+        },
+        {
+          "old": "    if (!mario_kbd && !nt_rdr_pc_keys_active()) {\n",
+          "new": "    const bool nier_kbd = nt_nier_kbm_active();\n    if (!mario_kbd && !nt_rdr_pc_keys_active() && !nier_kbd) {\n"
+        },
+        {
+          "old": "    if (rs && !nt_rdr_pc_keys_active() && (down ? (e.modifierFlags & NSEventModifierFlagShift) != 0 : *rs))",
+          "new": "    if (rs && !nt_rdr_pc_keys_active() && !nier_kbd && (down ? (e.modifierFlags & NSEventModifierFlagShift) != 0 : *rs))"
+        },
+        {
+          "old": "    switch (c) { case 13: g_w = down; break; case 0: g_a = down; break; case 1: g_s = down; break; case 2: g_d = down; break; }",
+          "new": "    if (nier_kbd) {\n        if (down && (s2pad_blocked() || nt_overlay_input_blocked())) return;\n        if (g_kbd_sep && g_kbd_slot < 0) {\n            const bool mapped = nt_nier_pc_key(c) || c == 0 || c == 1 || c == 2 || c == 13;\n            if (!down || !mapped || (g_kbd_slot = kbd_slot_join(&g_kbd_owner, \"keyboard\")) < 0) return;\n        }\n    }\n    switch (c) { case 13: g_w = down; break; case 0: g_a = down; break; case 1: g_s = down; break; case 2: g_d = down; break; }"
         }
       ]
     },

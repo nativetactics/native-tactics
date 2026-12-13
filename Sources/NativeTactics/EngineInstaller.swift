@@ -1,10 +1,80 @@
 import Foundation
 import CryptoKit
 
+enum EngineSourceCheckout {
+    enum Phase { case fetch, checkout }
+
+    enum Failure: LocalizedError {
+        case initialization, remote, status, localChanges, download, unexpectedRevision, checkout(Int32)
+
+        var errorDescription: String? {
+            switch self {
+            case .initialization:
+                return L.t("git init failed (is Xcode Command Line Tools installed?).", "Ошибка git init (проверьте Xcode Command Line Tools).")
+            case .remote:
+                return L.t("Failed to configure git remote.", "Не удалось настроить git remote.")
+            case .status:
+                return L.t("Could not check the engine checkout for local changes.", "Не удалось проверить локальные изменения в исходниках движка.")
+            case .localChanges:
+                return L.t("Save your local changes to the engine checkout before updating.", "Сохраните локальные изменения в исходниках движка перед обновлением.")
+            case .download:
+                return L.t("Download failed. Check internet connection and try again.", "Не удалось скачать движок. Проверьте интернет и попробуйте снова.")
+            case .unexpectedRevision:
+                return L.t("The downloaded engine revision does not match the pinned commit.", "Скачанная ревизия движка не совпадает с закреплённым коммитом.")
+            case .checkout(let code):
+                return L.t("git checkout failed (exit \(code)).", "Ошибка git checkout (код \(code)).")
+            }
+        }
+    }
+
+    static func update(at directory: URL, pin: String, remoteURL: String = NtHostBundle.defaultUpstreamURL,
+                       onPhase: (Phase) -> Void, onLine: @escaping (String) -> Void) throws {
+        func git(_ args: [String], output: ((String) -> Void)? = nil) -> Int32 {
+            Sh.run(["/usr/bin/git", "-C", directory.path] + args, onLine: output ?? onLine)
+        }
+
+        func requireCleanTrackedFiles() throws {
+            var changed = false
+            let result = git(["status", "--porcelain=v1", "--untracked-files=no", "--ignore-submodules=none"]) {
+                changed = true
+                onLine($0)
+            }
+            guard result == 0 else { throw Failure.status }
+            guard !changed else { throw Failure.localChanges }
+        }
+
+        let fm = FileManager.default
+        try fm.createDirectory(at: directory, withIntermediateDirectories: true)
+        if !fm.fileExists(atPath: directory.appendingPathComponent(".git").path) {
+            guard git(["init", "-q"]) == 0 else { throw Failure.initialization }
+        }
+        try requireCleanTrackedFiles()
+
+        var hasOrigin = false
+        guard git(["remote"], output: { if $0 == "origin" { hasOrigin = true } }) == 0 else {
+            throw Failure.remote
+        }
+        if !hasOrigin {
+            guard git(["remote", "add", "origin", remoteURL]) == 0 else { throw Failure.remote }
+        }
+
+        onPhase(.fetch)
+        guard git(["fetch", "--depth", "1", "origin", pin]) == 0 else { throw Failure.download }
+        var fetched = ""
+        guard git(["rev-parse", "--verify", "FETCH_HEAD^{commit}"], output: { fetched = $0 }) == 0,
+              fetched.hasPrefix(pin) else { throw Failure.unexpectedRevision }
+
+        onPhase(.checkout)
+        try requireCleanTrackedFiles()
+        let result = git(["checkout", "--detach", "--no-overwrite-ignore", "-q", fetched])
+        guard result == 0 else { throw Failure.checkout(result) }
+    }
+}
+
 /// Locates bundled or workspace `nt-host` patch layer and checks whether a derived engine tree needs repatching.
 enum NtHostBundle {
     static let defaultUpstreamURL = "https://github.com/seedds/nxnative.git"
-    static let fallbackPinnedCommit = "39f77b6966eb7d2b64378e62f1dd4b678d720dbf"
+    static let fallbackPinnedCommit = "a7df3fda8d3c1c3051b83b1d969dd449ef9efa26"
 
     /// Find `nt-host` containing `apply_nt_host.py` and `patches/` (Contents/Resources/nt-host first, then dev repo).
     static func locate() -> URL? {
@@ -46,6 +116,58 @@ enum NtHostBundle {
         return fallbackPinnedCommit
     }
 
+    struct EngineUpdate: Equatable {
+        let installed: String
+        let required: String
+
+        var reason: String {
+            let target = required.prefix(9)
+            if installed.isEmpty {
+                return L.t("The installed revision could not be verified. The bundled patches require nxnative \(target).",
+                           "Не удалось проверить установленную версию. Для встроенных патчей нужен nxnative \(target).")
+            }
+            return L.t("Installed nxnative \(installed.prefix(9)). The bundled patches require \(target).",
+                       "Установлен nxnative \(installed.prefix(9)). Для встроенных патчей нужна версия \(target).")
+        }
+    }
+
+    static func checkoutHead(at upstream: URL) -> String {
+        guard FileManager.default.fileExists(atPath: upstream.appendingPathComponent(".git").path) else { return "" }
+        var head = ""
+        let rc = Sh.run(["/usr/bin/git", "-C", upstream.path, "rev-parse", "--verify", "HEAD^{commit}"],
+                        onLine: { head = $0.trimmingCharacters(in: .whitespacesAndNewlines) })
+        guard rc == 0, head.range(of: #"^[0-9a-f]{40}([0-9a-f]{24})?$"#, options: .regularExpression) != nil else { return "" }
+        return head
+    }
+
+    /// Only the two installer-owned directories follow the bundled pin. The derived stamp
+    /// can match a previous checkout perfectly even when its source is no longer compatible.
+    static func managedUpdate(at checkout: URL, head: String? = nil, pin: String? = nil,
+                              root: URL = EngineLocator.managedRoot) -> EngineUpdate? {
+        guard EngineLocator.isManaged(checkout, root: root) else { return nil }
+        let installed = head ?? checkoutHead(at: root.appendingPathComponent("upstream-nxnative", isDirectory: true))
+        let required = pin ?? pinnedCommit()
+        guard !installed.hasPrefix(required) else { return nil }
+        return EngineUpdate(installed: installed, required: required)
+    }
+
+    static func selfTestEngineUpdate() -> Bool {
+        let root = URL(fileURLWithPath: "/fixture/Engine", isDirectory: true)
+        let current = fallbackPinnedCommit
+        let old = String(repeating: "0", count: 40)
+        func update(_ path: String, _ head: String, _ pin: String) -> EngineUpdate? {
+            managedUpdate(at: URL(fileURLWithPath: path, isDirectory: true), head: head, pin: pin, root: root)
+        }
+        for path in ["/fixture/Engine/upstream-nxnative", "/fixture/Engine/derived-nxnative"] {
+            guard update(path, old, current) == EngineUpdate(installed: old, required: current),
+                  update(path, "", current) == EngineUpdate(installed: "", required: current),
+                  update(path, current, current) == nil,
+                  update(path, current, String(current.prefix(9))) == nil else { return false }
+        }
+        return ["/fixture/Engine2/upstream-nxnative", "/fixture/Engine/custom/upstream-nxnative",
+                "/fixture/Engine/other", "/custom/derived-nxnative"].allSatisfy { update($0, old, current) == nil }
+    }
+
     static func patchCount(in ntHostDir: URL? = locate()) -> Int {
         guard let dir = ntHostDir else { return 0 }
         let patches = dir.appendingPathComponent("patches", isDirectory: true)
@@ -53,7 +175,7 @@ enum NtHostBundle {
         return files.filter { $0.pathExtension == "json" }.count
     }
 
-    /// Parse `.nt-host-stamp` into (upstreamCommit, entryHashes: ["patch <name>" / "header <name>": sha256]).
+    /// Parse `.nt-host-stamp` into an upstream commit and hashes of patch inputs.
     static func parseStamp(at stampURL: URL) -> (upstream: String, hashes: [String: String])? {
         guard let text = try? String(contentsOf: stampURL, encoding: .utf8) else { return nil }
         let lines = text.split(whereSeparator: \.isNewline).map(String.init)
@@ -74,7 +196,12 @@ enum NtHostBundle {
         return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 
-    /// True if `derivedDir/.nt-host-stamp` is missing, doesn't match `upstreamHead`, or any bundled patch/header changed.
+    private struct PatchInputs: Decodable {
+        struct Copy: Decodable { let src: String }
+        let copy_into: [Copy]?
+    }
+
+    /// True if the checkout, patches, headers or files copied by the patches have changed.
     static func needsRepatch(derivedDir: URL, upstreamHead: String, ntHostDir: URL? = locate()) -> Bool {
         guard let ntHost = ntHostDir else { return false }
         let stampURL = derivedDir.appendingPathComponent(".nt-host-stamp")
@@ -83,26 +210,30 @@ enum NtHostBundle {
 
         let fm = FileManager.default
         let patchesDir = ntHost.appendingPathComponent("patches", isDirectory: true)
-        let patchFiles = ((try? fm.contentsOfDirectory(at: patchesDir, includingPropertiesForKeys: nil)) ?? [])
-            .filter { $0.pathExtension == "json" }
-        var expectedKeys = Set<String>()
+        guard let entries = try? fm.contentsOfDirectory(at: patchesDir, includingPropertiesForKeys: nil) else { return true }
+        let patchFiles = entries.filter { $0.pathExtension == "json" }
+        guard !patchFiles.isEmpty else { return true }
+        var inputs: [String: URL] = [:]
+        var payloadPaths: Set<String> = ["apply_nt_host.py"]
         for f in patchFiles {
-            let key = "patch \(f.lastPathComponent)"
-            expectedKeys.insert(key)
-            guard let h = sha256Hex(of: f), stamp.hashes[key] == h else { return true }
+            guard let data = try? Data(contentsOf: f),
+                  let patch = try? JSONDecoder().decode(PatchInputs.self, from: data) else { return true }
+            inputs["patch \(f.lastPathComponent)"] = f
+            payloadPaths.formUnion((patch.copy_into ?? []).map(\.src))
         }
-        // Check that no extra stale patches remain in stamp
-        let stampedPatchKeys = Set(stamp.hashes.keys.filter { $0.hasPrefix("patch ") })
-        if stampedPatchKeys != expectedKeys { return true }
-
-        let headersDir = ntHost.appendingPathComponent("headers", isDirectory: true)
-        let headerFiles = ((try? fm.contentsOfDirectory(at: headersDir, includingPropertiesForKeys: nil)) ?? [])
-            .filter { $0.pathExtension == "h" }
-        for f in headerFiles {
-            let key = "header \(f.lastPathComponent)"
-            if let existing = stamp.hashes[key] {
-                guard let h = sha256Hex(of: f), existing == h else { return true }
+        for folder in ["include", "headers"] {
+            let directory = ntHost.appendingPathComponent(folder, isDirectory: true)
+            guard let files = try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) else { return true }
+            for file in files where file.pathExtension == "h" {
+                let path = "\(folder)/\(file.lastPathComponent)"
+                inputs["header \(path)"] = file
+                payloadPaths.remove(path)
             }
+        }
+        for path in payloadPaths { inputs["payload \(path)"] = ntHost.appendingPathComponent(path) }
+        guard Set(stamp.hashes.keys) == Set(inputs.keys) else { return true }
+        for (key, file) in inputs {
+            guard let digest = sha256Hex(of: file), digest == stamp.hashes[key] else { return true }
         }
         return false
     }
@@ -118,6 +249,12 @@ enum EngineLocator {
     }
     static var managedDerived: URL {
         managedRoot.appendingPathComponent("derived-nxnative", isDirectory: true)
+    }
+
+    static func isManaged(_ directory: URL, root: URL = managedRoot) -> Bool {
+        let path = directory.standardizedFileURL
+        return (path.lastPathComponent == "upstream-nxnative" || path.lastPathComponent == "derived-nxnative")
+            && path.deletingLastPathComponent().path == root.standardizedFileURL.path
     }
 
     static func candidatePaths() -> [URL] {
@@ -149,6 +286,7 @@ enum EngineLocator {
 /// Status of the managed or configured `nxnative` engine.
 enum EngineInstallState: Equatable {
     case notInstalled
+    case needsEngineUpdate(NtHostBundle.EngineUpdate)
     case needsRepatch(commit: String, patchCount: Int)
     case ready(commit: String, patchCount: Int, isManaged: Bool)
 }
@@ -189,7 +327,7 @@ final class EngineInstaller: ObservableObject {
         }
 
         let u = URL(fileURLWithPath: path, isDirectory: true).standardizedFileURL
-        let isManaged = u.path.hasPrefix(EngineLocator.managedRoot.standardizedFileURL.path)
+        let isManaged = EngineLocator.isManaged(u)
         let upstreamDir: URL = (u.lastPathComponent == "derived-nxnative")
             ? u.deletingLastPathComponent().appendingPathComponent("upstream-nxnative", isDirectory: true)
             : u
@@ -197,9 +335,10 @@ final class EngineInstaller: ObservableObject {
             ? u.deletingLastPathComponent().appendingPathComponent("derived-nxnative", isDirectory: true)
             : u
 
-        var head = ""
-        if fm.fileExists(atPath: upstreamDir.appendingPathComponent(".git").path) {
-            _ = Sh.run(["/usr/bin/git", "-C", upstreamDir.path, "rev-parse", "--verify", "HEAD"], onLine: { head = $0.trimmingCharacters(in: .whitespacesAndNewlines) })
+        let head = NtHostBundle.checkoutHead(at: upstreamDir)
+        if let update = NtHostBundle.managedUpdate(at: u, head: head, pin: NtHostBundle.pinnedCommit(in: ntHost)) {
+            state = .needsEngineUpdate(update)
+            return
         }
         let shortHead = head.isEmpty ? "local" : String(head.prefix(9))
         let totalPatches = NtHostBundle.patchCount(in: ntHost)
@@ -260,6 +399,13 @@ final class EngineInstaller: ObservableObject {
         phase = L.t("Applying Native Tactics patches…", "Применяю патчи Native Tactics…")
 
         DispatchQueue.global(qos: .userInitiated).async {
+            if let update = NtHostBundle.managedUpdate(at: upstreamDir, pin: NtHostBundle.pinnedCommit(in: ntHost)) {
+                Task { @MainActor in
+                    self.isWorking = false
+                    self.state = .needsEngineUpdate(update)
+                }
+                return
+            }
             let script = ntHost.appendingPathComponent("apply_nt_host.py").path
             let rc = Sh.run(["/usr/bin/python3", script, "--upstream", upstreamDir.path, "--derived", derivedDir.path], onLine: { line in
                 Task { @MainActor in self.appendLog(line) }
@@ -311,53 +457,27 @@ final class EngineInstaller: ObservableObject {
                 Task { @MainActor in self.appendLog(line) }
             }
 
-            // 1. Initialize or reuse git repo at managedUpstream
-            let gitDir = upstream.appendingPathComponent(".git")
-            if !fm.fileExists(atPath: gitDir.path) {
-                try? fm.createDirectory(at: upstream, withIntermediateDirectories: true)
-                let rcInit = Sh.run(["/usr/bin/git", "-C", upstream.path, "init", "-q"], onLine: stepLog)
-                guard rcInit == 0 else {
+            do {
+                try EngineSourceCheckout.update(at: upstream, pin: pin, onPhase: { phase in
                     Task { @MainActor in
-                        self.isWorking = false
-                        self.errorMessage = L.t("git init failed (is Xcode Command Line Tools installed?).", "Ошибка git init (проверьте Xcode Command Line Tools).")
+                        switch phase {
+                        case .fetch:
+                            self.progress = 0.20
+                            self.phase = L.t("Downloading nxnative (\(pin.prefix(9)))…", "Скачиваю nxnative (\(pin.prefix(9)))…")
+                        case .checkout:
+                            self.progress = 0.50
+                            self.phase = L.t("Checking out engine files…", "Распаковываю файлы движка…")
+                        }
                     }
-                    return
+                }, onLine: stepLog)
+                if NtHostBundle.managedUpdate(at: upstream, pin: pin) != nil {
+                    throw EngineSourceCheckout.Failure.unexpectedRevision
                 }
-                _ = Sh.run(["/usr/bin/git", "-C", upstream.path, "remote", "remove", "origin"], onLine: { _ in })
-                let rcRem = Sh.run(["/usr/bin/git", "-C", upstream.path, "remote", "add", "origin", NtHostBundle.defaultUpstreamURL], onLine: stepLog)
-                guard rcRem == 0 else {
-                    Task { @MainActor in
-                        self.isWorking = false
-                        self.errorMessage = L.t("Failed to configure git remote.", "Не удалось настроить git remote.")
-                    }
-                    return
-                }
-            }
-
-            Task { @MainActor in
-                self.progress = 0.20
-                self.phase = L.t("Downloading nxnative (\(pin.prefix(9)))…", "Скачиваю nxnative (\(pin.prefix(9)))…")
-            }
-
-            let rcFetch = Sh.run(["/usr/bin/git", "-C", upstream.path, "fetch", "--depth", "1", "origin", pin], onLine: stepLog)
-            guard rcFetch == 0 else {
+            } catch {
                 Task { @MainActor in
                     self.isWorking = false
-                    self.errorMessage = L.t("Download failed. Check internet connection and try again.", "Не удалось скачать движок. Проверьте интернет и попробуйте снова.")
-                }
-                return
-            }
-
-            Task { @MainActor in
-                self.progress = 0.50
-                self.phase = L.t("Checking out engine files…", "Распаковываю файлы движка…")
-            }
-
-            let rcCo = Sh.run(["/usr/bin/git", "-C", upstream.path, "checkout", "-f", "-q", "FETCH_HEAD"], onLine: stepLog)
-            guard rcCo == 0 else {
-                Task { @MainActor in
-                    self.isWorking = false
-                    self.errorMessage = L.t("git checkout failed (exit \(rcCo)).", "Ошибка git checkout (код \(rcCo)).")
+                    self.refreshState()
+                    self.errorMessage = error.localizedDescription
                 }
                 return
             }

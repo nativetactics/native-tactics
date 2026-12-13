@@ -1,0 +1,18 @@
+{
+  "file": "dm/host/hle_hid.c",
+  "description": "Consume matching Joy-Con 2 button presses only once across device and FullKey views. Keep split players independent.",
+  "replacements": [
+    {
+      "old": "    uint64_t old = atomic_exchange(&g_joy_btn[p][side], buttons); atomic_fetch_or(&g_joy_latch[p][side], buttons & ~old);",
+      "new": "    uint64_t old = atomic_exchange(&g_joy_btn[p][side], buttons), rise = buttons & ~old;\n    atomic_fetch_or(&g_joy_latch[p][side], rise);\n    // A Joy-Con 2 report reaches the combined pad first. If FullKey read a\n    // matching press before this side was published, do not queue it again.\n    if (rise && atomic_load(&g_joy_two[p]) && !joy_split(p)) {\n        uint64_t consumed = rise & atomic_load(&g_pad_btn[p]) & ~atomic_load(&g_pad_latch[p]);\n        if (consumed) atomic_fetch_and(&g_joy_latch[p][side], ~consumed);\n    }"
+    },
+    {
+      "old": "        b |= atomic_load(&g_joy_btn[r.pad][side]) | atomic_exchange(&g_joy_latch[r.pad][side], 0);",
+      "new": "        uint64_t held = atomic_load(&g_joy_btn[r.pad][side]);\n        uint64_t edges = atomic_exchange(&g_joy_latch[r.pad][side], 0);\n        b |= held | edges;\n        // One device or an unsplit pair has one FullKey view. Two players\n        // assigned separate sides must keep independent pending inputs.\n        if (edges && atomic_load(&g_joy_two[r.pad]) && !joy_split(r.pad))\n            atomic_fetch_and(&g_pad_latch[r.pad], ~edges);"
+    },
+    {
+      "old": "        const uint64_t edges = atomic_fetch_and(&g_pad_latch[p], lego_keep) & ~lego_keep & mask;",
+      "new": "        const uint64_t edges = atomic_fetch_and(&g_pad_latch[p], lego_keep) & ~lego_keep & mask;\n        // Do not discard an unread tap at a style change. Retire only edges\n        // actually read by the whole pad, leaving split halves independent.\n        if (edges && atomic_load(&g_joy_two[p]) && !joy_split(p)) {\n            atomic_fetch_and(&g_joy_latch[p][0], ~edges);\n            atomic_fetch_and(&g_joy_latch[p][1], ~edges);\n        }"
+    }
+  ]
+}

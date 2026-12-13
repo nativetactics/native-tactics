@@ -1,0 +1,10 @@
+{
+  "file": "dm/host/front_mac.m",
+  "description": "Deliver worker GameController updates in common and modal panel run-loop modes.",
+  "replacements": [
+    {
+      "old": "        dispatch_async(dispatch_get_main_queue(), ^{\n            if (g.controller.extendedGamepad == g && g.valueChangedHandler &&\n                [GCController.controllers containsObject:g.controller]) pad_read(g);\n        });",
+      "new": "        // The text dialog runs inside dispatch_sync(main). Its nested run loop cannot drain another main-queue block.\n        CFRunLoopRef loop = CFRunLoopGetMain();\n        NSArray<NSString *> *modes = @[NSRunLoopCommonModes, NSModalPanelRunLoopMode];\n        CFRunLoopPerformBlock(loop, (__bridge CFArrayRef)modes, ^{\n            if (g.controller.extendedGamepad == g && g.valueChangedHandler &&\n                [GCController.controllers containsObject:g.controller]) pad_read(g);\n        });\n        CFRunLoopWakeUp(loop);"
+    }
+  ]
+}

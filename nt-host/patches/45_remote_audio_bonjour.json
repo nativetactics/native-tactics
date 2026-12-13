@@ -1,16 +1,26 @@
 {
   "name": "45_remote_audio_bonjour",
   "description": "Stream host stereo PCM audio (type 22) over LAN Remote Play and add _nativetactics._tcp to built game .app Info.plist NSBonjourServices.",
-  "edits": [
+  "file": "dm/host/hle_audio.c",
+  "replacements": [
     {
-      "file": "dm/host/hle_audio.c",
-      "find": "        pull_device(a, bl->mBuffers[0].mData, bl->mBuffers[0].mDataByteSize);\n        atomic_store_explicit(&a->device_pulling, 0, memory_order_release);\n        if (a->mute) memset(bl->mBuffers[0].mData, 0, bl->mBuffers[0].mDataByteSize);",
-      "replace": "        pull_device(a, bl->mBuffers[0].mData, bl->mBuffers[0].mDataByteSize);\n        atomic_store_explicit(&a->device_pulling, 0, memory_order_release);\n#if !TARGET_OS_IPHONE\n        extern void nt_remote_submit_audio(const int16_t *pcm, uint32_t frames, int channels, uint32_t sample_rate);\n        nt_remote_submit_audio((const int16_t *)bl->mBuffers[0].mData, frames, a->dev_ch, (uint32_t)RATE);\n#endif\n        if (a->mute) memset(bl->mBuffers[0].mData, 0, bl->mBuffers[0].mDataByteSize);"
+      "old": "static OSStatus au_render(void *ctx,",
+      "new": "#if !TARGET_OS_IPHONE\n// Standalone hosts and audio tests have no Remote Play frontend.\n__attribute__((weak, noinline)) void nt_remote_submit_audio(const int16_t *pcm, uint32_t frames, int channels, uint32_t sample_rate) {\n    (void)pcm; (void)frames; (void)channels; (void)sample_rate;\n}\n#endif\nstatic OSStatus au_render(void *ctx,"
     },
     {
+      "old": "        pull_device(a, bl->mBuffers[0].mData, bl->mBuffers[0].mDataByteSize);",
+      "new": "        pull_device(a, bl->mBuffers[0].mData, bl->mBuffers[0].mDataByteSize);\n#if !TARGET_OS_IPHONE\n        const int nt_channels = a->dev_ch;\n        if ((nt_channels == 1 || nt_channels == 2 || nt_channels == 6) &&\n            frames <= bl->mBuffers[0].mDataByteSize / (sizeof(int16_t) * (unsigned)nt_channels))\n            nt_remote_submit_audio((const int16_t *)bl->mBuffers[0].mData, frames, nt_channels, (uint32_t)RATE);\n#endif"
+    }
+  ],
+  "additional_files": [
+    {
       "file": "dm/mac/pack_app.py",
-      "find": "         'NSBonjourServices': ['_http._tcp'],   # lan_discovery.m: HTTP discovery on Wi-Fi (dm_lan_peers.h)",
-      "replace": "         'NSBonjourServices': ['_http._tcp', '_nativetactics._tcp'],   # lan_discovery.m + Native Tactics LAN Remote Play"
+      "replacements": [
+        {
+          "old": "         'NSBonjourServices': ['_http._tcp'],   # lan_discovery.m: HTTP discovery on Wi-Fi (dm_lan_peers.h)",
+          "new": "         'NSBonjourServices': ['_http._tcp', '_nativetactics._tcp'],   # lan_discovery.m + Native Tactics LAN Remote Play"
+        }
+      ]
     }
   ]
 }

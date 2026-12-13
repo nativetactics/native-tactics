@@ -1,0 +1,18 @@
+{
+  "file": "dm/host/loader.c",
+  "description": "Handle stripped modules without subtracting absent pointers. Refuse non-relative relocations before any symbol access.",
+  "replacements": [
+    {
+      "old": "static void build_symhash(module_t *m);",
+      "new": "static void build_symhash(module_t *m);\nstatic void require_symbol_free_relocations(const module_t *m);"
+    },
+    {
+      "old": "    m->nsym = (unsigned)(((const uint8_t *)m->strtab - (const uint8_t *)m->symtab) / sizeof(Elf64_Sym));",
+      "new": "    if (!m->symtab) {\n        require_symbol_free_relocations(m);\n        m->nsym = 0;\n    } else {\n        if (!m->strtab) die(\"%s: DT_SYMTAB without DT_STRTAB\", m->name);\n        m->nsym = (unsigned)(((const uint8_t *)m->strtab - (const uint8_t *)m->symtab) / sizeof(Elf64_Sym));\n    }"
+    },
+    {
+      "old": "static void relocate(module_t *m) {",
+      "new": "static void require_symbol_free_relocations(const module_t *m) {\n    // All relocation paths handle RELR and RELATIVE before symbol lookup.\n    relocs_t rl = relocs_of(m);\n    for (int t = 0; t < 2; t++)\n        for (uint64_t i = 0; i < rl.n[t]; i++) {\n            const Elf64_Rela *r = &rl.tab[t][i];\n            if (r->r_info != R_AARCH64_RELATIVE)\n                die(\"%s: relocation at %#llx requires DT_SYMTAB (type %u, symbol %u)\", m->name,\n                    (unsigned long long)r->r_offset, (unsigned)ELF64_R_TYPE(r->r_info), (unsigned)ELF64_R_SYM(r->r_info));\n        }\n}\n\nstatic void relocate(module_t *m) {"
+    }
+  ]
+}

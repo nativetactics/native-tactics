@@ -1,0 +1,9 @@
+{
+  "file": "dm/gfx/tests/t_nvn.c",
+  "replacements": [
+    {
+      "old": "        EXPECT(\"memory added at offset 4: size is the bytes passed\", sizeof m - 4, P(nvnCommandBufferGetCommandMemorySize)(&c4));",
+      "new": "        EXPECT(\"memory added at offset 4: size is the bytes passed\", sizeof m - 4, P(nvnCommandBufferGetCommandMemorySize)(&c4));\n        // A short grant begins one word after the first sentinel. Replay the\n        // entire list including the continuation beyond the end of the grant.\n        for (int end = 508; end <= 516; end += 4) {\n            uint32_t guard = 0x7d7a6631u, lo = 0, hi = 0;\n            memcpy(m, &guard, 4); memcpy(m + end, &guard, 4);\n            P(nvnCommandBufferAddCommandMemory)(&c4, &mp, 4, end - 4);\n            NVNcommandHandle part = rec_vp_binds(&c4, 0, 0xa000 + end);\n            EXPECT(\"offset 4: each of the 40 fragment records is replayed once\", VP_NB, vp_binds_ok(part, 0xa000 + end));\n            memcpy(&lo, m, 4); memcpy(&hi, m + end, 4);\n            EXPECT(\"offset 4: previous word intact\", guard, lo);\n            EXPECT(\"offset 4: following word intact\", guard, hi);\n        }"
+    }
+  ]
+}

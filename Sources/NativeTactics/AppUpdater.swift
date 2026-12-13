@@ -65,7 +65,7 @@ final class AppUpdater: ObservableObject {
     private init() {}
 
     static var currentVersion: String {
-        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.4.22"
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.4.26"
     }
 
     static var currentBuild: String? {
@@ -81,28 +81,28 @@ final class AppUpdater: ObservableObject {
     static var changelog: [ChangeItem] {
         [
             ChangeItem(
-                icon: "star.fill",
-                color: .yellow,
-                titleEN: "Favorites, Play Time & 8-mode Shelf Sorting",
-                titleRU: "Избранное ★, учёт времени в игре и 8 режимов сортировки",
-                detailEN: "Pin favorite games, track total play time automatically, navigate your shelf with keyboard or GameController, and move large .app builds to an external drive.",
-                detailRU: "Закрепляйте избранные игры, отслеживайте наигранные часы, листайте полку с клавиатуры или геймпада и переносите тяжёлые .app на внешний диск."
-            ),
-            ChangeItem(
-                icon: "ladybug.fill",
-                color: .orange,
-                titleEN: "Universal Problem Report Collector",
-                titleRU: "Универсальный сбор отчётов о проблемах",
-                detailEN: "Collects sanitized diagnostics for Native Tactics and all built games (nxnative & stm-native), including game logs, FATAL error digests, and crash reports — with strict PII scrubbing and no keys or saves.",
-                detailRU: "Собирает очищенную диагностику для Native Tactics и любых собранных игр (nxnative и stm-native), включая логи игр, сводку ошибок и краши — без личных путей, ключей и сохранений."
-            ),
-            ChangeItem(
-                icon: "icloud.and.arrow.up.fill",
+                icon: "waveform",
                 color: .blue,
-                titleEN: "64 MiB Chunked Cloud Uploads & Engine Updates",
-                titleRU: "Облачные бэкапы по 64 МиБ и проверка обновлений движка",
-                detailEN: "Resilient 64 MiB chunked uploads for Google Drive / iCloud, one-click Save Import & Export, and per-game engine update inspection.",
-                detailRU: "Устойчивая выгрузка игр частями по 64 МиБ в Google Диск / iCloud, импорт/экспорт сохранений и проверка обновлений движка для каждой игры."
+                titleEN: "Audio and graphics fixes",
+                titleRU: "Исправления звука и графики",
+                detailEN: "Short audio buffers return sooner. The Vulkan backend releases temporary Metal objects during play. Rebuild a game to use the updated runtime.",
+                detailRU: "Короткие звуковые буферы возвращаются быстрее. При работе через Vulkan временные объекты Metal освобождаются по ходу игры. Чтобы применить изменения, пересоберите игру."
+            ),
+            ChangeItem(
+                icon: "keyboard",
+                color: .orange,
+                titleEN: "Keyboard and controller input",
+                titleRU: "Клавиатура и контроллеры",
+                detailEN: "Improved key handling after switching windows and controller selection for games that require a Joy-Con 2 pair.",
+                detailRU: "Исправлена обработка клавиш при смене окна и выбор контроллера в играх, которым нужна пара Joy-Con 2."
+            ),
+            ChangeItem(
+                icon: "externaldrive",
+                color: .green,
+                titleEN: "Game files and saves",
+                titleRU: "Файлы игр и сохранения",
+                detailEN: "Save imports use the active player profile. The library checks the destination before moving a game. The wizard detects incomplete program metadata earlier.",
+                detailRU: "Импорт сохранений учитывает активного игрока. Библиотека проверяет папку перед переносом игры. Мастер раньше распознаёт неполные данные программы."
             )
         ]
     }
@@ -148,6 +148,10 @@ final class AppUpdater: ObservableObject {
     }
 
     /// Pure decision helper so tests can verify "What's New" trigger behavior.
+    static func shouldNotify(_ version: String, manual: Bool, preferences: UserDefaults = Prefs.d) -> Bool {
+        manual || preferences.string(forKey: "dismissedUpdateVersion") != version
+    }
+
     static func shouldShowWhatsNew(lastSeen: String?, current: String) -> Bool {
         guard !current.isEmpty else { return false }
         return lastSeen != current
@@ -167,7 +171,7 @@ final class AppUpdater: ObservableObject {
         #endif
         if let cached = loadCachedRelease(),
            Self.isNewer(cached.version, than: cur),
-           Prefs.d.string(forKey: "dismissedUpdateVersion") != cached.version {
+           Self.shouldNotify(cached.version, manual: false) {
             availableUpdate = cached
         }
         let lastCheck = Prefs.d.double(forKey: "lastUpdateCheckAt")
@@ -240,8 +244,7 @@ final class AppUpdater: ObservableObject {
                 Prefs.d.set(Date().timeIntervalSince1970, forKey: "lastUpdateCheckAt")
                 if Self.isNewer(rel.version, than: Self.currentVersion) {
                     self.cacheRelease(rel)
-                    let dismissed = Prefs.d.string(forKey: "dismissedUpdateVersion")
-                    if manual || dismissed != rel.version {
+                    if Self.shouldNotify(rel.version, manual: manual) {
                         self.availableUpdate = rel
                     }
                     self.statusText = L.t("New version available: v\(rel.version)",

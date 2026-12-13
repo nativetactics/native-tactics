@@ -1,0 +1,17 @@
+{
+  "file": "dm/host/front_mac.m",
+  "replacements": [
+    {
+      "old": "#include \"nt_lego_pc_keys.h\"\n",
+      "new": "#include \"nt_lego_pc_keys.h\"\nextern void nt_lego_pc_clear_delivery(int slot);\n"
+    },
+    {
+      "old": "    pad_slot_free(&g_slots, owner); dm_pad_players(pad_slot_mask(&g_slots));\n    dm_pad_set_player(p, 0, 0, 0, 0, 0);\n}\nstatic int kbd_can_input",
+      "new": "    const bool contextual = key_map_fn(&g_keys, 59) == IM_LEGO_CTRL;\n    if (contextual) {\n        dm_pad_set_player(p, 0, 0, 0, 0, 0);\n        nt_lego_pc_clear_delivery(p);\n    }\n    pad_slot_free(&g_slots, owner); dm_pad_players(pad_slot_mask(&g_slots));\n    if (!contextual) dm_pad_set_player(p, 0, 0, 0, 0, 0);\n}\nstatic int kbd_can_input"
+    },
+    {
+      "old": "    pad_slots_reset(&g_slots);\n    for (GCController *c in GCController.controllers)\n",
+      "new": "    if (key_map_fn(&g_keys, 59) == IM_LEGO_CTRL) {\n        g_lego_ctrl.armed = false;\n        nt_lego_pc_clear_delivery(-1);\n    }\n    pad_slots_reset(&g_slots);\n    for (GCController *c in GCController.controllers)\n"
+    }
+  ]
+}

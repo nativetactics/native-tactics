@@ -17,6 +17,22 @@ int main(void) {
     assert(nt_nier_pc_key(53) == DM_BTN_PLUS);  /* Esc -> Pause */
     assert(nt_nier_pc_key(13) == 0);            /* W -> handled by WASD stick */
 
+    nt_key_buttons keys = {0};
+    nt_nier_shift_keys(&keys, true, false);
+    assert(nt_key_mask(&keys) == DM_BTN_ZR);
+    nt_nier_shift_keys(&keys, true, true);
+    assert(nt_key_mask(&keys) == DM_BTN_ZR);
+    nt_nier_shift_keys(&keys, false, true);
+    assert(keys.held[56] == 0 && nt_key_mask(&keys) == DM_BTN_ZR);
+    nt_nier_shift_keys(&keys, false, false);
+    assert(nt_key_mask(&keys) == 0);
+    nt_nier_shift_keys(&keys, false, true);
+    nt_nier_shift_keys(&keys, true, true);
+    nt_nier_shift_keys(&keys, true, false);
+    assert(keys.held[60] == 0 && nt_key_mask(&keys) == DM_BTN_ZR);
+    nt_nier_shift_keys(&keys, false, false);
+    assert(nt_key_mask(&keys) == 0);
+
     puts("test_nier_kbm: PASS");
     return 0;
 }

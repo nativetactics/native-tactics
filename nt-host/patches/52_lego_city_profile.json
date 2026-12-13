@@ -1,0 +1,23 @@
+{
+  "file": "dm/gfx/tools/ttdat.py",
+  "replacements": [
+    {
+      "old": "    if len(data) != length: raise ValueError(f'{path}: truncated CC4 index')\n    if struct.unpack_from('>iI', data, files_at - 8) != (kind, count): raise ValueError(f'{path}: CC4 file counts disagree')\n    hashes = {}\n    for i in range(count):\n        key = hash_record.unpack_from(data, hashes_at + hash_record.size * i)[0]\n        if key in hashes: raise ValueError(f'{path}: duplicate CC4 file hash')\n        hashes[key] = i\n    folders, out = {0: ''}, []\n    for i in range(names):\n",
+      "new": "    if len(data) != length: raise ValueError(f'{path}: truncated CC4 index')\n    if struct.unpack_from('>iI', data, files_at - 8) != (kind, count): raise ValueError(f'{path}: CC4 file counts disagree')\n    hashes = {}\n    ambiguous = set()\n    for i in range(count):\n        key = hash_record.unpack_from(data, hashes_at + hash_record.size * i)[0]\n        if key in hashes:\n            ambiguous.add(key)\n        hashes[key] = i\n    folders, out = {0: ''}, []\n    for i in range(names):\n"
+    },
+    {
+      "old": "            folders[i] = full + '/'; continue\n        if not full.lower().endswith('.nnx_shaders'): continue\n        key = name_hash(full, kind)\n        if key not in hashes: raise ValueError(f'{path}/{full}: no matching CC4 file hash')\n        encoded, stored, raw = struct.unpack_from('>QII', data, files_at + 16 * hashes[key])\n        at = encoded & 0x00ffffffffffffff if kind == -13 else encoded\n",
+      "new": "            folders[i] = full + '/'; continue\n        if not full.lower().endswith('.nnx_shaders'): continue\n        key = name_hash(full, kind)\n        if key in ambiguous: raise ValueError(f'{path}/{full}: ambiguous CC4 shader hash')\n        if key not in hashes: raise ValueError(f'{path}/{full}: no matching CC4 file hash')\n        encoded, stored, raw = struct.unpack_from('>QII', data, files_at + 16 * hashes[key])\n        at = encoded & 0x00ffffffffffffff if kind == -13 else encoded\n"
+    }
+  ],
+  "copy_into": [
+    {
+      "src": "games/010085500130A000/game.tsv",
+      "dst": "dm/games/010085500130A000/game.tsv"
+    },
+    {
+      "src": "tests/test_lego_ttdat_collision.py",
+      "dst": "dm/tools/tests/test_lego_ttdat_collision.py"
+    }
+  ]
+}

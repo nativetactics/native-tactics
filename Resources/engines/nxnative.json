@@ -118,6 +118,13 @@
       "status": "supported"
     },
     {
+      "title_id": "010085500130A000",
+      "name": "LEGO City Undercover (Europe)",
+      "status": "supported",
+      "versions": ["1.0.3 (v196608)"],
+      "notes": "Verified Mac app at original 30 fps. The matching build offers an optional PlayStation menu layout."
+    },
+    {
       "title_id": "01006A800016E000",
       "name": "Super Smash Bros. Ultimate",
       "status": "supported"

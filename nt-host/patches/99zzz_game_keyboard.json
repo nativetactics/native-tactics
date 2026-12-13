@@ -1,0 +1,26 @@
+{
+  "file": "dm/host/front_mac.m",
+  "description": "Route Stellar Blade USB keys, Joy Mouse escape and XCOM native keys before fallback mapping. Preserve applet button releases. Reset XCOM input before the controller prompt owns key-up.",
+  "replacements": [
+    {
+      "old": "    if (nt_sb_kbm_active()) {\n        if (s2pad_blocked() || nt_overlay_input_blocked()) return;\n        uint8_t usb = nt_hid_mac_to_usb(c);\n        if (usb) nt_hid_kbm_set_usb_key(&g_nt_hid_kbm, usb, down != 0);\n        if (c == 53 && down && g_nt_hid_kbm_captured) {\n            g_nt_hid_kbm_captured = 0;\n            CGAssociateMouseAndMouseCursorPosition(true);\n            [NSCursor unhide];\n        }\n        return;\n    }\n    if (g_sw2_jmouse_captured && c == 53 && down) { nt_sw2_jmouse_release(); return; }\n",
+      "new": ""
+    },
+    {
+      "old": "    if (nt_xcom_mouse_enabled()) {\n        NtXcomKeyId xk = nt_xcom_keycode_to_key(c);\n        if (xk != NT_XCOM_KEY_NONE && nt_input_held()) {\n            // A web page / applet holds the input (the legal-terms page): the key goes to the pad path the\n            // page reads (Return = +); a key that went down in the game is released there too.\n            if (!down) nt_xcom_mouse_feed_key(xk, false);\n            xk = NT_XCOM_KEY_NONE;\n        }\n        if (xk != NT_XCOM_KEY_NONE) {\n            if (!down) {\n                nt_xcom_mouse_feed_key(xk, false);\n                return;\n            }\n            if (!s2pad_blocked() && !nt_overlay_input_blocked()) {\n                nt_xcom_mouse_feed_key(xk, true);\n                display_sleep_touch();\n                return;\n            }\n        }\n    }\n",
+      "new": ""
+    },
+    {
+      "old": "static void on_key(NSEvent *e, int down) {",
+      "new": "// Handle dedicated keyboard paths before fallback bindings can turn\n// the same physical key into a stick or consume an unmapped key.\nstatic bool nt_game_keyboard_event(unsigned short c, int down) {\n    if (nt_sb_kbm_active()) {\n        if (down && (s2pad_blocked() || nt_overlay_input_blocked())) return true;\n        uint8_t usb = nt_hid_mac_to_usb(c);\n        if (usb) nt_hid_kbm_set_usb_key(&g_nt_hid_kbm, usb, down != 0);\n        if (c == 53 && down && g_nt_hid_kbm_captured) {\n            g_nt_hid_kbm_captured = 0;\n            CGAssociateMouseAndMouseCursorPosition(true);\n            [NSCursor unhide];\n        }\n        return true;\n    }\n    if (g_sw2_jmouse_captured && c == 53 && down) { nt_sw2_jmouse_release(); return true; }\n    if (!nt_xcom_mouse_enabled()) return false;\n    NtXcomKeyId xk = nt_xcom_keycode_to_key(c);\n    if (xk == NT_XCOM_KEY_NONE) return false;\n    if (!down) {\n        // An applet (e.g. the terms page) may have closed on Return.\n        // Release the same pad binding even if the game now has focus.\n        if (c < IM_KEYS && g_key_state.fn[c]) return false;\n        nt_xcom_mouse_feed_key(xk, false);\n        return true;\n    }\n    if (nt_input_held()) return false;\n    if (!s2pad_blocked() && !nt_overlay_input_blocked()) {\n        nt_xcom_mouse_feed_key(xk, true);\n        display_sleep_touch();\n    }\n    return true;\n}\n\nstatic void on_key(NSEvent *e, int down) {"
+    },
+    {
+      "old": "    if (nt_lego_shared_key(c, down, e.type == NSEventTypeKeyDown && e.isARepeat)) return;",
+      "new": "    if (nt_lego_shared_key(c, down, e.type == NSEventTypeKeyDown && e.isARepeat)) return;\n    if (nt_game_keyboard_event(c, down)) return;"
+    },
+    {
+      "old": "        kbd_reset();   // nothing the game held stays pressed while the prompt has the input",
+      "new": "        // The controller prompt consumes KeyUp without taking window focus.\n        // Cancel queued and already-delivered XCOM input before it opens.\n        nt_xcom_mouse_feed(NT_XCOM_EV_RESET, 0.f, 0.f, 0.f, 0.f);\n        kbd_reset();   // nothing the game held stays pressed while the prompt has the input"
+    }
+  ]
+}

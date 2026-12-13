@@ -1,0 +1,14 @@
+{
+  "file": "dm/gfx/tools/host_msl.py",
+  "description": "Account for in-place SDK updates when reusing embedded Metal libraries. Still allow source-only fallback and uncached builds.",
+  "replacements": [
+    {
+      "old": "sdk = subprocess.run(['xcrun', '-sdk', a.sdk, '--show-sdk-path'], capture_output=True, text=True).stdout.strip()",
+      "new": "def sdk_value(flag):\n    result = subprocess.run(['xcrun', '-sdk', a.sdk, flag], capture_output=True, text=True)\n    return result.stdout.strip() if result.returncode == 0 else ''\n\n# Xcode can replace the SDK in place without changing the compiler version.\n# Missing identity must not disable compilation or reuse an earlier library.\nsdk = tuple(sdk_value(flag) for flag in ('--show-sdk-path', '--show-sdk-version',\n                                         '--show-sdk-build-version')) if ver else ()"
+    },
+    {
+      "old": "if os.path.exists(a.out):",
+      "new": "if all(sdk) and os.path.exists(a.out):"
+    }
+  ]
+}

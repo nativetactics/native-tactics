@@ -26,6 +26,16 @@ static const nt_mouse_rect panel = {0, 0, 1280, 720};
 static void test_view(void) {
     const double aspect = 16.0 / 9.0;
     nt_mouse_point first, second;
+    // Match present_viewport when the picture occupies the entire drawable.
+    for (int i = 0; i < 4; ++i) {
+        double x = i & 1 ? 1499.75 : 0.25;
+        double y = i & 2 ? 849.75 : 0.25;
+        check(nt_mouse_view_point(x, y, 1500, 850, aspect, &second) &&
+              second.x == (i & 1 ? 1279.5f : 0.5f) &&
+              second.y == (i & 2 ? 0.5f : 719.5f), "full viewport within Metal aspect tolerance");
+    }
+    check(!nt_mouse_view_point(750, 0.25, 1500, 860, aspect, &second), "actual letterbox is not clickable");
+    check(!nt_mouse_view_point(0.25, 425, 1540, 850, aspect, &second), "actual pillarbox is not clickable");
     check(nt_mouse_view_point(320, 180, 640, 360, aspect, &first), "logical view hit");
     check(nt_mouse_view_point(640, 360, 1280, 720, aspect, &second), "resized view hit");
     check(first.x == 640.5f && first.y == 360.5f, "logical pixel centre");

@@ -1,0 +1,53 @@
+{
+  "description": "NVN preparation report: count and time existing RomFS source lists and report active dmsh_xlate time separately; mark cache hits explicitly.",
+  "additional_files": [
+    {
+      "file": "dm/gfx/tools/nt_shader_timing.py",
+      "create": true,
+      "replacements": [
+        {
+          "old": "",
+          "new": "\"\"\"Measure existing NVN preparation work without changing the chain or walking twice.\"\"\"\nimport os\nimport time\n\n\ndef scan(split):\n    source = split.source_files\n    elapsed = files = 0\n\n    def timed(*args, **kwargs):\n        nonlocal elapsed, files\n        start = time.monotonic_ns()\n        rows = source(*args, **kwargs)\n        elapsed += time.monotonic_ns() - start\n        files += len(rows)\n        return rows\n\n    split.source_files = timed\n    try:\n        split.main()\n    finally:\n        split.source_files = source\n    print(f'nt-romfs-scan: {files} {elapsed}', flush=True)\n\n\ndef watch_xlate(pch):\n    run = pch.spawn_run\n    translator = os.environ.get('XLATE')\n\n    def timed(args, **kw):\n        exe = os.fsdecode(args[0])\n        if exe != translator and os.path.basename(exe) != 'dmsh_xlate':\n            return run(args, **kw)\n        start = time.monotonic_ns()\n        result = run(args, **kw)\n        stop = time.monotonic_ns()\n        # Fork workers and concurrent batches share stdout. One short record per XLATE, never per Metal compile.\n        print(f'nt-xlate: {start} {stop}', flush=True)\n        return result\n\n    pch.spawn_run = timed\n\n\nif __name__ == '__main__':\n    import shader_split\n    import nso\n    try: scan(shader_split)\n    except nso.Error as e: shader_split.red(str(e))\n"
+        }
+      ]
+    },
+    {
+      "file": "dm/gfx/tools/own_compilers.py",
+      "replacements": [
+        {
+          "old": "    tool_lock.check_tools = check_tools",
+          "new": "    from nt_shader_timing import watch_xlate\n    import dmsh_pch\n    watch_xlate(dmsh_pch)\n    tool_lock.check_tools = check_tools"
+        }
+      ]
+    },
+    {
+      "file": "scripts/build_ipa_from_nsp.py",
+      "replacements": [
+        {
+          "old": "            PROG.end(f'{note}, reused (inputs unchanged)'); return pkg_key",
+          "new": "            say('shader prep: RomFS scan skipped (cache hit)')\n            PROG.end(f'{note}, reused (inputs unchanged)'); return pkg_key"
+        },
+        {
+          "old": "            PROG.end(f'{note}, reused (inputs unchanged)'); return out",
+          "new": "            say('shader prep: NVN translation skipped (cache hit)')\n            PROG.end(f'{note}, reused (inputs unchanged)'); return out"
+        },
+        {
+          "old": "run([py, repo / 'dm/gfx/tools/shader_split.py', '--json-paths'",
+          "new": "run([py, repo / 'dm/gfx/tools/nt_shader_timing.py', '--json-paths'"
+        },
+        {
+          "old": "    text = (logs / 'shader_split.log').read_text(errors='replace')",
+          "new": "    text = (logs / 'shader_split.log').read_text(errors='replace')\n    if timing := re.search(r'^nt-romfs-scan: ([0-9]{1,20}) ([0-9]{1,20})$', text, re.M):\n        say(f'shader prep: RomFS scan {timing[1]} files, {int(timing[2])} ns')"
+        },
+        {
+          "old": "    t = log.read_text(errors='replace')\n    if own := re.search",
+          "new": "    t = log.read_text(errors='replace')\n    say(nvn_translation_report(t))\n    if own := re.search"
+        },
+        {
+          "old": "def build_shaders(py, repo, sh, xlate, env, logs, g, pkg_key=None, mac=False, seen=None, pull=None):",
+          "new": "def nvn_translation_report(text):\n    # The union of dmsh_xlate intervals excludes gaps and never double counts concurrent workers.\n    runs = sorted((int(a), int(b)) for a, b in re.findall(r'^nt-xlate: ([0-9]{1,20}) ([0-9]{1,20})$', text, re.M))\n    if not runs: return 'shader prep: NVN translation skipped (no dmsh_xlate calls)'\n    elapsed = end = 0\n    for start, stop in runs:\n        elapsed += max(0, stop - max(start, end))\n        end = max(end, stop)\n    return f'shader prep: NVN translation {elapsed} ns ({len(runs)} dmsh_xlate calls)'\n\n\ndef build_shaders(py, repo, sh, xlate, env, logs, g, pkg_key=None, mac=False, seen=None, pull=None):"
+        }
+      ]
+    }
+  ]
+}

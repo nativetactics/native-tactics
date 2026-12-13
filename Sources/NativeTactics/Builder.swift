@@ -109,8 +109,22 @@ final class Builder {
     }
 
     static func command(_ r: BuildRequest, scratch: BuildScratch = BuildScratch()) throws -> (exe: String, args: [String], env: [String: String], cwd: String) {
+        var r = r
+        r.dlc = PackageIdentity.unique(r.dlc)
         guard let e = r.compat.engine, r.compat.buildable else { throw BuildError.message(L.t("this title cannot be built here", "эту игру здесь собрать нельзя")) }
+        let kind = NxNativeInput.kind(r.base)
+        if let message = NxNativeInput.engineProblem(kind, preferred: e.id) {
+            throw BuildError.message(message)
+        }
         let configuredPath = r.enginePath ?? e.path
+        if e.missingLegacyRoute(for: r.titleID, at: configuredPath) {
+            throw BuildError.message(Compat.missingRoute(e).label)
+        }
+        if e.id == "nxnative",
+           let update = NtHostBundle.managedUpdate(at: URL(fileURLWithPath: configuredPath, isDirectory: true)) {
+            throw BuildError.message(update.reason + L.t(" Update the engine in Settings → Engines.",
+                                                        " Обновите движок в Настройках → Движки."))
+        }
         if r.enginePath == nil, let stale = e.staleDerivedReason(from: configuredPath) {
             // Auto-repatch derived-nxnative if bundled nt-host is available so users never hit a manual CLI step.
             var repaired = false
@@ -129,7 +143,6 @@ final class Builder {
         }
         let enginePath = r.enginePath ?? e.preferredBuildPath(from: configuredPath)
         guard e.available(at: enginePath) else { throw BuildError.message(L.t("engine checkout not found: \(enginePath)", "не найдена папка движка: \(enginePath)")) }
-        let kind = NxNativeInput.kind(r.base)
         // Switch 1 always requires keys — even when the nxnative manifest marks keys as optional.
         if r.keys.isEmpty {
             if kind == .switch1 {
@@ -150,12 +163,8 @@ final class Builder {
             let inputs = [r.base] + (r.update.map { [$0] } ?? []) + r.dlc
             let compressed = kind == .switch1 && inputs.contains { ["nsz", "xcz"].contains(URL(fileURLWithPath: $0).pathExtension.lowercased()) }
             // The prepared tree is a source archive. Keep using the configured checkout's Python environment.
-            guard let resolved = PythonEnv.nxNative(configured: python, enginePath: configuredPath, work: work, env: env, needsNSZ: compressed) else {
-                throw BuildError.message(compressed
-                    ? L.build("NSZ/XCZ packages require Python with the nsz package. Install nsz in the nxnative virtual environment.",
-                              "Для пакетов NSZ/XCZ нужен Python с пакетом nsz. Установите nsz в виртуальное окружение nxnative.")
-                    : L.build("No working Python interpreter found for nxnative.", "Рабочий интерпретатор Python для nxnative не найден."))
-            }
+            let resolved = try PythonEnv.requireNxNative(configured: python, enginePath: configuredPath,
+                                                         work: work, env: env, needsNSZ: compressed)
             python = resolved
             let bin = (resolved as NSString).deletingLastPathComponent
             env["PATH"] = bin + ":" + (env["PATH"] ?? "")
@@ -360,6 +369,11 @@ final class Builder {
     private func runPlain(_ r: BuildRequest, onLine: @escaping (String, Double?) -> Void) -> Int32 {
         var staged = r
         let staging = r.stagingApp
+        func cancelStaging() -> Int32 {
+            BuildHints.removeStaging(staging)
+            onLine(L.t("Cancelled", "Отменено"), nil)
+            return 15
+        }
         staged.engineOut = staging
         let profileDir = ProfileStore.shared.dir(r.titleID)
         let engineID = r.compat.engine?.id
@@ -377,6 +391,19 @@ final class Builder {
         staged.work = workPath
         let cmd: (exe: String, args: [String], env: [String: String], cwd: String)
         do { cmd = try Builder.command(staged, scratch: scratch) } catch { onLine("ERROR: \(error)", nil); return 2 }
+        // command() resolves the actual patched tree and Xcode selection for both input paths.
+        if engineID == "nxnative" {
+            if let message = EngineTarget.warning(cmd.cwd, developerDir: cmd.env["DEVELOPER_DIR"]) {
+                onLine(message, nil)
+            }
+            switch MetalBuildProbe.run(root: cmd.cwd, environment: cmd.env, cancelled: { self.cancelled }) {
+            case .cancelled: return cancelStaging()
+            case .warning(let message), .loaded(let message): onLine("[Metal] " + message, nil)
+            case .skipped: break
+            }
+        }
+        if cancelled { return cancelStaging() }
+        let engineSource = engineID == "nxnative" ? EngineBuildSource.capture(at: URL(fileURLWithPath: cmd.cwd)) : nil
         try? FileManager.default.createDirectory(atPath: r.outDir, withIntermediateDirectories: true)
         BuildHints.removeStaging(staging)
         let useJSON = r.compat.engine?.usesJSONProgress == true
@@ -451,41 +478,61 @@ final class Builder {
             if stopping { break }
         }
         if !buffer.isEmpty { emit(String(decoding: buffer, as: UTF8.self)) }
-        if cancelled {
-            BuildHints.removeStaging(staging)
-            onLine(L.t("Cancelled", "Отменено"), nil)
-            return 15
-        }
+        if cancelled { return cancelStaging() }
         var status = p.terminationStatus
-        let proceed = !cancelled
-        if status == 0, engineID == "nxnative", proceed {
+        if status == 0, engineID == "nxnative" {
             if let err = NxNativeVerify.check(app: staging, expectedTitleID: r.titleID, onLine: { emit($0) }) {
                 onLine("ERROR: \(err)", nil); BuildHints.removeStaging(staging); status = 4
             }
-        } else if status == 0, let prof = r.profile, let dir = profileDir, proceed, engineID != "nxnative" {
+        } else if status == 0, let prof = r.profile, let dir = profileDir, engineID != "nxnative" {
             if let err = ProfileOverlay.postBuild(app: staging, profile: prof, profileDir: dir, onLine: { emit($0) }) {
                 onLine("ERROR: \(err)", nil); BuildHints.removeStaging(staging); status = 4
             }
         }
-        if status == 0, proceed, let rules = try? Data(contentsOf: Achievements.rulesURL(r.titleID)) {
+        if cancelled { return cancelStaging() }
+        let achievementRules = try? Data(contentsOf: Achievements.rulesURL(r.titleID))
+        if status == 0, engineSource != nil || achievementRules != nil {
+            onLine(L.t("Finalizing the app", "Завершение сборки приложения"), nil)
+            if cancelled { return cancelStaging() }
             do {
-                let dir = URL(fileURLWithPath: staging).appendingPathComponent("Contents/Resources/achievements")
-                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-                try rules.write(to: dir.appendingPathComponent("\(r.titleID).achievements.json"), options: .atomic)
-                AppleDoubleCleaner.strip(in: URL(fileURLWithPath: staging, isDirectory: true))
-                let sign = Process(); sign.executableURL = URL(fileURLWithPath: "/usr/bin/codesign"); sign.arguments = ["--force", "--sign", r.macSign ?? "-", staging]
-                try sign.run(); sign.waitUntilExit(); if sign.terminationStatus != 0 { throw AchievementError.invalidInput }
+                let app = URL(fileURLWithPath: staging, isDirectory: true).resolvingSymlinksInPath()
+                if let source = engineSource {
+                    guard EngineBuildSource.capture(at: source.root) == source else {
+                        throw BuildError.message(L.t("Engine sources changed during the build.", "Исходники движка изменились во время сборки."))
+                    }
+                    try EngineBuildProvenance.record(source, in: app, fullBuild: true,
+                        profileDigest: EngineBuildProvenance.generatedProfileDigest(at: source.root, titleID: r.titleID))
+                }
+                if let achievementRules {
+                    let dir = app.appendingPathComponent("Contents/Resources/achievements")
+                    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                    try achievementRules.write(to: dir.appendingPathComponent("\(r.titleID).achievements.json"), options: .atomic)
+                }
+                AppleDoubleCleaner.strip(in: app, shouldStop: { self.cancelled })
+                if cancelled { return cancelStaging() }
+                let sign = Process()
+                sign.executableURL = URL(fileURLWithPath: "/usr/bin/codesign")
+                sign.arguments = ["--force", "--sign", r.macSign ?? "-", staging]
+                try sign.run()
+                if !attachProcess(sign) { sign.terminate() }
+                sign.waitUntilExit()
+                process = nil
+                if cancelled { return cancelStaging() }
+                if sign.terminationStatus != 0 { throw AchievementError.invalidInput }
                 if engineID == "nxnative", let err = NxNativeVerify.check(app: staging, expectedTitleID: r.titleID, onLine: { emit($0) }) {
                     throw BuildError.message(err)
                 }
-            } catch { onLine("ERROR: achievements packaging failed", nil); status = 4 }
+            } catch {
+                if cancelled { return cancelStaging() }
+                onLine("ERROR: \(error.localizedDescription)", nil)
+                status = 4
+            }
         }
+        if cancelled { return cancelStaging() }
         if status == 0 {
             let result = publishIfActive { BuildHints.publish(staging: staging, final: r.outApp) }
             if !result.started {
-                BuildHints.removeStaging(staging)
-                onLine(L.t("Cancelled", "Отменено"), nil)
-                status = 15
+                return cancelStaging()
             } else if let err = result.error {
                 onLine("ERROR: \(err)", nil); status = 3
             } else {
@@ -495,7 +542,7 @@ final class Builder {
             }
         } else {
             BuildHints.removeStaging(staging)
-            onLine(cancelled ? L.t("Cancelled", "Отменено") : L.t("Build failed (exit \(status)); see the log above", "Сборка не удалась (код \(status)); смотрите журнал выше"), nil)
+            onLine(L.t("Build failed (exit \(status)); see the log above", "Сборка не удалась (код \(status)); смотрите журнал выше"), nil)
         }
         return status
     }

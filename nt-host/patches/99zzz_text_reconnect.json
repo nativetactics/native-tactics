@@ -1,0 +1,18 @@
+{
+  "file": "dm/host/front_mac.m",
+  "description": "Keep text confirmation out of gameplay on controller reconnect. Leave a replacement responder intact if its predecessor left the window.",
+  "replacements": [
+    {
+      "old": "static void pad_read(GCExtendedGamepad *g) {",
+      "new": "// A reconnect may replace GCController while its A/B confirmation is still\n// down. Only the initial state of a fresh matching profile can inherit the\n// guard. Do not intercept events from another player already holding a slot.\nstatic void nt_text_pad_rescan(GCController *gone) {\n    static NSCountedSet<NSString *> *pending;\n    if (!nt_text_held.count && !pending.count) return;\n    NSArray<GCController *> *now = GCController.controllers;\n    for (GCController *old in nt_text_held.allObjects) {\n        if (old != gone && [now containsObject:old]) continue;\n        if (!pending) pending = [NSCountedSet new];\n        [pending addObject:old.productCategory ?: @\"\"];\n        [nt_text_held removeObject:old];\n    }\n    if (!pending.count) return;\n    for (GCController *c in now) {\n        GCExtendedGamepad *g = c.extendedGamepad;\n        if (c == gone || !g || g.valueChangedHandler || pad_gc_unread(c)) continue;\n        NSString *profile = c.productCategory ?: @\"\";\n        if (![pending countForObject:profile]) continue;\n        [pending removeObject:profile];\n        if (g.buttonA.isPressed || g.buttonB.isPressed) [nt_text_held addObject:c];\n    }\n}\nstatic void pad_read(GCExtendedGamepad *g) {"
+    },
+    {
+      "old": "    if (gone) phys_forget((__bridge const void *)gone);",
+      "new": "    if (gone) phys_forget((__bridge const void *)gone);\n    nt_text_pad_rescan(gone);"
+    },
+    {
+      "old": "            if (previousResponder) [previousWindow makeFirstResponder:previousResponder];",
+      "new": "            // AppKit can clear the new responder when asked to focus a detached view.\n            if (previousResponder && (![previousResponder isKindOfClass:NSView.class] ||\n                                      ((NSView *)previousResponder).window == previousWindow))\n                [previousWindow makeFirstResponder:previousResponder];"
+    }
+  ]
+}

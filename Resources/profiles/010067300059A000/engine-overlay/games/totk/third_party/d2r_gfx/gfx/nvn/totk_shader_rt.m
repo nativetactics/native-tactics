@@ -9,6 +9,7 @@
 #include <TargetConditionals.h>
 #include <os/lock.h>
 #include "totk_shader_rt.h"
+#include "totk_shader_spawn.h"
 #include "dmsh_chain.h"
 #include "../../host/hle.h"
 #include <CommonCrypto/CommonDigest.h>
@@ -187,10 +188,9 @@ static void service_start(rt_svc *svc) {
     posix_spawn_file_actions_t fa; posix_spawn_file_actions_init(&fa);
     posix_spawn_file_actions_adddup2(&fa, to[0], 0); posix_spawn_file_actions_adddup2(&fa, from[1], 1);
     posix_spawn_file_actions_adddup2(&fa, 2, 2);   // the same descriptor: only clears close-on-exec
-    /* An empty signal mask: a child inherits the spawning thread's, and a GCD worker (bg_translate) blocks SIGCHLD among
-       others. The .NET translator then never learns that its spirv-cross child exited and waits forever (2026-10-21). */
-    posix_spawnattr_t sa; posix_spawnattr_init(&sa); sigset_t none; sigemptyset(&none); posix_spawnattr_setsigmask(&sa, &none);
-    posix_spawnattr_setflags(&sa, POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGMASK);
+    posix_spawnattr_t sa;
+    int attr_error = shader_service_spawn_attrs(&sa);
+    if (attr_error) die("shader service spawn attributes: %s", strerror(attr_error));
     NSString *sc = [r stringByAppendingString:@"/build/spirv-cross/spirv-cross"];
     // TOTK_SHADER_XLATE=<totk_xlate.dll> runs a trial translator build (e.g. build/totk_xlate-opt) without replacing the
     // shared one (through shader_service.py); TOTK_SHADER_DEBUGMODE=0|1 reaches either service through the environment.

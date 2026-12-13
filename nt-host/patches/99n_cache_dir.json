@@ -1,0 +1,38 @@
+{
+  "file": "dm/gfx/tools/dmsh_build.py",
+  "replacements": [
+    {
+      "old": "os.makedirs(os.path.dirname(IOSOUT), exist_ok=True)",
+      "new": "_nt_cache_dir(os.path.dirname(IOSOUT))"
+    },
+    {
+      "old": "os.makedirs(os.path.dirname(dst), exist_ok=True)",
+      "new": "_nt_cache_dir(os.path.dirname(dst))"
+    },
+    {
+      "old": "os.makedirs(os.path.dirname(path), exist_ok=True)",
+      "new": "_nt_cache_dir(os.path.dirname(path))"
+    },
+    {
+      "old": "os.makedirs(os.path.dirname(image), exist_ok=True)",
+      "new": "_nt_cache_dir(os.path.dirname(image))"
+    },
+    {
+      "old": "os.makedirs(d, exist_ok=True)",
+      "new": "_nt_cache_dir(d)"
+    },
+    {
+      "old": "os.makedirs(os.path.dirname(_d), exist_ok=True)",
+      "new": "_nt_cache_dir(os.path.dirname(_d))"
+    },
+    {
+      "old": "os.makedirs(_sd, exist_ok=True)",
+      "new": "_nt_cache_dir(_sd)"
+    },
+    {
+      "old": "HOME = os.path.expanduser('~')",
+      "new": "def _nt_cache_dir(path):\n    # A network volume can report EEXIST before makedirs sees the new directory.\n    # Accept a second successful lookup only. A real file still blocks publication.\n    try: os.makedirs(path, exist_ok=True)\n    except FileExistsError:\n        if not os.path.isdir(path): raise\n\n\nHOME = os.path.expanduser('~')"
+    }
+  ],
+  "description": "Recheck a concurrent cache directory creation once on EEXIST. Never accept a file as a directory. Candidate 97."
+}

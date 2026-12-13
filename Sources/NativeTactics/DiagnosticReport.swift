@@ -109,7 +109,12 @@ enum DiagnosticReport {
         pattern: #"(?:gh[pous]_[A-Za-z0-9_]{10,}|github_pat_[A-Za-z0-9_]{10,})"#
     )
     private static let bearerRegex = try! NSRegularExpression(
-        pattern: #"Bearer\s+[A-Za-z0-9._\-]{8,}"#
+        pattern: #"(?i)\bBearer[ \t]+[^\s,;]+"#
+    )
+    // Error messages can prefix the HTTP header with a timestamp and component.
+    // Discard the whole value, including spaces, without losing the next log line.
+    private static let headerRegex = try! NSRegularExpression(
+        pattern: #"(?i)\b(X-[A-Z0-9_-]+|(?:Proxy-)?Authorization|(?:Set-)?Cookie)[ \t]*:[^\r\n\u0085\u2028\u2029]*"#
     )
     private static let usersPathRegex = try! NSRegularExpression(
         pattern: #"/Users/[A-Za-z0-9._\-]+"#
@@ -127,6 +132,7 @@ enum DiagnosticReport {
         }
         s = replace(usersPathRegex, in: s, with: "/Users/<user>")
         s = replace(volumesPathRegex, in: s, with: "/Volumes/<volume>")
+        s = replace(headerRegex, in: s, with: "$1: <redacted>")
         s = replace(tokenRegex, in: s, with: "<redacted-token>")
         s = replace(bearerRegex, in: s, with: "Bearer <redacted>")
         s = replace(emailRegex, in: s, with: "<email>")

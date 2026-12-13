@@ -1,0 +1,51 @@
+{
+  "description": "Scan UnityFS shader assets without holding the entire unpacked bundle and all member copies.",
+  "additional_files": [
+    {
+      "file": "dm/gfx/tools/unityfs.py",
+      "replacements": [
+        {
+          "old": "    e = d.index(b'\\0', p); return d[p:e].decode('utf-8', 'replace'), e + 1",
+          "new": "    e = d.find(b'\\0', p)\n    if e < 0: raise ValueError('UnityFS: missing string terminator')\n    return d[p:e].decode('utf-8', 'replace'), e + 1"
+        },
+        {
+          "old": "    \"\"\"UnityFS bundle → [(path, bytes)]\"\"\"",
+          "new": "    \"\"\"UnityFS bundle → [(path, bytes)]\"\"\"\n    return list(iter_bundle_files(d))\n\ndef iter_bundle_files(d, *, serialized_only=False):\n    \"\"\"Yield node bytes in directory order. Keep one decompressed block across neighbouring nodes.\"\"\"\n    import bisect, io"
+        },
+        {
+          "old": "    out = bytearray()\n    for u, c, f in blocks:\n        out += _decomp(d[p:p + c], u, f & 0x3f); p += c\n    return [(name, bytes(out[off:off + sz])) for off, sz, name in nodes]",
+          "new": "    # Ori stores almost all its assets in one UnityFS file. Avoid duplicating the\n    # entire archive as an unpacked array and a second collection of node slices.\n    ends, offsets = [0], []\n    for u, c, f in blocks:\n        offsets.append(p)\n        ends.append(ends[-1] + u)\n        p += c\n    if p > len(d) - (csz if flags & 0x80 else 0):\n        raise ValueError('UnityFS: truncated data blocks')\n    last, raw = -1, None\n    def read_at(pos, size):\n        nonlocal last, raw\n        i = bisect.bisect_right(ends, pos) - 1\n        out = io.BytesIO()\n        stop = pos + size\n        while pos < stop:\n            if i != last:\n                u, c, f = blocks[i]\n                raw = _decomp(d[offsets[i]:offsets[i] + c], u, f & 0x3f)\n                if len(raw) != u: raise ValueError('UnityFS: bad block length')\n                last = i\n            end = min(stop, ends[i + 1])\n            out.write(memoryview(raw)[pos - ends[i]:end - ends[i]])\n            pos = end\n            i += 1\n        return out.getvalue()\n\n    for off, sz, name in nodes:\n        if off < 0 or sz < 0 or off + sz > ends[-1]:\n            raise ValueError('UnityFS: node outside block range')\n        if serialized_only and (sz < 48 or not _serialized_header(read_at(off, 48), sz)):\n            continue\n        yield name, read_at(off, sz)"
+        },
+        {
+          "old": "    if len(d) < 48: return False\n    ver = struct.unpack_from",
+          "new": "    return _serialized_header(d, len(d))\n\ndef _serialized_header(d, size):\n    if len(d) < 48: return False\n    ver = struct.unpack_from"
+        },
+        {
+          "old": "return fsz == len(d) and 0 < msz < fsz and doff <= fsz",
+          "new": "return fsz == size and 0 < msz < fsz and doff <= fsz"
+        }
+      ]
+    },
+    {
+      "file": "dm/gfx/tools/shader_split.py",
+      "replacements": [
+        {
+          "old": "sers = unityfs.bundle_files(d) if",
+          "new": "sers = unityfs.iter_bundle_files(d, serialized_only=True) if"
+        },
+        {
+          "old": "    if head[:4] == ZSTD_MAGIC: d = unzs(path)",
+          "new": "    if head[:8] == b'UnityFS\\0' and sys.version_info >= (3, 12):\n        # The RomFS adapter bounds the mapping to the selected member.\n        from romfs import mmap\n        with open(path, 'rb') as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as asset:\n            return _scan_unity_asset(asset, args, rel, found, trees)\n    if head[:4] == ZSTD_MAGIC: d = unzs(path)"
+        },
+        {
+          "old": "    if (asset := unity_asset(d)) is not None:\n        import unityfs\n        try: pairs = unity_shaders(asset, '/' + rel, found, trees if not TREES else dict(TREES))\n        except unityfs.NoTree as err: return rel, {}, set(), DeferredUnity(args, trees, str(err))\n        return rel, uniq_keys(found), var_pairs(found) | {(a, b, 'cover') for a, b in pairs}, trees",
+          "new": "    if (asset := unity_asset(d)) is not None:\n        return _scan_unity_asset(asset, args, rel, found, trees)"
+        },
+        {
+          "old": "def unity_asset(d):",
+          "new": "def _scan_unity_asset(asset, args, rel, found, trees):\n    import unityfs\n    try: pairs = unity_shaders(asset, '/' + rel, found, trees if not TREES else dict(TREES))\n    except unityfs.NoTree as err: return rel, {}, set(), DeferredUnity(args, trees, str(err))\n    return rel, uniq_keys(found), var_pairs(found) | {(a, b, 'cover') for a, b in pairs}, trees\n\ndef unity_asset(d):"
+        }
+      ]
+    }
+  ]
+}

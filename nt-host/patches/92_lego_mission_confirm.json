@@ -1,0 +1,31 @@
+{
+  "description": "Use Windows J/K actions for the active LEGO City mission invitation and failure screen.",
+  "additional_files": [
+    {
+      "file": "dm/host/hle_hid.c",
+      "replacements": [
+        {
+          "old": "extern bool nt_lego_shell_shortcuts_active(void) __attribute__((weak_import));",
+          "new": "extern bool nt_lego_shell_shortcuts_active(void) __attribute__((weak_import));\nextern NtLegoMissionContext nt_lego_pc_mission_context(int player) __attribute__((weak_import));"
+        },
+        {
+          "old": "    const uint64_t buttons = nt_lego_pc_route(route, mode, held, edges);",
+          "new": "    const NtLegoMissionContext mission = mode != NT_LEGO_PC_REPEAT && nt_lego_pc_mission_context\n        ? nt_lego_pc_mission_context(player) : NT_LEGO_MISSION_NONE;\n    const uint64_t buttons = nt_lego_pc_route_with_mission(route, mode, held, edges, mission);"
+        }
+      ]
+    },
+    {
+      "file": "dm/host/tests/t_hid.c",
+      "replacements": [
+        {
+          "old": "static bool test_lego_shell_shortcuts;\nbool nt_lego_shell_shortcuts_active(void) { return test_lego_shell_shortcuts; }",
+          "new": "static bool test_lego_shell_shortcuts;\nbool nt_lego_shell_shortcuts_active(void) { return test_lego_shell_shortcuts; }\nstatic NtLegoMissionContext test_lego_mission[2];\nNtLegoMissionContext nt_lego_pc_mission_context(int player) {\n    return player >= 0 && player < 2 ? test_lego_mission[player] : NT_LEGO_MISSION_NONE;\n}"
+        },
+        {
+          "old": "    CHECK(buttons_of(0, STYLE_FULLKEY) == 0, \"LEGO Shell shortcuts cannot become world actions\");\n    test_lego_shell_shortcuts = false;",
+          "new": "    CHECK(buttons_of(0, STYLE_FULLKEY) == 0, \"LEGO Shell shortcuts cannot become world actions\");\n    test_lego_shell_shortcuts = false;\n    test_lego_mode = NT_LEGO_PC_ROAD;\n    test_lego_mode_p2 = NT_LEGO_PC_ROAD;\n    dm_input_set(NT_LEGO_PC_J, 0, 0, 0, 0);\n    CHECK(buttons_of(0, STYLE_FULLKEY) == DM_BTN_ZR, \"LEGO J is gas while no mission prompt is active\");\n    test_lego_mission[0] = NT_LEGO_MISSION_START;\n    CHECK(buttons_of(0, STYLE_FULLKEY) == 0, \"LEGO opening mission does not reuse held gas as confirm\");\n    dm_input_set(0, 0, 0, 0, 0);\n    (void)buttons_of(0, STYLE_FULLKEY);\n    dm_input_set(NT_LEGO_PC_J, 0, 0, 0, 0);\n    CHECK(buttons_of(0, STYLE_FULLKEY) == DM_BTN_B, \"LEGO fresh mission J sends the button decoded as script A\");\n    dm_pad_set_player(1, NT_LEGO_PC_J, 0, 0, 0, 0);\n    CHECK(buttons_of(1, STYLE_FULLKEY) == DM_BTN_ZR, \"LEGO player 1 mission does not consume player 2's gas\");\n    dm_input_set(NT_LEGO_PC_K, 0, 0, 0, 0);\n    CHECK(buttons_of(0, STYLE_FULLKEY) == DM_BTN_A, \"LEGO mission K sends the button decoded as script B\");\n    test_lego_mission[0] = NT_LEGO_MISSION_FAILURE;\n    CHECK(buttons_of(0, STYLE_FULLKEY) == 0, \"LEGO failure does not reuse the previous invitation key\");\n    dm_input_set(0, 0, 0, 0, 0);\n    (void)buttons_of(0, STYLE_FULLKEY);\n    dm_input_set(NT_LEGO_PC_K, 0, 0, 0, 0);\n    CHECK(buttons_of(0, STYLE_FULLKEY) == DM_BTN_A, \"LEGO fresh failure K uses native script B\");\n    test_lego_mission[0] = NT_LEGO_MISSION_NONE;\n    CHECK(buttons_of(0, STYLE_FULLKEY) == 0, \"LEGO closing mission does not reuse held K as reverse\");\n    dm_input_set(0, 0, 0, 0, 0);\n    dm_pad_set_player(1, 0, 0, 0, 0, 0);\n    (void)buttons_of(0, STYLE_FULLKEY);\n    (void)buttons_of(1, STYLE_FULLKEY);\n    test_lego_mode = NT_LEGO_PC_WALK;\n    test_lego_mode_p2 = NT_LEGO_PC_UNSCOPED;"
+        }
+      ]
+    }
+  ]
+}

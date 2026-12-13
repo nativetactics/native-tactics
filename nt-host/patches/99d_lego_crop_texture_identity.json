@@ -1,0 +1,17 @@
+{
+  "file": "dm/gfx/nvn/hle_nvn.c",
+  "replacements": [
+    {
+      "old": "            static _Thread_local int last[4][7];",
+      "new": "            static _Thread_local int last[4][7];\n            static _Thread_local uint64_t last_serial[4];"
+    },
+    {
+      "old": "            if (!seen[idx] || memcmp(last[idx], current, sizeof current)) {\n                seen[idx] = true;",
+      "new": "            if (!seen[idx] || last_serial[idx] != t->serial || memcmp(last[idx], current, sizeof current)) {\n                seen[idx] = true;\n                last_serial[idx] = t->serial;"
+    },
+    {
+      "old": "from=%s valid=%d\",\n                    idx, current[0], current[1], current[2], current[3],\n                    current[4], current[5], source[current[6]], (int)valid);",
+      "new": "from=%s valid=%d ser=%llu\",\n                    idx, current[0], current[1], current[2], current[3],\n                    current[4], current[5], source[current[6]], (int)valid, (unsigned long long)t->serial);"
+    }
+  ]
+}

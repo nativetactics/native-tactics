@@ -1,0 +1,10 @@
+{
+  "file": "dm/gfx/nvn/nvn_mtl.m",
+  "description": "Observe actual first use of private Metal pipeline archives during opt-in paired benchmarks.",
+  "replacements": [
+    {
+      "old": "static void arch_used(id<MTL4Archive> a) { ArchUse *u = objc_getAssociatedObject(a, &g_arch_use_tag); if (u) __atomic_fetch_add(&u->hits, 1, __ATOMIC_RELAXED); }",
+      "new": "static void arch_used(id<MTL4Archive> a) {\n    ArchUse *u = objc_getAssociatedObject(a, &g_arch_use_tag);\n    if (!u || __atomic_fetch_add(&u->hits, 1, __ATOMIC_RELAXED)) return;\n    // Only device archives opened at startup carry this tag. Log the first\n    // successful lookup per file for explicit benchmarks, never the full path.\n    const char *report = getenv(\"NT_BENCH_CACHE\");\n    if (report && !strcmp(report, \"1\") && u->path.length)\n        MLOG(\"NT_BENCH_CACHE_HIT name=%s\", u->path.lastPathComponent.UTF8String);\n}"
+    }
+  ]
+}

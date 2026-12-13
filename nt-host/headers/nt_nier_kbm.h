@@ -1,10 +1,11 @@
 /* PC Mouse & Keyboard profile for NieR:Automata The End of YoRHa Edition (0100B8E016F76000).
- * Pairs 1:1 mouse-look camera + LMB/RMB/MMB combat with exact PC NieR:Automata keyboard bindings.
+ * Routes mouse-look and PC-style keyboard bindings through the game's controller inputs.
  * DualSense physical gamepad works natively alongside via Player 1 OR/max-stick merge.
  */
 #pragma once
 
 #include "dm_input.h"
+#include "nt_qol.h"
 #include <stdbool.h>
 #include <string.h>
 
@@ -35,4 +36,9 @@ static inline uint64_t nt_nier_pc_key(unsigned short code) {
     case 23: case 124: return DM_BTN_RIGHT;  /* 5 / Right -> Pod / Right */
     default: return 0;
     }
+}
+
+static inline void nt_nier_shift_keys(nt_key_buttons *keys, bool left, bool right) {
+    nt_key_set(keys, 56, left ? DM_BTN_ZR : 0);
+    nt_key_set(keys, 60, right ? DM_BTN_ZR : 0);
 }

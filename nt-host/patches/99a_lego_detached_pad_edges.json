@@ -1,0 +1,20 @@
+{
+  "file": "dm/host/hle_hid.c",
+  "replacements": [
+    {
+      "old": "    atomic_store(&g_front_players, mask);\n    /* M6b: Remote P2 occupies seat 1 only when no physical front P2 (script stays separate). */",
+      "new": "    const uint32_t previous_front = atomic_exchange(&g_front_players, mask);\n#if TARGET_OS_OSX\n    if (!strcmp(DM_GAME_ID, \"010085500130A000\"))\n        for (int p = 0; p < DM_PLAYERS; ++p) if (((previous_front & ~mask) >> p) & 1u) {\n            // A disconnected device's unread presses belong to the old owner, not to the next player.\n            dm_pad_set_player(p, 0, 0, 0, 0, 0);\n            atomic_store(&g_pad_latch[p], 0);\n            nt_lego_pc_clear_delivery(p);\n        }\n#else\n    (void)previous_front;\n#endif\n    /* M6b: Remote P2 occupies seat 1 only when no physical front P2 (script stays separate). */"
+    }
+  ],
+  "additional_files": [
+    {
+      "file": "dm/host/tests/t_hid.c",
+      "replacements": [
+        {
+          "old": "    // Player 2 goes away: No2 disconnected, its input released\n    dm_pad_players(0x1);\n    CHECK(h_hid_GetStyle(&(uint32_t){1}) == 0 && atomic_load(&g_pad_btn[1]) == 0, \"a disconnected player's npad and input are cleared\");",
+          "new": "    // Player 2 goes away: No2 disconnected, its input released\n#if TARGET_OS_OSX\n    dm_pad_set_player(1, DM_BTN_A, 0, 0, 0, 0);\n    dm_pad_set_player(1, 0, 0, 0, 0, 0);\n    CHECK(atomic_load(&g_pad_latch[1]) & DM_BTN_A, \"LEGO unplug fixture queues an unread confirm\");\n#endif\n    dm_pad_players(0x1);\n    CHECK(h_hid_GetStyle(&(uint32_t){1}) == 0 && atomic_load(&g_pad_btn[1]) == 0, \"a disconnected player's npad and input are cleared\");\n#if TARGET_OS_OSX\n    if (!strcmp(DM_GAME_ID, \"010085500130A000\")) {\n        dm_pad_set_player(0, DM_BTN_Y | DM_BTN_L, 0, 0, 0, 0);\n        dm_pad_set_player(0, DM_BTN_Y, 0, 0, 0, 0);\n        dm_pad_players(0x3);\n        dm_pad_set_player(1, DM_BTN_X, 0, 0, 0, 0);\n        CHECK(buttons_of(1, STYLE_FULLKEY) == DM_BTN_X,\n              \"LEGO new controller receives only its own press, not the disconnected owner's confirm\");\n        dm_pad_players(0x1);\n        CHECK(atomic_load(&g_pad_latch[0]) & DM_BTN_L, \"LEGO P2 removal preserves the other controller queue\");\n        (void)buttons_of(0, STYLE_FULLKEY);\n    } else {\n       // Restore the existing harness baseline for titles not opting into this change.\n       atomic_fetch_and(&g_pad_latch[1], ~DM_BTN_A);\n    }\n#endif"
+        }
+      ]
+    }
+  ]
+}

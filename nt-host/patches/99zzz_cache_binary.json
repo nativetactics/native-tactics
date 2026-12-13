@@ -1,0 +1,66 @@
+{
+  "file": "dm/tools/shader_cache.py",
+  "replacements": [
+    {
+      "old": "        tmp = f'{path}.tmp-{os.getpid()}-{threading.get_ident()}'\n        try:\n            with open(tmp, 'wb') as f: f.write(data)",
+      "new": "        tmp = f'{path}.tmp-{os.urandom(12).hex()}'\n        stream = open(tmp, 'xb')\n        try:\n            with stream as f: f.write(data)"
+    },
+    {
+      "old": "class Store(_Files):",
+      "new": "def _nt_cache_dir(path):\n    try:\n        os.makedirs(path, exist_ok=True)\n    except FileExistsError:\n        # Remote directory entries can lag a successful mkdir from another client.\n        # Retry ENOENT only. A real file still raises EEXIST, and permission or I/O\n        # errors must be reported directly. No sleep in the common case.\n        import stat, time\n        for delay in (0, .005, .015, .030):\n            if delay:\n                time.sleep(delay)\n            try:\n                mode = os.stat(path).st_mode\n            except FileNotFoundError:\n                continue\n            if stat.S_ISDIR(mode):\n                return\n            break\n        raise\n\n\nclass Store(_Files):"
+    },
+    {
+      "old": "            os.makedirs(os.path.dirname(os.path.abspath(self.path)), exist_ok=True)\n            self.use_lock = open",
+      "new": "            _nt_cache_dir(os.path.dirname(os.path.abspath(self.path)))\n            self.use_lock = open"
+    },
+    {
+      "old": "        os.makedirs(os.path.dirname(os.path.abspath(self.path)), exist_ok=True)\n        self.db = self._connect()",
+      "new": "        _nt_cache_dir(os.path.dirname(os.path.abspath(self.path)))\n        self.db = self._connect()"
+    }
+  ],
+  "description": "Isolate Metal cache publications and compiler outputs across clients, rebuild incomplete split entries, and preserve remote work folders.",
+  "additional_files": [
+    {
+      "file": "dm/gfx/tools/dmsh_mtlcache.py",
+      "replacements": [
+        {
+          "old": "import os, re, sys, json, shutil, ctypes, hashlib, threading, subprocess, collections",
+          "new": "import os, re, sys, json, shutil, ctypes, hashlib, threading, subprocess, collections, contextlib"
+        },
+        {
+          "old": "def clone(src, dst):\n    tmp = f'{dst}.tmp-{os.getpid()}-{threading.get_ident()}'\n    if _clonefile is None or _clonefile(os.fsencode(src), os.fsencode(tmp), 0) != 0: shutil.copyfile(src, tmp)\n    os.replace(tmp, dst)\n\n\n",
+          "new": "@contextlib.contextmanager\ndef _nt_output(path, suffix='', *, publish=False):\n    # Keep the umask, the destination volume and the compiler's requested extension.\n    tmp = f'{path}.tmp-{os.urandom(12).hex()}{suffix}'\n    with open(tmp, 'xb'): pass\n    try:\n        yield tmp\n        if publish:\n            os.replace(tmp, path)\n            tmp = None\n    finally:\n        if tmp is not None:\n            try: os.unlink(tmp)\n            except FileNotFoundError: pass\n\n\ndef clone(src, dst):\n    if _clonefile is not None:\n        tmp = f'{dst}.tmp-{os.urandom(12).hex()}'\n        if _clonefile(os.fsencode(src), os.fsencode(tmp), 0) == 0:\n            try: os.replace(tmp, dst)\n            except BaseException:\n                try: os.unlink(tmp)\n                except OSError: pass\n                raise\n            return\n    with _nt_output(dst, publish=True) as tmp:\n        shutil.copyfile(src, tmp)\n\n\n"
+        },
+        {
+          "old": "        air = os.path.join(self.work, f'mtlcache-{target}-{os.getpid()}-{threading.get_ident()}.air')\n        try: self.targets[target][2](msl, air, lib)\n        finally:\n            if os.path.exists(air): os.unlink(air)\n\n",
+          "new": "        with _nt_output(os.path.join(self.work, f'mtlcache-{target}'), '.air') as air:\n            self.targets[target][2](msl, air, lib)\n\n\n"
+        },
+        {
+          "old": "        tmp = f'{lib}.tmp-{os.getpid()}-{threading.get_ident()}'\n        self._compile(target, msl, tmp)\n        os.replace(tmp, lib)\n        self.store.put_file(p, lib); self.count((target, 'compiled'))\n\n",
+          "new": "        with _nt_output(lib, publish=True) as tmp:\n            self._compile(target, msl, tmp)\n            with open(tmp, 'rb') as f: data = f.read()\n            if not data: raise ValueError('Metal produced an empty library')\n\n        # Another publisher may already have replaced lib. Keep our own bytes.\n        self.store.put(p, data)\n        self.count((target, 'compiled'))\n\n"
+        },
+        {
+          "old": "        if all(self.store.has(x) for x in paths):\n            for src, dst in zip(paths, libs): self.store.to_file(src, dst)\n            self.count((target, 'reused')); return\n        whole = f'{libs[0]}.tmp-{os.getpid()}-{threading.get_ident()}'\n        self._compile(target, msl, whole)\n        try:\n            with open(whole, 'rb') as f: pieces = split(f.read())\n        finally: os.unlink(whole)\n        if len(pieces) != len(libs): raise ValueError(f'the split gave {len(pieces)} libraries, not {len(libs)}')\n        for lib, data in zip(libs, pieces):\n            with open(whole, 'wb') as f: f.write(data)\n            os.replace(whole, lib)\n        with self.store.batch():\n            for path, lib in zip(paths, libs): self.store.put_file(path, lib)\n        self.count((target, 'compiled'))\n\n",
+          "new": "        # A concurrent prune can turn a positive lookup into a miss. Read every\n        # part before publishing any part. Keep the same bytes for the batch.\n        pieces = [self.store.get(x) for x in paths]\n        reused = all(piece is not None for piece in pieces)\n        if not reused:\n            with _nt_output(libs[0]) as whole:\n                self._compile(target, msl, whole)\n                with open(whole, 'rb') as f: pieces = split(f.read())\n            if len(pieces) != len(libs): raise ValueError(f'the split gave {len(pieces)} libraries, not {len(libs)}')\n        for lib, data in zip(libs, pieces):\n            with _nt_output(lib, publish=True) as tmp:\n                with open(tmp, 'wb') as f: f.write(data)\n        if not reused:\n            with self.store.batch():\n                for path, data in zip(paths, pieces): self.store.put(path, data)\n        self.count((target, 'reused' if reused else 'compiled'))\n\n"
+        },
+        {
+          "old": "        p = self.path(target, open(msl, 'rb').read())\n        if self.store.to_file(p, lib):",
+          "new": "        with open(msl, 'rb') as f: p = self.path(target, f.read())\n        if self.store.to_file(p, lib):"
+        },
+        {
+          "old": "        p = self.path(target, open(msl, 'rb').read())\n        paths = [p] + ",
+          "new": "        with open(msl, 'rb') as f: p = self.path(target, f.read())\n        paths = [p] + "
+        }
+      ]
+    },
+    {
+      "file": "dm/gfx/tools/dmsh_build.py",
+      "replacements": [
+        {
+          "old": "    for d in (os.path.join(root, n) for n in os.listdir(root) if n.startswith('dmsh_'))",
+          "new": "    # PIDs are meaningful only on the creating machine. A build on a different\n    # Mac may still own a remote folder even if its PID is absent here.\n    volumes = getattr(shader_cache, 'vol_space', None)\n    kind = volumes.fs_type(root) if volumes else ''\n    if kind in ('smbfs', 'nfs', 'afpfs', 'webdav', 'macfuse', 'osxfuse') or (sys.platform == 'darwin' and not kind):\n        return\n    for d in (os.path.join(root, n) for n in os.listdir(root) if n.startswith('dmsh_'))"
+        }
+      ]
+    }
+  ]
+}

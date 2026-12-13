@@ -1,0 +1,34 @@
+{
+  "file": "dm/gfx/tools/shader_split.py",
+  "replacements": [
+    {
+      "old": "def ue3_body(d, label):",
+      "new": "class IncompleteUE3Package(SystemExit):\n    \"\"\"A structurally incomplete UE3 block must not become a reusable shader split.\"\"\"\n\n\ndef _ue3_span(d, offset, length, where):\n    try: return span(d, offset, length, where)\n    except SystemExit as error: raise IncompleteUE3Package(str(error)) from None\n\n\ndef _ue3_compressed(block, size, where):\n    # LZO1X end marker. Require a checked decode of exactly the declared length.\n    # A host-decoded stream can coincidentally have this suffix too.\n    if block.endswith(b'\\x11\\0\\0'):\n        from forge import lzo1x\n        try:\n            if size > 8 << 20 or size > 255 * len(block):\n                raise ValueError(f'LZO1X block exceeds the decode limit ({len(block)} -> {size})')\n            return lzo1x(block, size)\n        except ValueError as error:\n            if block[0] not in (0x8c, 0xcc):\n                raise IncompleteUE3Package(f'[RED] {where}: {error}') from error\n    return oodle(block, size)\n\n\ndef ue3_body(d, label):"
+    },
+    {
+      "old": "    the others go to the game's own decoder (oodle). Mortal Kombat 11 serializes",
+      "new": "    LZO1X blocks use the checked forge reader and other streams go to the game's own decoder (oodle). Mortal Kombat 11 serializes"
+    },
+    {
+      "old": "        span(d, table, 2 * word * nb, f'{label} chunk at {i:#x} block table')",
+      "new": "        _ue3_span(d, table, 2 * word * nb, f'{label} chunk at {i:#x} block table')"
+    },
+    {
+      "old": "            blk = span(d, o, c, f'{label} chunk at {i:#x} block {k}')",
+      "new": "            where = f'{label} chunk at {i:#x} block {k}'\n            blk = _ue3_span(d, o, c, where)"
+    },
+    {
+      "old": "            elif use_lz4:\n                decoded = lz4_block(blk, u, where=label)",
+      "new": "            elif use_lz4:\n                try: decoded = lz4_block(blk, u, where=where)\n                except (ValueError, ImportError) as error: raise IncompleteUE3Package(f'[RED] {error}') from error"
+    },
+    {
+      "old": "                try: candidate = lz4_block(blk, u)\n                except ValueError: candidate = b''\n                decoded = candidate if candidate.startswith(UE3_LZ4_PACKAGE) else oodle(blk, u)\n            else:\n                decoded = oodle(blk, u)",
+      "new": "                try: candidate = lz4_block(blk, u)\n                except (ValueError, ImportError): candidate = b''\n                decoded = candidate if candidate.startswith(UE3_LZ4_PACKAGE) else _ue3_compressed(blk, u, where)\n            else:\n                decoded = _ue3_compressed(blk, u, where)"
+    },
+    {
+      "old": "    except (Exception, SystemExit) as e:   # red() is a SystemExit\n        why = unreadable_why(e, args[1])",
+      "new": "    except IncompleteUE3Package: raise\n    except (Exception, SystemExit) as e:   # red() is a SystemExit\n        why = unreadable_why(e, args[1])"
+    }
+  ],
+  "description": "Read checked LZO1X blocks in UE3 with the existing liblzo2 adapter. Do not retain a shader split from a truncated block or its index. Candidates 145 and 153."
+}

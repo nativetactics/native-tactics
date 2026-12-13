@@ -1,0 +1,18 @@
+{
+  "file": "dm/gfx/tools/shader_split.py",
+  "description": "Skip incomplete BNSH markers in raw shaders and RELR relocation slots that only exist in BSS. Keep valid neighbouring references.",
+  "replacements": [
+    {
+      "old": "        if not e & 1: out[e] = struct.unpack_from('<Q', img, e)[0]; nxt = e + 8; continue",
+      "new": "        if not e & 1:\n            nxt = e + 8\n            if nxt <= len(img): out[e] = struct.unpack_from('<Q', img, e)[0]\n            continue"
+    },
+    {
+      "old": "            if e >> (b + 1) & 1: s = nxt + 8 * b; out[s] = struct.unpack_from('<Q', img, s)[0]",
+      "new": "            if e >> (b + 1) & 1:\n                s = nxt + 8 * b\n                if s + 8 <= len(img): out[s] = struct.unpack_from('<Q', img, s)[0]"
+    },
+    {
+      "old": "    for m in re.finditer(b'BNSH\\0\\0\\0\\0', d): skip.append((m.start(), m.start() + struct.unpack_from('<I', d, m.start() + 0x1c)[0]))",
+      "new": "    for m in re.finditer(b'BNSH\\0\\0\\0\\0', d):\n        if m.start() + 0x20 <= len(d): skip.append((m.start(), m.start() + struct.unpack_from('<I', d, m.start() + 0x1c)[0]))"
+    }
+  ]
+}

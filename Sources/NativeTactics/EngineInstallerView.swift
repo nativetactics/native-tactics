@@ -64,7 +64,7 @@ struct EngineInstallCard: View {
                             Label(L.t("Reinstall Engine", "Переустановить движок"), systemImage: "arrow.clockwise")
                         }
 
-                    case .ready:
+                    case .needsEngineUpdate, .ready:
                         Button {
                             installer.installOrUpdate {
                                 if let p = Prefs.enginePath("nxnative") { onEngineChanged?(p) }
@@ -103,7 +103,7 @@ struct EngineInstallCard: View {
             Image(systemName: "arrow.down.app")
                 .font(.title2)
                 .foregroundStyle(.orange)
-        case .needsRepatch:
+        case .needsEngineUpdate, .needsRepatch:
             Image(systemName: "exclamationmark.arrow.triangle.2.circlepath")
                 .font(.title2)
                 .foregroundStyle(.orange)
@@ -118,6 +118,8 @@ struct EngineInstallCard: View {
         switch installer.state {
         case .notInstalled:
             return L.t("Engine not installed", "Движок не установлен")
+        case .needsEngineUpdate:
+            return L.t("Engine update required", "Нужно обновить движок")
         case .needsRepatch(let commit, let count):
             return L.t("Native Tactics patches need update (\(commit), \(count) patches)", "Нужно обновить патчи Native Tactics (\(commit), \(count) патчей)")
         case .ready(let commit, let count, _):
@@ -136,6 +138,8 @@ struct EngineInstallCard: View {
                 "One-click downloads compatible nxnative (\(pinShort)) and applies Native Tactics patches automatically.",
                 "Установка в 1 клик скачает совместимый nxnative (\(pinShort)) и автоматически применит патчи Native Tactics."
             )
+        case .needsEngineUpdate(let update):
+            return update.reason
         case .needsRepatch:
             return L.t(
                 "Bundled patches are newer than your engine copy. Click to re-apply without re-downloading.",

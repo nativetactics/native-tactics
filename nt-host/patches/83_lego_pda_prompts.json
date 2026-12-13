@@ -1,0 +1,29 @@
+{
+  "file": "dm/host/front_mac.m",
+  "replacements": [
+    {
+      "old": "extern void nt_lego_prompts_input(bool keyboard);\nextern void nt_lego_prompts_keymap(const key_map *map);",
+      "new": "extern void nt_lego_prompts_input(bool keyboard);\nextern void nt_lego_prompts_player_input(int player, bool keyboard);\nextern void nt_lego_prompts_keymap(const key_map *map);\nextern void nt_lego_prompts_pda_keymap(int player, const key_map *map);"
+    },
+    {
+      "old": "        if (p == 0 && nt_lego_prompts_active()) nt_lego_prompts_input(false);",
+      "new": "        if (nt_lego_prompts_active()) nt_lego_prompts_player_input(p, false);"
+    },
+    {
+      "old": "    if (player == 0 && nt_lego_prompts_active()) nt_lego_prompts_input(true);",
+      "new": "    if (nt_lego_prompts_active()) nt_lego_prompts_player_input(player, true);"
+    },
+    {
+      "old": "    dm_pad_set_player(1, nt_lego_pc_keyboard_buttons(&g_lego_shared_keys, false), lx, ly, rx, ry);\n    if (down) cursor_hide_for_input();",
+      "new": "    dm_pad_set_player(1, nt_lego_pc_keyboard_buttons(&g_lego_shared_keys, false), lx, ly, rx, ry);\n    if (down) {\n        if (nt_lego_prompts_active()) nt_lego_prompts_player_input(1, true);\n        cursor_hide_for_input();\n    }"
+    },
+    {
+      "old": "    if (g_lego_shared_keyboard) nt_lego_pc_player2_map(&g_lego_player2_keys, &g_keys, true);",
+      "new": "    if (g_lego_shared_keyboard) {\n        nt_lego_pc_player2_map(&g_lego_player2_keys, &g_keys, true);\n        nt_lego_prompts_pda_keymap(1, &g_lego_player2_keys);\n    }"
+    },
+    {
+      "old": "        if (lego_player2) nt_lego_pc_player2_map(&g_lego_player2_keys, &g_keys, false);",
+      "new": "        if (lego_player2) {\n            nt_lego_pc_player2_map(&g_lego_player2_keys, &g_keys, false);\n            nt_lego_prompts_pda_keymap(1, &g_lego_player2_keys);\n        }"
+    }
+  ]
+}

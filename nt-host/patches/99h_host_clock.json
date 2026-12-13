@@ -1,0 +1,14 @@
+{
+  "file": "dm/host/hle_os.c",
+  "description": "Publish the immutable Mach timebase atomically. Preserve full precision in the overflow path.",
+  "replacements": [
+    {
+      "old": "uint64_t now_ns(void) {\n    static mach_timebase_info_data_t tb;\n    if (!tb.denom) mach_timebase_info(&tb);\n    return mach_absolute_time() * tb.numer / tb.denom;\n}",
+      "new": "// The Mach timebase is immutable. Publish both fields in a single atomic load/store.\n// Concurrent first readers may query it independently. No lock in the clock path.\nstatic inline uint64_t nt_clock_scale(uint64_t ticks, uint32_t num, uint32_t den) {\n    if (num == den) return ticks;\n    uint64_t product;\n    if (!__builtin_mul_overflow(ticks, (uint64_t)num, &product)) return product / den;\n    const __uint128_t exact = (__uint128_t)ticks * num / den;\n    return exact > UINT64_MAX ? UINT64_MAX : (uint64_t)exact;\n}\nuint64_t now_ns(void) {\n    static _Atomic uint64_t scale;\n    uint64_t value = atomic_load_explicit(&scale, memory_order_relaxed);\n    if (!value) {\n        mach_timebase_info_data_t info;\n        if (mach_timebase_info(&info) != 0 || !info.denom || !info.numer)\n            return clock_gettime_nsec_np(CLOCK_UPTIME_RAW);\n        value = (uint64_t)info.denom << 32 | info.numer;\n        atomic_store_explicit(&scale, value, memory_order_relaxed);\n    }\n    return nt_clock_scale(mach_absolute_time(), (uint32_t)value, (uint32_t)(value >> 32));\n}"
+    },
+    {
+      "old": "#include <mach/mach_time.h>",
+      "new": "#include <mach/mach_time.h>\n#include <time.h>"
+    }
+  ]
+}

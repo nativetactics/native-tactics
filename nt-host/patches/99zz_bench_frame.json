@@ -1,0 +1,10 @@
+{
+  "file": "dm/gfx/nvn/nvn_mtl.m",
+  "description": "When requested, associate queued screenshot logs with guest frame numbers for an offline benchmark. The caller must also check the PNG success line.",
+  "replacements": [
+    {
+      "old": "    for (int i = 0; i < g_nshotq;) if (g_present_n >= g_shotq[i].frame) { present_shot(src, g_shotq[i].path, crop, ev_val, &shot_ready); g_shotq[i] = g_shotq[--g_nshotq]; } else i++;",
+      "new": "    for (int i = 0; i < g_nshotq;) if (g_present_n >= g_shotq[i].frame) {\n        present_shot(src, g_shotq[i].path, crop, ev_val, &shot_ready);\n        // Link a requested benchmark screenshot to the guest frame in frames.tsv.\n        // Never use the presentation counter or enqueue time as a guest frame.\n        const char *report = getenv(\"NT_BENCH_SHOT\");\n        if (shot_ready > 0 && report && !strcmp(report, \"1\") && !fg_on())\n            MLOG(\"NT_BENCH_SHOT frame=%llu path=%s\", (unsigned long long)frame, g_shotq[i].path);\n        g_shotq[i] = g_shotq[--g_nshotq];\n    } else i++;"
+    }
+  ]
+}

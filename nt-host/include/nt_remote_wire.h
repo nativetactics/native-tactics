@@ -11,6 +11,11 @@
 #include <arpa/inet.h>
 #define SR_MAX (4u*1024u*1024u)
 #define SR_VERSION "nativetactics-v2"
+/* The same bytes are used in RemoteProtocol.guestNameField. Old hosts already strip controls. */
+static inline size_t sr_guest_audio_prefix_size(const uint8_t *name, size_t length) {
+    const uint8_t prefix[] = { 0x1e, 0x1f, 0x1b, 0x1e };
+    return length >= sizeof(prefix) && memcmp(name, prefix, sizeof(prefix)) == 0 ? sizeof(prefix) : 0;
+}
 static inline void sr_put64(uint8_t *p,uint64_t n){for(int i=7;i>=0;i--){p[i]=(uint8_t)n;n>>=8;}}
 static inline uint64_t sr_get64(const uint8_t *p){uint64_t n=0;for(int i=0;i<8;i++)n=(n<<8)|p[i];return n;}
 static inline void sr_mac(const void *key,size_t kn,const void *p,size_t n,uint8_t out[32]){CCHmac(kCCHmacAlgSHA256,key,kn,p,n,out);}

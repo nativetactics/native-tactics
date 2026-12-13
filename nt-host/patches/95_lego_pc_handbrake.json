@@ -1,0 +1,111 @@
+{
+  "description": "Deliver the LEGO keyboard handbrake through the accepted road input and its native setter.",
+  "additional_files": [
+    {
+      "file": "dm/host/input_map.h",
+      "replacements": [
+        {
+          "old": "#define NT_LEGO_PC_MASK (NT_LEGO_PC_J | NT_LEGO_PC_K | NT_LEGO_PC_SPACE | NT_LEGO_PC_CTRL | NT_LEGO_PC_PEDAL_MASK | NT_LEGO_PC_SHELL_MASK)\n",
+          "new": "#define NT_LEGO_PC_HANDBRAKE (UINT64_C(1) << 51)\n#define NT_LEGO_PC_MASK (NT_LEGO_PC_J | NT_LEGO_PC_K | NT_LEGO_PC_SPACE | NT_LEGO_PC_CTRL | NT_LEGO_PC_PEDAL_MASK | NT_LEGO_PC_SHELL_MASK | NT_LEGO_PC_HANDBRAKE)\n"
+        }
+      ]
+    },
+    {
+      "file": "dm/host/front_mac.m",
+      "replacements": [
+        {
+          "old": "    uint64_t btn = nt_lego_pc_keyboard_buttons(&g_key_state, pedals);\n",
+          "new": "    uint64_t btn = nt_lego_pc_keyboard_buttons(&g_key_state, pedals);\n    btn = nt_lego_pc_tag_handbrake(&g_key_state, btn, nt_lego_pc_handbrake_enabled());\n"
+        },
+        {
+          "old": "    uint64_t buttons = nt_lego_pc_keyboard_buttons(&g_lego_shared_keys, false);\n",
+          "new": "    uint64_t buttons = nt_lego_pc_keyboard_buttons(&g_lego_shared_keys, false);\n    buttons = nt_lego_pc_tag_handbrake(&g_lego_shared_keys, buttons, nt_lego_pc_handbrake_enabled());\n"
+        }
+      ]
+    },
+    {
+      "file": "dm/host/kbd_hid_mac.h",
+      "replacements": [
+        {
+          "old": "    uint64_t buttons = nt_lego_pc_keyboard_buttons(&d->st, pedals);\n",
+          "new": "    uint64_t buttons = nt_lego_pc_keyboard_buttons(&d->st, pedals);\n    buttons = nt_lego_pc_tag_handbrake(&d->st, buttons, nt_lego_pc_handbrake_enabled());\n"
+        }
+      ]
+    },
+    {
+      "file": "dm/host/hle_hid.c",
+      "replacements": [
+        {
+          "old": "static _Atomic uint64_t g_lego_pc_peek[DM_PLAYERS + 1];\n",
+          "new": "static _Atomic uint64_t g_lego_pc_peek[DM_PLAYERS + 1];\n// The main ReadPad confirms the delivery epoch and source mask that accepted H.\nstatic _Atomic uint64_t g_lego_pc_handbrake[NT_LEGO_LOCAL_PLAYERS];\nstatic _Atomic unsigned g_lego_pc_handbrake_epoch[NT_LEGO_LOCAL_PLAYERS];\n\nstatic uint64_t nt_lego_pc_handbrake_stamp(unsigned epoch, uint32_t sources) {\n    return (UINT64_C(1) << 63) | ((uint64_t)sources << 32) | epoch;\n}\n\nstatic void nt_lego_pc_release_handbrake(int pad, uint64_t old, uint64_t buttons) {\n    if (!(old & ~buttons & NT_LEGO_PC_HANDBRAKE)) return;\n    const int player = pad < 0 ? 0 : pad;\n    if (player < NT_LEGO_LOCAL_PLAYERS) atomic_fetch_add(&g_lego_pc_handbrake_epoch[player], 1);\n}\n"
+        },
+        {
+          "old": "    uint64_t old = atomic_exchange(&g_btn, buttons); atomic_fetch_or(&g_latch, buttons & ~old);",
+          "new": "    uint64_t old = atomic_exchange(&g_btn, buttons);\n    nt_lego_pc_release_handbrake(-1, old, buttons);\n    atomic_fetch_or(&g_latch, buttons & ~old);"
+        },
+        {
+          "old": "    uint64_t old = atomic_exchange(&g_pad_btn[p], buttons); atomic_fetch_or(&g_pad_latch[p], buttons & ~old);",
+          "new": "    uint64_t old = atomic_exchange(&g_pad_btn[p], buttons);\n    nt_lego_pc_release_handbrake(p, old, buttons);\n    atomic_fetch_or(&g_pad_latch[p], buttons & ~old);"
+        },
+        {
+          "old": "void dm_input_hold(int on) {\n    if (atomic_exchange(&g_hold, on) == on) return;\n",
+          "new": "void dm_input_hold(int on) {\n    if (atomic_exchange(&g_hold, on) == on) return;\n#if TARGET_OS_OSX\n    for (int p = 0; p < NT_LEGO_LOCAL_PLAYERS; ++p) {\n        atomic_fetch_add(&g_lego_pc_delivery_epoch[p], 1);\n        atomic_fetch_add(&g_lego_pc_handbrake_epoch[p], 1);\n    }\n#endif\n"
+        },
+        {
+          "old": "static uint64_t nt_lego_pc_finish(int player, uint32_t sources, unsigned sample_epoch,\n",
+          "new": "bool nt_lego_pc_handbrake_requested(int player) {\n    if (player < 0 || player >= NT_LEGO_LOCAL_PLAYERS || atomic_load(&g_hold)) return false;\n    const uint32_t sources = pad_sources(player);\n    const unsigned epoch = atomic_load(&g_lego_pc_handbrake_epoch[player]);\n    if (atomic_load(&g_lego_pc_handbrake[player]) != nt_lego_pc_handbrake_stamp(epoch, sources)) return false;\n\n    uint64_t held = atomic_load(&g_pad_btn[player]);\n    if (player == 0) held |= atomic_load(&g_btn);\n    return (held & NT_LEGO_PC_HANDBRAKE) != 0;\n}\n\nstatic uint64_t nt_lego_pc_finish(int player, uint32_t sources, unsigned sample_epoch, unsigned handbrake_epoch,\n"
+        },
+        {
+          "old": "        state[player].epoch = epoch;\n        *route = (NtLegoPcRoute){0};\n",
+          "new": "        if (mode == NT_LEGO_PC_REPEAT) return 0;\n        state[player].epoch = epoch;\n        *route = (NtLegoPcRoute){.blocked = held & ~edges & NT_LEGO_PC_HANDBRAKE};\n"
+        },
+        {
+          "old": "    *road = route->mode == NT_LEGO_PC_ROAD;\n    return buttons;\n",
+          "new": "    *road = route->mode == NT_LEGO_PC_ROAD;\n    if (mode != NT_LEGO_PC_REPEAT) {\n        const bool handbrake = *road && mission == NT_LEGO_MISSION_NONE &&\n                               (held & ~route->blocked & NT_LEGO_PC_HANDBRAKE);\n        atomic_store(&g_lego_pc_handbrake[player], handbrake ? nt_lego_pc_handbrake_stamp(handbrake_epoch, sources) : 0);\n    }\n    return buttons;\n"
+        },
+        {
+          "old": "    for (int p = 0; p < DM_PLAYERS; p++) if (src >> p & 1) {\n        const uint64_t held = atomic_load(&g_pad_btn[p]);\n        const uint64_t edges = atomic_fetch_and(&g_pad_latch[p], lego_keep) & ~lego_keep;\n",
+          "new": "    for (int p = 0; p < DM_PLAYERS; p++) if (src >> p & 1) {\n        // A merged secondary controller must not brake another player's car.\n        const uint64_t mask = p == pl ? UINT64_MAX : ~NT_LEGO_PC_HANDBRAKE;\n        const uint64_t held = atomic_load(&g_pad_btn[p]) & mask;\n        const uint64_t edges = atomic_fetch_and(&g_pad_latch[p], lego_keep) & ~lego_keep & mask;\n"
+        },
+        {
+          "old": "        for (int p = 0; p < NT_LEGO_LOCAL_PLAYERS; ++p) atomic_fetch_add(&g_lego_pc_delivery_epoch[p], 1);",
+          "new": "        for (int p = 0; p < NT_LEGO_LOCAL_PLAYERS; ++p) {\n            atomic_fetch_add(&g_lego_pc_delivery_epoch[p], 1);\n            atomic_fetch_add(&g_lego_pc_handbrake_epoch[p], 1);\n        }"
+        },
+        {
+          "old": "        if (slot < NT_LEGO_LOCAL_PLAYERS) atomic_fetch_add(&g_lego_pc_delivery_epoch[slot], 1);",
+          "new": "        if (slot < NT_LEGO_LOCAL_PLAYERS) {\n            atomic_fetch_add(&g_lego_pc_delivery_epoch[slot], 1);\n            atomic_fetch_add(&g_lego_pc_handbrake_epoch[slot], 1);\n        }"
+        },
+        {
+          "old": "    const unsigned lego_epoch = pl < NT_LEGO_LOCAL_PLAYERS ? atomic_load(&g_lego_pc_delivery_epoch[pl]) : 0;\n",
+          "new": "    const unsigned lego_epoch = pl < NT_LEGO_LOCAL_PLAYERS ? atomic_load(&g_lego_pc_delivery_epoch[pl]) : 0;\n    const unsigned handbrake_epoch = pl < NT_LEGO_LOCAL_PLAYERS ? atomic_load(&g_lego_pc_handbrake_epoch[pl]) : 0;\n"
+        },
+        {
+          "old": "        uint64_t mapped = nt_lego_pc_finish(pl, src, lego_epoch, lego_held & NT_LEGO_PC_MASK,\n",
+          "new": "        uint64_t mapped = nt_lego_pc_finish(pl, src, lego_epoch, handbrake_epoch, lego_held & NT_LEGO_PC_MASK,\n"
+        }
+      ]
+    },
+    {
+      "file": "dm/host/tests/t_kbd_hid_mac.m",
+      "replacements": [
+        {
+          "old": "static bool g_test_lego_vehicle_hints;\n",
+          "new": "bool nt_lego_pc_handbrake_enabled(void) { return true; }\nstatic bool g_test_lego_vehicle_hints;\n"
+        }
+      ]
+    },
+    {
+      "file": "dm/host/tests/t_hid.c",
+      "replacements": [
+        {
+          "old": "    CHECK(buttons_of(1, STYLE_FULLKEY) == 0, \"LEGO focus loss drops a pending HID keyboard tap\");\n    test_lego_mode = NT_LEGO_PC_UNSCOPED;\n",
+          "new": "    CHECK(buttons_of(1, STYLE_FULLKEY) == 0, \"LEGO focus loss drops a pending HID keyboard tap\");\n\n    dm_pad_players(3);\n    ids((uint32_t[]){0, 1}, 2);\n    test_lego_mode = NT_LEGO_PC_REPEAT;\n    test_lego_mode_p2 = NT_LEGO_PC_ROAD;\n    dm_pad_set_player(0, DM_BTN_Y, 0, 0, 0, 0);\n    dm_input_set(NT_LEGO_PC_HANDBRAKE, 0, 0, 0, 0);\n    CHECK(buttons_of(0, STYLE_FULLKEY) == DM_BTN_Y && !nt_lego_pc_handbrake_requested(0),\n          \"LEGO repeat poll cannot start the handbrake\");\n    test_lego_mode = NT_LEGO_PC_ROAD;\n    CHECK(buttons_of(0, STYLE_FULLKEY) == DM_BTN_Y && nt_lego_pc_handbrake_requested(0),\n          \"LEGO road accepts keyboard handbrake and keeps controller Y\");\n    dm_pad_set_player(1, NT_LEGO_PC_HANDBRAKE, 0, 0, 0, 0);\n    CHECK(buttons_of(1, STYLE_FULLKEY) == 0 && nt_lego_pc_handbrake_requested(1),\n          \"LEGO P2 handbrake does not publish guest Y\");\n    dm_pad_set_player(1, 0, 0, 0, 0, 0);\n    CHECK(!nt_lego_pc_handbrake_requested(1) && nt_lego_pc_handbrake_requested(0),\n          \"LEGO P2 key-up cancels only its own handbrake before a poll\");\n    nt_lego_pc_clear_delivery(0);\n    CHECK(!nt_lego_pc_handbrake_requested(0), \"LEGO focus reset cancels the accepted handbrake\");\n    CHECK(buttons_of(0, STYLE_FULLKEY) == DM_BTN_Y && !nt_lego_pc_handbrake_requested(0),\n          \"LEGO a held key cannot re-arm after a focus reset\");\n    dm_input_set(0, 0, 0, 0, 0);\n    (void)buttons_of(0, STYLE_FULLKEY);\n    dm_input_set(NT_LEGO_PC_HANDBRAKE, 0, 0, 0, 0);\n    (void)buttons_of(0, STYLE_FULLKEY);\n    CHECK(nt_lego_pc_handbrake_requested(0), \"LEGO fresh handbrake after reset is accepted\");\n    const unsigned old_press = atomic_load(&g_lego_pc_handbrake_epoch[0]);\n    dm_input_set(0, 0, 0, 0, 0);\n    dm_input_set(NT_LEGO_PC_HANDBRAKE, 0, 0, 0, 0);\n    bool old_road = false;\n    (void)nt_lego_pc_finish(0, pad_sources(0), atomic_load(&g_lego_pc_delivery_epoch[0]), old_press,\n                           NT_LEGO_PC_HANDBRAKE, 0, &old_road);\n    CHECK(!nt_lego_pc_handbrake_requested(0), \"LEGO an old HID sample cannot authorize a new press\");\n    (void)buttons_of(0, STYLE_FULLKEY);\n    CHECK(nt_lego_pc_handbrake_requested(0), \"LEGO a new HID sample authorizes the new press\");\n    dm_input_hold(1);\n    CHECK(!nt_lego_pc_handbrake_requested(0), \"LEGO applet releases the game handbrake\");\n    dm_input_hold(0);\n    CHECK(buttons_of(0, STYLE_FULLKEY) == DM_BTN_Y && !nt_lego_pc_handbrake_requested(0),\n          \"LEGO applet close cannot re-arm a held handbrake\");\n    dm_input_set(0, 0, 0, 0, 0);\n    nt_lego_pc_clear_delivery(-1);\n    test_lego_mode = NT_LEGO_PC_REPEAT;\n    dm_input_set(NT_LEGO_PC_HANDBRAKE, 0, 0, 0, 0);\n    CHECK(buttons_of(0, STYLE_FULLKEY) == DM_BTN_Y && !nt_lego_pc_handbrake_requested(0),\n          \"LEGO repeat after reset waits for the main poll\");\n    test_lego_mode = NT_LEGO_PC_ROAD;\n    CHECK(buttons_of(0, STYLE_FULLKEY) == DM_BTN_Y && nt_lego_pc_handbrake_requested(0),\n          \"LEGO main poll still sees the fresh press after a repeat poll\");\n    dm_input_set(0, 0, 0, 0, 0);\n    dm_pad_set_player(0, 0, 0, 0, 0, 0);\n    (void)buttons_of(0, STYLE_FULLKEY);\n    test_lego_mode = NT_LEGO_PC_DRIVE;\n    dm_input_set(NT_LEGO_PC_HANDBRAKE, 0, 0, 0, 0);\n    CHECK(buttons_of(0, STYLE_FULLKEY) == DM_BTN_Y && !nt_lego_pc_handbrake_requested(0),\n          \"LEGO non-car vehicle keeps the keyboard action\");\n    dm_input_set(0, 0, 0, 0, 0);\n    (void)buttons_of(0, STYLE_FULLKEY);\n    test_lego_mode = NT_LEGO_PC_ROAD;\n    ids((uint32_t[]){0}, 1);\n    dm_pad_set_player(1, NT_LEGO_PC_HANDBRAKE, 0, 0, 0, 0);\n    CHECK(buttons_of(0, STYLE_FULLKEY) == 0 && !nt_lego_pc_handbrake_requested(0),\n          \"LEGO merged secondary input never brakes the primary car\");\n    dm_pad_set_player(1, 0, 0, 0, 0, 0);\n    test_lego_mode_p2 = NT_LEGO_PC_UNSCOPED;\n    test_lego_mode = NT_LEGO_PC_UNSCOPED;\n"
+        },
+        {
+          "old": "    CHECK(nt_lego_pc_finish(1, 2, old_epoch, 0, NT_LEGO_PC_K, &stale_road) == 0 && !stale_road,\n",
+          "new": "    CHECK(nt_lego_pc_finish(1, 2, old_epoch, 0, 0, NT_LEGO_PC_K, &stale_road) == 0 && !stale_road,\n"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,176 @@
+#import <Foundation/Foundation.h>
+#import <AppKit/NSEvent.h>
+#include "nt_lego_pc_keys.h"
+#include "nt_hid_kbm.h"
+#include "nt_sw2_joy_mouse.h"
+#include "nt_xcom_mouse.h"
+#include "nt_nier_kbm.h"
+
+// Headless event, cursor, local controller and UI adapters.
+@interface Key : NSObject
+@property unsigned short keyCode;
+@property NSEventType type;
+@property NSEventModifierFlags modifierFlags;
+@property BOOL isARepeat;
+@end
+@implementation Key @end
+#define NSEvent Key
+static int unhidden,associated;
+@interface Cursor : NSObject @end
+@implementation Cursor
++ (void)unhide { unhidden++; }
+@end
+#define NSCursor Cursor
+#define CGAssociateMouseAndMouseCursorPosition(value) (associated=(value))
+static int sb,blocked,overlay,applet,independent;
+static struct { int kbd_on; } g_in={1};
+static struct { int phase; } g_cp;
+static int g_cp_confirm,g_cp_cancel,g_kbd_sep,g_kbd_slot,g_mouse_look_captured;
+static int g_nt_hid_kbm_captured,g_nt_hid_kbm_inited=1,g_sw2_jmouse_captured;
+static int g_w,g_a,g_s,g_d,g_ru,g_rd,g_rl,g_rr;
+static uint64_t g_mouse_look_buttons,published;
+static NtSw2JoyMouseAccum g_sw2_jmouse_acc;
+static NtHidKbmState g_nt_hid_kbm;
+static key_state g_key_state;
+static key_map g_keys;
+static nt_key_buttons g_nt_keys;
+static _Atomic bool g_xcom_mouse_on;
+static _Atomic uint64_t g_xcom_focus_epoch;
+static pthread_mutex_t g_xcom_queue_lock=PTHREAD_MUTEX_INITIALIZER;
+static NtXcomQueue g_xcom_queue;
+static void push(void){ published=key_state_buttons(g_key_state.held)|nt_key_mask(&g_nt_keys); }
+#define nt_sb_kbm_active() sb
+#define s2pad_blocked() blocked
+#define nt_overlay_input_blocked() overlay
+#define nt_input_held() applet
+#define kbd_hid_active() independent
+#define cp_blocks_input(phase) (phase)
+#define CP_OPEN 1
+#define cp_poll()
+#define kbd_slot_join(...) 0
+#define kbd_hid_should_join(...) 0
+#define cursor_hide_for_input()
+#define display_sleep_touch()
+#define dm_joy_mouse(...)
+#define nt_is_kingdom_battle(...) 0
+#define nt_mario_mouse_mode() 0
+#define nt_lego_shared_key(...) 0
+#define nt_lego_shell_shortcuts_active() 0
+#define nt_nier_kbm_active() 0
+typedef int NtRdrMiniUI,NtRdrMenu;
+enum { NT_RDR_MINIUI_NONE,NT_RDR_MENU_NONE };
+#define nt_rdr_pc_keys_active() 0
+#define nt_rdr_miniui_mode() 0
+#define nt_rdr_miniui_blocks_capture(...) 0
+#define nt_rdr_menu(...) 0
+#define nt_rdr_pc_key(...) 0
+#define nt_rdr_map_toggle_trigger(...)
+#define nt_rdr_prompts_keyboard()
+#define nt_rdr_pause_pulse()
+#define nt_mouse_look_release()
+#define now_ns() 0
+// AppKit and the game viewport are not needed to check the reset queue.
+#define kbd_reset() key_state_clear(&g_key_state)
+#define kbd_hid_release()
+typedef unsigned (*NtXcomKeyFn)(const uintptr_t*,const void*,unsigned,uint64_t,unsigned,float,unsigned);
+static bool g_xcom_lmb_down,g_xcom_rmb_down,g_xcom_mmb_down,g_xcom_focus_bound,g_xcom_reset_release,g_xcom_valid;
+static uint64_t g_xcom_keys_down_mask;
+static unsigned releasesW,releasesMouse,unexpected;
+static uint64_t nt_xcom_resolve_key_name(NtXcomKeyId id){return (uint64_t)id;}
+static unsigned record_release(const uintptr_t *c,const void *v,unsigned p,uint64_t k,unsigned event,float f,unsigned a){
+    if(event==1 && k==256) releasesMouse++;
+    else if(event==1 && k==NT_XCOM_KEY_W) releasesW++;
+    else unexpected++;
+    return 1;
+}
+/*METHODS*/
+
+static int checks,failures;
+#define CHECK(test) do { checks++; if(!(test)){ failures++; printf("FAIL line %d: %s\n",__LINE__,#test); } }while(0)
+static void sendkey(int code,int down,int shift){
+    Key *e=[Key new]; e.type=down?NSEventTypeKeyDown:NSEventTypeKeyUp;
+    e.keyCode=code; e.modifierFlags=shift?NSEventModifierFlagShift:0; on_key(e,down);
+}
+#define down(k) sendkey(k,1,0)
+#define up(k) sendkey(k,0,0)
+static bool usb(unsigned n){
+    NtHidKeyboardState state;
+    nt_hid_kbm_poll_kbd_s(&g_nt_hid_kbm,&state);
+    return (state.keys[n/64]>>(n%64))&1;
+}
+static bool neutral(void){
+    return !(published||g_key_state.held||nt_key_mask(&g_nt_keys)||g_w||g_a||g_s||g_d||g_ru||g_rd||g_rl||g_rr);
+}
+static bool edge(int index,NtXcomEventKind kind,NtXcomKeyId key){
+    return g_xcom_queue.count>index && g_xcom_queue.items[index].kind==kind &&
+           g_xcom_queue.items[index].key==key;
+}
+static void stellar(void){
+    sb=1;
+    const unsigned codes[]={13,0,1,2},usage[]={0x1a,4,0x16,7};
+    for(int i=0;i<4;i++){
+        down(codes[i]); CHECK(usb(usage[i]) && neutral());
+        up(codes[i]); CHECK(!usb(usage[i]) && neutral());
+    }
+    sendkey(123,1,1); CHECK(usb(0x50)&&neutral()); up(123); CHECK(!usb(0x50)&&neutral());
+    for(int pass=0;pass<2;pass++){
+        int *gate=pass?&overlay:&blocked;
+        down(13); CHECK(usb(0x1a)); *gate=1;
+        down(0); up(13); CHECK(!usb(4)&&!usb(0x1a)&&neutral());
+        *gate=0; up(0);
+    }
+    g_nt_hid_kbm_captured=1; down(53);
+    CHECK(!g_nt_hid_kbm_captured && associated && unhidden==1);
+    up(53); CHECK(!usb(0x29)); sb=0;
+}
+static void xcom(void){
+    g_xcom_mouse_on=true;
+    down(13); CHECK(neutral()&&edge(0,NT_XCOM_EV_KEY_DOWN,NT_XCOM_KEY_W));
+    blocked=1; up(13); CHECK(neutral()&&edge(1,NT_XCOM_EV_KEY_UP,NT_XCOM_KEY_W));
+    g_xcom_queue.count=0; down(0); CHECK(!g_xcom_queue.count&&neutral());
+    blocked=0; up(0);
+    g_xcom_queue.count=0;
+    down(38); CHECK(published==DM_BTN_A&&!g_xcom_queue.count);
+    up(38); CHECK(neutral()&&!g_xcom_queue.count);
+    down(36); CHECK(neutral()&&edge(0,NT_XCOM_EV_KEY_DOWN,NT_XCOM_KEY_ENTER));
+    applet=1; up(36); CHECK(neutral()&&edge(1,NT_XCOM_EV_KEY_UP,NT_XCOM_KEY_ENTER));
+    g_xcom_queue.count=0;
+    down(36); CHECK(published==DM_BTN_PLUS&&!g_xcom_queue.count);
+    applet=0; up(36); CHECK(neutral()&&!g_xcom_queue.count);
+    g_xcom_mouse_on=false; g_xcom_queue.count=0;
+}
+static void xcom_prompt(void){
+    g_xcom_mouse_on=true;
+    down(13);CHECK(edge(0,NT_XCOM_EV_KEY_DOWN,NT_XCOM_KEY_W));
+    // Model W and LMB already delivered to the viewport, with another key pending.
+    g_xcom_keys_down_mask=UINT64_C(1)<<NT_XCOM_KEY_W;
+    g_xcom_lmb_down=true;g_xcom_valid=true;g_xcom_queue.count=0;
+    down(0);CHECK(g_xcom_queue.count==1);
+    uint64_t epoch=g_xcom_queue.focus_epoch;
+    prompt_open(); up(13);up(0);
+    CHECK(g_xcom_focus_epoch==epoch+1 && g_xcom_queue.count==1 && edge(0,NT_XCOM_EV_RESET,NT_XCOM_KEY_NONE));
+    consume_reset();
+    CHECK(releasesW==1 && releasesMouse==1 && !unexpected);
+    CHECK(!g_xcom_keys_down_mask && !g_xcom_lmb_down && !g_xcom_valid);
+    prompt_open();consume_reset();
+    CHECK(releasesW==1 && releasesMouse==1 && !unexpected);
+    g_cp.phase=0;down(13);up(13);
+    CHECK(edge(0,NT_XCOM_EV_KEY_DOWN,NT_XCOM_KEY_W)&&edge(1,NT_XCOM_EV_KEY_UP,NT_XCOM_KEY_W));
+    g_xcom_queue.count=0;g_xcom_mouse_on=false;
+    prompt_open();CHECK(!g_xcom_queue.count);g_cp.phase=0;
+}
+static void other(void){
+    associated=unhidden=0; g_sw2_jmouse_captured=1; g_sw2_jmouse_acc.rem_x=.25;
+    down(53); CHECK(!g_sw2_jmouse_captured&&associated&&unhidden==1&&!g_sw2_jmouse_acc.rem_x);
+    up(53); CHECK(neutral());
+    down(36); CHECK(published==DM_BTN_PLUS&&!g_xcom_queue.count); up(36); CHECK(neutral());
+    sendkey(123,1,1); CHECK(g_key_state.held==(1u<<IM_RLEFT)); up(123); CHECK(neutral());
+    independent=1; down(36); CHECK(neutral()); independent=0;
+    g_cp.phase=CP_OPEN; down(36); CHECK(g_cp_confirm&&neutral());
+}
+int main(void){ @autoreleasepool {
+    key_map_default(&g_keys); nt_hid_kbm_init(&g_nt_hid_kbm);
+    stellar(); xcom(); xcom_prompt(); other();
+    printf("on_key SB/XCOM/Joy Mouse/pad: %d checks, %d failed\n",checks,failures);
+    return failures!=0;
+} }

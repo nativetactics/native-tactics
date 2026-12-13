@@ -1,0 +1,66 @@
+{
+  "file": "dm/host/front_mac.m",
+  "replacements": [
+    {
+      "old": "        if (code != 76) return false;  /* Keypad Enter explicitly joins P2. */",
+      "new": "        if (key_map_fn(&g_lego_player2_keys, code) != im_name(\"Plus\", 4)) return false;"
+    },
+    {
+      "old": "    const bool lego_player2 = nt_lego_pc_keys_enabled(DM_GAME_ID, getenv(\"DM_LEGO_PC_KEYS\")) &&\n                              (!km || !*km);\n    g_lego_shared_keyboard = !g_merge && lego_player2 && e && !strcmp(e, \"split\");\n    if (g_lego_shared_keyboard) {\n        nt_lego_pc_player2_map(&g_lego_player2_keys, &g_keys, true);\n        nt_lego_prompts_pda_keymap(1, &g_lego_player2_keys);\n    }",
+      "new": "    const bool lego_split = !g_merge && e && !strcmp(e, \"split\");\n    const bool lego_each_or_split = (kbd_each || lego_split) &&\n        nt_lego_pc_keys_enabled(DM_GAME_ID, getenv(\"DM_LEGO_PC_KEYS\"));\n    const char *km2 = getenv(\"DM_LEGO_KEYMAP_P2\");\n    const bool custom_player2 = lego_each_or_split &&\n        nt_lego_pc_player2_override(&g_lego_player2_keys, &g_keys, lego_split, km2);\n    if (lego_each_or_split && km2 && *km2 && !custom_player2)\n        LOG(\"front end: LEGO P2 keyboard map ignored (invalid mapping, split-key conflict or missing join key)\");\n    const bool lego_player2 = lego_each_or_split && (custom_player2 || !km || !*km);\n    g_lego_shared_keyboard = lego_split && lego_player2;\n    if (lego_player2) {\n        if (!custom_player2) nt_lego_pc_player2_map(&g_lego_player2_keys, &g_keys, lego_split);\n        nt_lego_prompts_pda_keymap(1, &g_lego_player2_keys);\n    } else if (kbd_each && lego_each_or_split) {\n        nt_lego_prompts_pda_keymap(1, &g_keys);\n    }"
+    },
+    {
+      "old": "        if (lego_player2) {\n            nt_lego_pc_player2_map(&g_lego_player2_keys, &g_keys, false);\n            nt_lego_prompts_pda_keymap(1, &g_lego_player2_keys);\n        }\n        const kbd_hid_front kf = {",
+      "new": "        const kbd_hid_front kf = {"
+    },
+    {
+      "old": "            lego_player2 ? &g_lego_player2_keys : NULL, lego_player2 ? kbd_next_slot : NULL,",
+      "new": "            lego_player2 ? &g_lego_player2_keys : NULL, lego_player2 ? kbd_next_slot : NULL, custom_player2,"
+    },
+    {
+      "old": "extern void nt_lego_prompts_pda_keymap(int player, const key_map *map);",
+      "new": "extern void nt_lego_prompts_pda_keymap(int player, const key_map *map);\nextern void nt_lego_prompts_primary_communicator_keymap(const key_map *map, const key_map *reserved);"
+    },
+    {
+      "old": "        g_slots.owner[1] = &g_lego_shared_owner;\n        dm_pad_players(pad_slot_mask(&g_slots));",
+      "new": "        g_slots.owner[1] = &g_lego_shared_owner;\n        nt_lego_prompts_primary_communicator_keymap(&g_keys, &g_lego_player2_keys);\n        dm_pad_players(pad_slot_mask(&g_slots));"
+    },
+    {
+      "old": "    pad_slots_reset(&g_slots);",
+      "new": "    pad_slots_reset(&g_slots);\n    if (g_lego_shared_keyboard) nt_lego_prompts_primary_communicator_keymap(&g_keys, NULL);"
+    }
+  ],
+  "additional_files": [
+    {
+      "file": "dm/host/kbd_hid_mac.h",
+      "replacements": [
+        {
+          "old": "    int (*next_slot)(void);\n} kbd_hid_front;",
+          "new": "    int (*next_slot)(void);\n    bool player2_custom;\n} kbd_hid_front;"
+        },
+        {
+          "old": "    const bool pedals = nt_lego_vehicle_hints_active() && nt_lego_pc_default_pedals(getenv(\"DM_KEYMAP\"));",
+          "new": "    const bool pedals = !(p == 1 && g_kbd_front.player2_custom) &&\n        nt_lego_vehicle_hints_active() && nt_lego_pc_default_pedals(getenv(\"DM_KEYMAP\"));"
+        }
+      ]
+    },
+    {
+      "file": "dm/host/tests/t_kbd_hid_mac.m",
+      "replacements": [
+        {
+          "old": "        assert(g_tbtn[1] == 0 && g_tax[1][0] == 0 && g_tax[0][1] == 0);\n        g_kbd_front.player2_keys = NULL;",
+          "new": "        assert(g_tbtn[1] == 0 && g_tax[1][0] == 0 && g_tax[0][1] == 0);\n        pad_slots_reset(&g_tslots);\n        key_map_default(&g_tkeys);\n        nt_lego_pc_keys_apply(&g_tkeys, \"010085500130A000\", \"1\");\n        assert(!key_map_parse(&g_tkeys, \"LUp=17\"));\n        assert(nt_lego_pc_player2_override(&player2_keys, &g_tkeys, false, \"A=17\"));\n        g_kbd_front.player2_custom = true;\n        send_key(kb1, 0x17, 1);   // T moves P1.\n        send_key(kb2, 0x17, 1);   // The second keyboard's T sends P2 Jump.\n        assert(g_tax[0][1] == DM_STICK_MAX && g_tbtn[0] == 0);\n        assert(g_tbtn[1] == NT_LEGO_PC_J && g_tax[1][1] == 0);\n        send_key(kb2, 0x17, 0);\n        assert(g_tbtn[1] == 0 && g_tax[0][1] == DM_STICK_MAX);\n        send_key(kb1, 0x17, 0);\n        assert(g_tax[0][1] == 0);\n        g_kbd_front.player2_custom = false;\n        g_kbd_front.player2_keys = NULL;"
+        }
+      ]
+    },
+    {
+      "file": "dm/mac/launcher.c",
+      "replacements": [
+        {
+          "old": "    saved_control(domain, \"DM_KEYMAP\", 0);\n    saved_control(domain, \"DM_PAD_MAP\", 1);",
+          "new": "    saved_control(domain, \"DM_KEYMAP\", 0);\n    saved_control(domain, \"DM_LEGO_KEYMAP_P2\", 0);\n    saved_control(domain, \"DM_PAD_MAP\", 1);"
+        }
+      ]
+    }
+  ]
+}

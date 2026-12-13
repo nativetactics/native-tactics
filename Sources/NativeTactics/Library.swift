@@ -1,5 +1,6 @@
 import Foundation
 import AppKit
+import CoreServices
 import UniformTypeIdentifiers
 
 /// Public game metadata only. This file deliberately has no dependency on setup data.
@@ -25,6 +26,15 @@ struct LibraryEntry: Codable, Identifiable, Equatable {
     var url: URL { URL(fileURLWithPath: path) }
     var icon: NSImage { NSWorkspace.shared.icon(forFile: path) }
 
+    // A session measures time in the app, including in-game menus. Never infer a save clock.
+    mutating func addSession(seconds: TimeInterval, endedAt: Date) {
+        guard seconds.isFinite, seconds >= 5 else { return }
+        let total = (playTimeSeconds ?? 0) + seconds
+        guard total.isFinite else { return }
+        playTimeSeconds = total
+        lastPlayed = endedAt
+    }
+
     fileprivate mutating func preserveShelfMetadata(from previous: LibraryEntry) {
         addedAt = previous.addedAt
         lastPlayed = previous.lastPlayed
@@ -49,7 +59,7 @@ struct LibraryEntry: Codable, Identifiable, Equatable {
     }
 
     static func formatPlayTime(_ seconds: Double?) -> String? {
-        guard let seconds, seconds >= 60 else { return nil }
+        guard let seconds, seconds >= 60, seconds / 60 < Double(Int.max) else { return nil }
         let totalMin = Int((seconds / 60.0).rounded(.down))
         let h = totalMin / 60
         let m = totalMin % 60
@@ -74,6 +84,66 @@ enum LibraryError: LocalizedError {
     }
 }
 
+/// One main-queue stream for explicitly chosen local folders, only while the shelf is visible.
+final class ShelfFolderMonitor {
+    private var stream: FSEventStreamRef?
+    private var pending: DispatchWorkItem?
+    private var notify: (() -> Void)?
+
+    static func localFolder(_ url: URL) -> Bool {
+        guard url.isFileURL, url.path != "/", !url.lastPathComponent.hasPrefix("."),
+              url.pathExtension.lowercased() != "app",
+              let v = try? url.resourceValues(forKeys: [.volumeIsLocalKey, .isDirectoryKey, .isSymbolicLinkKey])
+        else { return false }
+        return v.volumeIsLocal == true && v.isDirectory == true && v.isSymbolicLink != true
+    }
+
+    private func schedule() {
+        pending?.cancel()
+        let item = DispatchWorkItem { [weak self] in self?.notify?() }
+        pending = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8, execute: item)
+    }
+
+    @discardableResult
+    func start(_ urls: [URL], changed: @escaping ([URL]) -> Void) -> Bool {
+        stop()
+        let local = urls.filter(Self.localFolder)
+        guard !local.isEmpty else { return false }
+        var context = FSEventStreamContext(version: 0, info: Unmanaged.passUnretained(self).toOpaque(),
+                                           retain: nil, release: nil, copyDescription: nil)
+        let flags = kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagIgnoreSelf
+        guard let s = FSEventStreamCreate(nil, { _, ptr, _, _, _, _ in
+            if let ptr { Unmanaged<ShelfFolderMonitor>.fromOpaque(ptr).takeUnretainedValue().schedule() }
+        }, &context, local.map(\.path) as CFArray, FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 0.35,
+           FSEventStreamCreateFlags(flags)) else { return false }
+        FSEventStreamSetDispatchQueue(s, .main)
+        guard FSEventStreamStart(s) else {
+            FSEventStreamInvalidate(s)
+            FSEventStreamRelease(s)
+            return false
+        }
+        stream = s
+        notify = { changed(local) }
+        schedule()
+        return true
+    }
+
+    func stop() {
+        pending?.cancel()
+        pending = nil
+        notify = nil
+        if let s = stream {
+            FSEventStreamStop(s)
+            FSEventStreamInvalidate(s)
+            FSEventStreamRelease(s)
+            stream = nil
+        }
+    }
+
+    deinit { stop() }
+}
+
 enum LibraryIndex {
     private static let lock = NSRecursiveLock()
     static var url: URL { Paths.support.appendingPathComponent("library.json") }
@@ -82,6 +152,13 @@ enum LibraryIndex {
     private static var preservedLegacySyncTitles = Set<String>()
     static func normalized(_ path: String) -> String {
         URL(fileURLWithPath: (path as NSString).expandingTildeInPath).standardizedFileURL.resolvingSymlinksInPath().path
+    }
+    /// The chosen folder already exists. Resolve it before appending the new bundle name.
+    static func canMoveBundle(_ source: URL, into folder: URL) throws -> Bool {
+        var relationship = FileManager.URLRelationship.other
+        try FileManager.default.getRelationship(&relationship, ofDirectoryAt: source.resolvingSymlinksInPath(),
+                                                toItemAt: folder.resolvingSymlinksInPath())
+        return relationship == .other
     }
     static func rememberPreservedLegacySyncTitle(_ id: String) {
         let upper = id.uppercased()
@@ -135,7 +212,15 @@ enum LibraryIndex {
                 }
             }
         }
-        return LibraryEntry(path: path, title: title, bundleID: id, titleID: titleID, engine: "macnativegames")
+        let entry = LibraryEntry(path: path, title: title, bundleID: id, titleID: titleID, engine: "macnativegames")
+        // A refresh or a Play action can race a copy before the observer fires.
+        if let selected = UserDefaults.standard.stringArray(forKey: "shelf.selectedLocalFolders"), !selected.isEmpty {
+            let folder = app.deletingLastPathComponent()
+            if selected.contains(folder.path) || selected.contains(folder.deletingLastPathComponent().path) {
+                guard readyForShelf(entry) else { return nil }
+            }
+        }
+        return entry
     }
     static var roots: [URL] {
         let env = ProcessInfo.processInfo.environment
@@ -149,7 +234,7 @@ enum LibraryIndex {
     }
     /// Two directory listings at most: immediate children and their immediate children.
     /// Never descend into apps, hidden directories or symlinks.
-    static func discover() -> [LibraryEntry] {
+    static func discover(in roots: [URL] = LibraryIndex.roots) -> [LibraryEntry] {
         let fm = FileManager.default
         var found: [String: LibraryEntry] = [:], visited: [String: Int] = [:]
         func visit(_ dir: URL, depth: Int) {
@@ -280,11 +365,31 @@ enum LibraryIndex {
         try saveUnlocked(entries)
     }
     @discardableResult
-    static func scan() throws -> [LibraryEntry] {
-        let found = discover()
+    // Native hosts have already passed the module, launcher and image checks in detect().
+    // Older launchers can be recognized by their plist before their runtime has been copied.
+    static func readyForShelf(_ entry: LibraryEntry) -> Bool {
+        if entry.engine == "nxnative" { return true }
+        let app = URL(fileURLWithPath: entry.path)
+        let plist = app.appendingPathComponent("Contents/Info.plist")
+        guard let data = try? Data(contentsOf: plist),
+              let info = (try? PropertyListSerialization.propertyList(from: data, format: nil)) as? [String: Any],
+              let exe = info["CFBundleExecutable"] as? String, ["NativeTactics","SwitchToMac"].contains(exe)
+        else { return false }
+        func ready(_ name: String) -> Bool {
+            let item = app.appendingPathComponent("Contents/" + name)
+            guard let v = try? item.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
+                  v.isRegularFile == true, v.isSymbolicLink != true, (v.fileSize ?? 0) > 0 else { return false }
+            return FileManager.default.isExecutableFile(atPath: item.path)
+        }
+        return ready("MacOS/" + exe) && ["Resources/runtime/build/stm-native", "Resources/totk/build/stm-native",
+                                         "Resources/totk/build/totk-native"].contains(where: ready)
+    }
+
+    static func scan(watched: [URL]? = nil) throws -> [LibraryEntry] {
+        let found = watched.map { discover(in: $0).filter(readyForShelf) } ?? discover()
         return try change { entries in
             // Missing apps on disconnected volumes still belong on the shelf, like cloud rows and tombstones.
-            entries.removeAll { !$0.hidden && $0.cloudSynced != true && $0.missing && !$0.isExternalVolumeOffline }
+            if watched == nil { entries.removeAll { !$0.hidden && $0.cloudSynced != true && $0.missing && !$0.isExternalVolumeOffline } }
             for var entry in found {
                 if let i = entries.firstIndex(where: { $0.path == entry.path }) {
                     entry.preserveShelfMetadata(from: entries[i])
@@ -369,6 +474,7 @@ struct LibraryCardCache: Equatable {
     var romfsOverlayState: RomfsOverlayState = .empty
     var isExternalOffline: Bool = false
     var externalVolumeName: String? = nil
+    var hasCustomCover = false
 
     var hasOutdatedCloud: Bool {
         cloudStatusByProvider.values.contains { $0.isOutdatedCloud }
@@ -433,7 +539,7 @@ enum LibrarySortOrder: String, CaseIterable, Identifiable {
         case .nameDesc: return L.t("Name (Z–A)", "По имени (Я–А)")
         case .favoritesFirst: return L.t("Favorites first", "Сначала избранные")
         case .lastPlayed: return L.t("Recently played", "Недавние запуски")
-        case .mostPlayed: return L.t("Most played", "По времени в игре")
+        case .mostPlayed: return L.t("Total session time", "По времени сеансов")
         case .recentlyAdded: return L.t("Recently added", "Сначала новые")
         case .localFirst: return L.t("On this Mac first", "Сначала на этом Mac")
         case .cloudFirst: return L.t("In cloud first", "Сначала в облаке")
@@ -511,7 +617,16 @@ final class LibraryStore: ObservableObject {
     // UI state belongs to the main queue; filesystem work is serialized off-main.
     private let queue = DispatchQueue(label: "local.nativetactics.library", qos: .utility)
     private var hasScanned = false
-    @Published var entries: [LibraryEntry] = []
+    @Published var entries: [LibraryEntry] = [] {
+        didSet {
+            if selection != nil && ShelfSnapshot.restored(selection, from: oldValue, to: entries) == nil {
+                selection = nil
+            }
+            if hoveredPath != nil && ShelfSnapshot.restored(hoveredPath, from: oldValue, to: entries) == nil {
+                hoveredPath = nil
+            }
+        }
+    }
     @Published var cardCache: [String: LibraryCardCache] = [:]
     @Published var icons: [String: NSImage] = [:]
     @Published var message: String?
@@ -521,6 +636,7 @@ final class LibraryStore: ObservableObject {
     @Published var gridWidth: CGFloat = 0
     let shelfInput = ShelfInputController()
     @Published var showHidden = false
+    @Published var shelfSearch = ""
     @Published var sortOrder: LibrarySortOrder = LibrarySortOrder(rawValue: Prefs.librarySortOrder ?? "") ?? .nameAsc {
         didSet { Prefs.librarySortOrder = sortOrder.rawValue }
     }
@@ -570,7 +686,9 @@ final class LibraryStore: ObservableObject {
     private var observers: [NSObjectProtocol] = []
     private struct LaunchSession {
         let startedAt: Date
+        let startedUptime: TimeInterval = ProcessInfo.processInfo.systemUptime
         var endedAt: Date?
+        var endedUptime: TimeInterval?
         var game: (title: String, path: String)?
     }
     private var launched: [pid_t: LaunchSession] = [:]
@@ -607,6 +725,7 @@ final class LibraryStore: ObservableObject {
             guard let self, let app = n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
                   var session = self.launched[app.processIdentifier] else { return }
             session.endedAt = Date()
+            session.endedUptime = ProcessInfo.processInfo.systemUptime
             if session.game == nil {
                 // Path resolution can finish after the termination notification.
                 self.launched[app.processIdentifier] = session
@@ -628,15 +747,17 @@ final class LibraryStore: ObservableObject {
             // Reload shelf from disk only — do not re-enter CloudSync (would loop).
             self?.reload(syncCloud: false)
         })
-        // Index load is async on the library queue — never blocks the first frame / main.
+        // Do not overwrite an edit made while the initial index was being read.
+        let initialRows = entries
         queue.async { [weak self] in
             do {
                 let loaded = try LibraryIndex.load()
                 let built = LibraryStore.buildCardCache(for: loaded)
                 DispatchQueue.main.async {
-                    self?.entries = loaded
-                    self?.cardCache = built.cache
-                    self?.icons = built.icons
+                    guard let self, self.entries == initialRows else { return }
+                    self.entries = loaded
+                    self.cardCache = built.cache
+                    self.icons = built.icons
                 }
             } catch {
                 DispatchQueue.main.async { self?.message = FriendlyError.describe(error) }
@@ -651,28 +772,47 @@ final class LibraryStore: ObservableObject {
     }
 
     private func finishSession(_ session: LaunchSession) {
-        guard let game = session.game, let endedAt = session.endedAt else { return }
-        let elapsed = endedAt.timeIntervalSince(session.startedAt)
+        guard let game = session.game, let end = session.endedUptime else { return }
+        // Wall-clock adjustments and sleeping Macs must not add hours to the shelf.
+        let elapsed = ShelfSnapshot.elapsed(start: session.startedUptime, end: end)
         if elapsed >= 5 {
-            recordPlayTime(path: game.path, seconds: elapsed)
+            recordPlayTime(path: game.path, seconds: elapsed, endedAt: session.endedAt ?? Date())
         }
         CloudSync.automatic(direction: "push", title: game.title.isEmpty ? nil : game.title) { [weak self] _ in
             self?.refreshMetadata()
         }
     }
 
-    func recordPlayTime(path: String, seconds: Double) {
-        guard seconds >= 5 else { return }
+    func recordPlayTime(path: String, seconds: Double, endedAt: Date = Date()) {
+        guard seconds.isFinite, seconds >= 5 else { return }
         queue.async { [weak self] in
             guard let list = try? LibraryIndex.editEntry(at: path, {
-                $0.playTimeSeconds = ($0.playTimeSeconds ?? 0) + seconds
-                $0.lastPlayed = Date()
+                $0.addSession(seconds: seconds, endedAt: endedAt)
             }) else { return }
             let built = LibraryStore.buildCardCache(for: list)
             DispatchQueue.main.async {
                 self?.entries = list
                 self?.cardCache = built.cache
                 self?.icons = built.icons
+            }
+        }
+    }
+
+    func setShelfCover(_ entry: LibraryEntry, from source: URL?) {
+        guard ShelfSnapshot.validTarget(entry, in: entries) else { return }
+        queue.async { [weak self] in
+            do {
+                try ShelfCover(entry).replace(with: source)
+                let updated = LibraryStore.buildCardCache(for: [entry])
+                DispatchQueue.main.async {
+                    guard let self, ShelfSnapshot.validTarget(entry, in: self.entries) else { return }
+                    self.cardCache[entry.path]?.hasCustomCover = updated.cache[entry.path]?.hasCustomCover ?? false
+                    self.icons[entry.path] = updated.icons[entry.path]
+                }
+            } catch {
+                DispatchQueue.main.async {
+                    self?.message = L.t("Couldn’t update the cover. ", "Не удалось изменить обложку. ") + error.localizedDescription
+                }
             }
         }
     }
@@ -707,6 +847,16 @@ final class LibraryStore: ObservableObject {
         let destURL = destDir.appendingPathComponent(appName, isDirectory: true)
         let oldPath = entry.path
         guard LibraryIndex.normalized(destURL.path) != LibraryIndex.normalized(oldPath) else { return }
+        do {
+            guard try LibraryIndex.canMoveBundle(entry.url, into: destDir) else {
+                message = L.t("Choose a folder outside the game app.",
+                              "Выберите папку за пределами приложения игры.")
+                return
+            }
+        } catch {
+            message = FriendlyError.describe(error)
+            return
+        }
         movingAppPath = oldPath
         message = L.t("Moving \(entry.title) to \(destDir.lastPathComponent)…",
                       "Перенос «\(entry.title)» в «\(destDir.lastPathComponent)»…")
@@ -761,8 +911,25 @@ final class LibraryStore: ObservableObject {
     }
 
     func visibleEntries() -> [LibraryEntry] {
-        let filtered = entries.filter { (showHidden || !$0.hidden) && platformFilter.matches($0) }
+        let query = shelfSearch.trimmingCharacters(in: .whitespacesAndNewlines)
+        let filtered = entries.filter {
+            (showHidden || !$0.hidden) && platformFilter.matches($0) &&
+            (query.isEmpty || $0.title.localizedStandardContains(query))
+        }
         return sortOrder.sorted(filtered, cardCache: cardCache)
+    }
+
+    /// Reconcile by identity, never by row number. Removing the active entry must
+    /// not transfer the next Return or controller press to its neighbour.
+    func reconcileSelection() {
+        if let selection, !visibleEntries().contains(where: { $0.path == selection }) {
+            self.selection = nil
+        }
+    }
+
+    func refreshLocalShelf() {
+        hasScanned = true
+        perform({ _ = try LibraryIndex.scan() })
     }
 
     func moveSelection(_ direction: ShelfNavDirection) {
@@ -807,7 +974,13 @@ final class LibraryStore: ObservableObject {
             let built = LibraryStore.buildCardCache(for: target)
             DispatchQueue.main.async {
                 guard let self else { return }
-                if reloadIndex { self.entries = target }
+                if reloadIndex {
+                    self.entries = target
+                    self.reconcileSelection()
+                } else if self.entries != current {
+                    // This snapshot was taken before a scan or edit replaced the rows.
+                    return
+                }
                 self.cardCache = built.cache
                 self.icons = built.icons
             }
@@ -863,7 +1036,10 @@ final class LibraryStore: ObservableObject {
                 isExternalOffline: externalOffline,
                 externalVolumeName: entry.externalVolumeName
             )
-            if !missing {
+            if let cover = ShelfCover(entry).read() {
+                cache[entry.path]?.hasCustomCover = true
+                icons[entry.path] = cover
+            } else if !missing {
                 icons[entry.path] = normalizedIcon(NSWorkspace.shared.icon(forFile: entry.path))
             } else if let tid = entry.titleID, let cloudIcon = CloudAppStore.loadCloudIcon(titleID: tid) {
                 icons[entry.path] = normalizedIcon(cloudIcon)
@@ -936,6 +1112,7 @@ final class LibraryStore: ObservableObject {
                 case .success(let entries):
                     self.entries = entries
                     if let built { self.cardCache = built.cache; self.icons = built.icons }
+                    self.reconcileSelection()
                     // Keep cloudMessage separate — local scan success must not clear a cloud error unless sync also ran.
                 case .failure(let error): self.message = error.localizedDescription
                 }
@@ -1329,6 +1506,36 @@ final class LibraryStore: ObservableObject {
             _ = try LibraryIndex.scan()
         }
     }
+    private let folderMonitor = ShelfFolderMonitor()
+    @Published private(set) var watchedFolders = UserDefaults.standard.stringArray(forKey: "shelf.selectedLocalFolders") ?? []
+
+    func changeWatch(_ folder: URL?, remove: String? = nil) {
+        if let remove { watchedFolders.removeAll { $0 == remove } }
+        if let url = folder?.standardizedFileURL {
+            guard ShelfFolderMonitor.localFolder(url) else {
+                message = L.t("Choose a local games folder. Use Refresh for network folders.",
+                              "Выберите локальную папку игр. Для сетевых папок используйте «Обновить».")
+                return
+            }
+            if !watchedFolders.contains(url.path) { watchedFolders.append(url.path) }
+        }
+        UserDefaults.standard.set(watchedFolders, forKey: "shelf.selectedLocalFolders")
+        watchSelectedFolders()
+    }
+
+    func watchSelectedFolders() {
+        let urls = watchedFolders.map { URL(fileURLWithPath: $0, isDirectory: true) }
+        folderMonitor.start(urls) { [weak self] folders in
+            self?.perform {
+                let roots = folders.filter(ShelfFolderMonitor.localFolder)
+                guard !roots.isEmpty else { return }
+                _ = try LibraryIndex.scan(watched: roots)
+            }
+        }
+    }
+
+    func stopWatchingFolders() { folderMonitor.stop() }
+
     func scanIfNeeded() { if !hasScanned { scan() } }
     func scan(completion: (() -> Void)? = nil) {
         hasScanned = true
@@ -1344,12 +1551,13 @@ final class LibraryStore: ObservableObject {
     func remove(_ entry: LibraryEntry) { perform { try LibraryIndex.remove(entry.path) } }
 
     func openSavesFolder(for entry: LibraryEntry) {
-        guard let saveDir = GameDataPaths.saveDirectory(for: entry) else {
-            message = SaveTransfer.TransferError.unsupportedGame.localizedDescription
-            return
-        }
-        try? FileManager.default.createDirectory(at: saveDir, withIntermediateDirectories: true)
-        NSWorkspace.shared.activateFileViewerSelecting([saveDir])
+        do {
+            let profiles = try ManualSaveProfiles.load(for: entry)
+            guard let slot = profiles.choose(for: entry) else { return }
+            let saveDir = try profiles.checked(slot, current: ManualSaveProfiles.load(for: entry))
+            try FileManager.default.createDirectory(at: saveDir, withIntermediateDirectories: true)
+            NSWorkspace.shared.activateFileViewerSelecting([saveDir])
+        } catch { message = error.localizedDescription }
     }
 
     func reportProblem(for entry: LibraryEntry) {
@@ -1389,19 +1597,22 @@ final class LibraryStore: ObservableObject {
     }
 
     func exportSaves(for entry: LibraryEntry) {
-        guard let saveDir = GameDataPaths.saveDirectory(for: entry) else {
-            message = SaveTransfer.TransferError.unsupportedGame.localizedDescription
-            return
-        }
+        let profiles: ManualSaveProfiles
+        do { profiles = try ManualSaveProfiles.load(for: entry) }
+        catch { message = error.localizedDescription; return }
+        guard let slot = profiles.choose(for: entry) else { return }
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.zip]
         panel.canCreateDirectories = true
-        panel.nameFieldStringValue = SaveTransfer.defaultExportFileName(for: entry)
+        let fileName = SaveTransfer.defaultExportFileName(for: entry)
+        panel.nameFieldStringValue = slot.number > 0 ? "\(fileName.dropLast(4)) — P\(slot.number).zip" : fileName
         panel.title = L.t("Export Save", "Экспорт сохранения")
-        panel.message = L.t("Save a ZIP backup of «\(entry.title)».", "Сохранить ZIP-копию прогресса «\(entry.title)».")
+        panel.message = L.t("Save a ZIP backup of «\(entry.title)».", "Сохранить ZIP-копию прогресса «\(entry.title)».") + "\n\(slot.label) · \(slot.directory.path)"
         guard panel.runModal() == .OK, let dstURL = panel.url else { return }
         queue.async { [weak self] in
             do {
+                let saveDir = try profiles.checked(slot, current: ManualSaveProfiles.load(for: entry))
+                try profiles.validateExport(to: dstURL)
                 let count = try SaveTransfer.exportSave(saveDir: saveDir, to: dstURL)
                 DispatchQueue.main.async {
                     self?.message = L.t("Exported save (\(count) files): \(dstURL.lastPathComponent)",
@@ -1415,10 +1626,6 @@ final class LibraryStore: ObservableObject {
     }
 
     func importSaves(for entry: LibraryEntry) {
-        guard let saveDir = GameDataPaths.saveDirectory(for: entry) else {
-            message = SaveTransfer.TransferError.unsupportedGame.localizedDescription
-            return
-        }
         let panel = NSOpenPanel()
         panel.canChooseFiles = true
         panel.canChooseDirectories = true
@@ -1427,9 +1634,18 @@ final class LibraryStore: ObservableObject {
         panel.message = L.t("Choose a save folder or .zip archive (Switch / JKSV / Checkpoint / Ryujinx). Your current save is backed up automatically.",
                             "Выберите папку сохранения или .zip-архив (Switch / JKSV / Checkpoint / Ryujinx). Текущее сохранение автоматически сохранится в резервную копию.")
         guard panel.runModal() == .OK, let srcURL = panel.url else { return }
+        let profiles: ManualSaveProfiles
+        do { profiles = try ManualSaveProfiles.load(for: entry) }
+        catch { message = error.localizedDescription; return }
+        guard let slot = profiles.choose(for: entry),
+              profiles.confirmImport(from: srcURL, for: entry, into: slot) else { return }
         queue.async { [weak self] in
             do {
-                let res = try SaveTransfer.importSave(from: srcURL, into: saveDir, entry: entry)
+                let saveDir = try profiles.checked(slot, current: ManualSaveProfiles.load(for: entry))
+                let res = try SaveTransfer.importSave(from: srcURL, into: saveDir, entry: entry,
+                    validatePaths: ManualSaveProfiles.singleProfile, beforePublish: {
+                        _ = try profiles.checked(slot, current: ManualSaveProfiles.load(for: entry))
+                    })
                 DispatchQueue.main.async {
                     if res.backupURL != nil {
                         self?.message = L.t("Imported save (\(res.importedFiles) files). Previous save backed up in save-backups.",
@@ -1440,7 +1656,10 @@ final class LibraryStore: ObservableObject {
                     }
                     self?.refreshMetadata()
                 }
-                if CloudSync.status().enabled {
+                // Automatic sync only owns the standard save tree, not adjacent user slots.
+                if (slot.number == 0 || (slot.number == 1 && entry.titleID.map {
+                    CloudSync.nxNativeTitleRoot($0).appendingPathComponent("save").standardizedFileURL.path
+                } == saveDir.standardizedFileURL.path)), CloudSync.status().enabled {
                     CloudSync.automatic(direction: "push", title: entry.titleID) { err in
                         if let err { DispatchQueue.main.async { self?.cloudMessage = err } }
                     }
@@ -1451,7 +1670,8 @@ final class LibraryStore: ObservableObject {
         }
     }
     func play(_ entry: LibraryEntry) { play(entry.path) }
-    func play(_ path: String, open: ((URL) -> Bool)? = nil, confirmUnverified: (() -> Bool)? = nil,
+    func play(_ path: String, open: ((URL) -> Bool)? = nil, activateExisting: ((URL) -> Bool)? = nil,
+              confirmUnverified: (() -> Bool)? = nil,
               completion: (() -> Void)? = nil) {
         // Capture listed metadata by path equality on main; symlink resolve happens on the library queue.
         let entriesSnap = entries
@@ -1481,7 +1701,8 @@ final class LibraryStore: ObservableObject {
                         self.openAfterVerify(path: verified.path, expectedBundleID: verified.bundleID,
                                              expectedEngine: verified.engine, expectedTitleID: verified.titleID,
                                              titleID: syncTitle, reverify: true, open: open,
-                                             confirmUnverified: confirmUnverified, completion: completion)
+                                             activateExisting: activateExisting, confirmUnverified: confirmUnverified,
+                                             completion: completion)
                     }
                 }
             } else {
@@ -1489,13 +1710,41 @@ final class LibraryStore: ObservableObject {
                 self.openAfterVerify(path: verified.path, expectedBundleID: verified.bundleID,
                                      expectedEngine: verified.engine, expectedTitleID: verified.titleID,
                                      titleID: syncTitle, reverify: false, open: open,
-                                     confirmUnverified: confirmUnverified, completion: completion)
+                                     activateExisting: activateExisting, confirmUnverified: confirmUnverified,
+                                     completion: completion)
             }
         }
     }
+    static func openWithRegistrationRecovery(
+        open: @escaping (@escaping (Bool, Error?) -> Void) -> Void,
+        register: @escaping (@escaping (Bool) -> Void) -> Void,
+        finish: @escaping (Bool) -> Void
+    ) {
+        open { opened, error in
+            if opened {
+                finish(true)
+                return
+            }
+            // The retry addresses the -10810 failure observed after ad-hoc re-signing.
+            guard let status = error as NSError?, status.domain == NSOSStatusErrorDomain,
+                  status.code == Int(kLSUnknownErr) else {
+                finish(false)
+                return
+            }
+            register { registered in
+                guard registered else {
+                    finish(false)
+                    return
+                }
+                open { reopened, _ in finish(reopened) }
+            }
+        }
+    }
+
     private func openAfterVerify(path: String, expectedBundleID: String?, expectedEngine: String?,
                                  expectedTitleID: String?, titleID: String?, reverify: Bool,
-                                 open: ((URL) -> Bool)?, confirmUnverified: (() -> Bool)?, completion: (() -> Void)?) {
+                                 open: ((URL) -> Bool)?, activateExisting: ((URL) -> Bool)?,
+                                 confirmUnverified: (() -> Bool)?, completion: (() -> Void)?) {
         // Still on library queue; open itself must run on main.
         let launchPath: String
         let launchTitleID: String?
@@ -1533,7 +1782,6 @@ final class LibraryStore: ObservableObject {
                     return
                 }
             }
-            self.pending[pendingKey] = pendingTitle
             let finish: (Bool) -> Void = { success in
                 close(lockFD)
                 guard success else {
@@ -1558,34 +1806,38 @@ final class LibraryStore: ObservableObject {
                     }
                 }
             }
-            if let open {
-                finish(open(url))
-            } else {
+            if let activateExisting {
+                if activateExisting(url) {
+                    finish(true)
+                    return
+                }
+            } else if open == nil {
                 let targetStd = url.standardizedFileURL
                 if let running = NSWorkspace.shared.runningApplications.first(where: { $0.bundleURL?.standardizedFileURL == targetStd }) {
                     running.activate(options: [])
                     finish(true)
                     return
                 }
+            }
+            self.pending[pendingKey] = pendingTitle
+            if let open {
+                finish(open(url))
+            } else {
                 let cfg = NSWorkspace.OpenConfiguration()
-                NSWorkspace.shared.openApplication(at: url, configuration: cfg) { app, _ in
-                    if app != nil {
-                        DispatchQueue.main.async { finish(true) }
-                        return
+                Self.openWithRegistrationRecovery(open: { complete in
+                    DispatchQueue.main.async {
+                        NSWorkspace.shared.openApplication(at: url, configuration: cfg) { app, error in
+                            complete(app != nil, error)
+                        }
                     }
-                    // Recover from macOS LaunchServices -10810 after ad-hoc re-signing by re-registering the bundle once.
+                }, register: { complete in
                     DispatchQueue.global(qos: .userInitiated).async {
                         let lsreg = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
-                        if FileManager.default.isExecutableFile(atPath: lsreg) {
-                            _ = Sh.run([lsreg, "-f", url.path], onLine: { _ in })
-                        }
-                        DispatchQueue.main.async {
-                            NSWorkspace.shared.openApplication(at: url, configuration: cfg) { retryApp, _ in
-                                DispatchQueue.main.async { finish(retryApp != nil) }
-                            }
-                        }
+                        complete(Sh.ok([lsreg, "-f", url.path]))
                     }
-                }
+                }, finish: { success in
+                    DispatchQueue.main.async { finish(success) }
+                })
             }
         }
     }

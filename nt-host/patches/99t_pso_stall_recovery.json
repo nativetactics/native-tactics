@@ -1,0 +1,30 @@
+{
+  "description": "Test 88 in the archive stall fixture. Block unsafe serialization, detect the missing stamp, replay the draw through the capture path and resolve all four bases from reopened files.",
+  "file": "dm/gfx/tests/t_pso_stall.m",
+  "replacements": [
+    {
+      "old": "// A compile that does not return holds back only the file of its own flush period (ArchEpoch in nvn_mtl.m). Checks, while it is held: the prebuild hands out every pair (where the\n// prepare step stops waiting) and builds the others; a draw's compile goes through; a flush of a later period writes its file. Once released: its period is written, the prebuild\n// finishes and stamps, nothing is left to write. A base that fails (pre_fail_load): the stamp is written and prebuild_failed.tsv names it; a later start of this system build\n",
+      "new": "// A stalled capture lets other compiles proceed but blocks all archive writes. Check that the later draw builds, its unsafe write is discarded, and the prebuild\n// does not stamp an incomplete archive. After release the original period is written. Reopen it, replay the draw and verify that all four bases are on disk.\n// A base that fails (pre_fail_load): the stamp is written and prebuild_failed.tsv names it; a later start of this system build\n"
+    },
+    {
+      "old": "    // a flush hands the held period over and returns; a draw's compile in the next period goes through, and that period's flush writes its file\n",
+      "new": "    // A flush hands the held period over. A later draw may compile, but must not serialize beside that capture.\n    uint64_t discarded0 = atomic_load(&g_arch_discarded);\n    NSString *stallStamp = [arch stringByAppendingPathComponent:@\"prebuilt.tsv\"];\n"
+    },
+    {
+      "old": "    EXPECT(\"held: the later period's file written\", 1, until(^{ return (int)(files(arch) == 1); }, 10));\n\n    // released: the held period is written, the prebuild finishes and stamps\n",
+      "new": "    EXPECT(\"held: unsafe write discarded within the wait\", 1, until(^{ return (int)(atomic_load(&g_arch_discarded) == discarded0 + 1); }, 10));\n    EXPECT(\"held: no archive file written\", 0, files(arch));\n    EXPECT(\"held: no stamp\", 0, [NSFileManager.defaultManager fileExistsAtPath:stallStamp]);\n\n    // The held period is complete only after release. The dropped draw prevents a stamp.\n"
+    },
+    {
+      "old": "    EXPECT(\"released: the held period's file written\", 2, files(arch));\n    EXPECT(\"released: stamped\", 1, [NSFileManager.defaultManager fileExistsAtPath:[arch stringByAppendingPathComponent:@\"prebuilt.tsv\"]]);\n    EXPECT(\"released: nothing left to write\", 0, g_arch_new);\n    ep1->comp = hold->compiler;\n\n",
+      "new": "    EXPECT(\"released: only the held period was written\", 1, files(arch));\n    EXPECT(\"released: exactly one period lost\", discarded0 + 1, atomic_load(&g_arch_discarded));\n    EXPECT(\"released: incomplete archive not stamped\", 0, [NSFileManager.defaultManager fileExistsAtPath:stallStamp]);\n    EXPECT(\"released: nothing left to write\", 0, g_arch_new);\n    ep1->comp = hold->compiler;\n\n    // As on a later start, reopen the files and replay the missing draw separately from the unchanged three prebuild pairs.\n    reopen(arch);\n    MTL4RenderPipelineDescriptor *retry = pre_desc(@\"v1\", @\"f4\", 0);\n    EXPECT(\"retry: the discarded draw is absent\", 1, retry != nil && arch_lookup(retry, 0, NULL) == nil);\n    int captured = 0; NSError *retryError = nil;\n    EXPECT(\"retry: draw compiles\", 1, arch_capture(retry, &retryError, 0, &captured) != nil);\n    EXPECT(\"retry: captured for the archive\", 1, captured);\n    arch_flush_wait();\n    EXPECT(\"retry: second file written\", 2, files(arch));\n    EXPECT(\"retry: no further discards\", discarded0 + 1, atomic_load(&g_arch_discarded));\n    EXPECT(\"retry: nothing left to write\", 0, g_arch_new);\n    reopen(arch); reset_counts();\n    EXPECT(\"retry: prebuild revisits all three pairs\", 3, pso_prebuild(1, 1, QOS_CLASS_USER_INITIATED));\n    EXPECT(\"retry: all three from disk\", 3, g_pre_archived);\n    EXPECT(\"retry: none recompiled\", 0, g_pre_built);\n    EXPECT(\"retry: successful prebuild stamped\", 1, [NSFileManager.defaultManager fileExistsAtPath:stallStamp]);\n    EXPECT(\"retry: stamp recognized\", (uint64_t)-1, (uint64_t)(int64_t)pso_prebuild(1, 1, QOS_CLASS_USER_INITIATED));\n\n"
+    },
+    {
+      "old": "// a base whose period is written and gone still specializes (the draws keep bases for the whole run)",
+      "new": "// The original draw survives its discarded period and still specializes."
+    },
+    {
+      "old": "a base of a written period specializes",
+      "new": "the original draw from the discarded period specializes"
+    }
+  ]
+}

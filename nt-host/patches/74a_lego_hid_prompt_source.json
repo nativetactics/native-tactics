@@ -1,0 +1,65 @@
+{
+  "file": "dm/host/kbd_hid_mac.h",
+  "replacements": [
+    {
+      "old": "// Front-end callbacks (all required, invoked on the main run loop).\n",
+      "new": "// Front-end callbacks run on the main run loop. Only the game-press callback is optional.\n"
+    },
+    {
+      "old": "    const key_map *keys;\n} kbd_hid_front;\n",
+      "new": "    const key_map *keys;\n    void (*on_game_key_down)(int player);  // optional, only for accepted gameplay presses\n} kbd_hid_front;\n"
+    },
+    {
+      "old": "    if (g_kbd_front.prompt_poll()) return;\n    kbd_hid_publish_dev(d, p);\n",
+      "new": "    if (g_kbd_front.prompt_poll()) return;\n    if (down && !cp_blocks_input(phase) && g_kbd_front.on_game_key_down)\n        g_kbd_front.on_game_key_down(p);\n    kbd_hid_publish_dev(d, p);\n"
+    }
+  ],
+  "additional_files": [
+    {
+      "file": "dm/host/front_mac.m",
+      "replacements": [
+        {
+          "old": "static void kbd_publish(int p, uint64_t btn, int32_t lx, int32_t ly, int32_t rx, int32_t ry) { dm_pad_set_player(p, btn, lx, ly, rx, ry); }\n",
+          "new": "static void kbd_publish(int p, uint64_t btn, int32_t lx, int32_t ly, int32_t rx, int32_t ry) { dm_pad_set_player(p, btn, lx, ly, rx, ry); }\nstatic void kbd_game_key_down(int player) {\n    if (player == 0 && nt_lego_prompts_active()) nt_lego_prompts_input(true);\n}\n"
+        },
+        {
+          "old": "        static const kbd_hid_front kf = {kbd_slot_of, kbd_slot_join, kbd_slot_leave, kbd_can_input, kbd_prompt_phase, cp_poll, kbd_prompt_key, cursor_hide_for_input, kbd_publish, &g_keys};\n",
+          "new": "        static const kbd_hid_front kf = {kbd_slot_of, kbd_slot_join, kbd_slot_leave, kbd_can_input, kbd_prompt_phase, cp_poll, kbd_prompt_key, cursor_hide_for_input, kbd_publish, &g_keys, kbd_game_key_down};\n"
+        }
+      ]
+    },
+    {
+      "file": "dm/host/tests/t_kbd_hid_mac.m",
+      "replacements": [
+        {
+          "old": "static void t_activity(void) { g_tact++; }\n",
+          "new": "static void t_activity(void) { g_tact++; }\nstatic unsigned g_t_game_presses[DM_PLAYERS];\nstatic void t_game_key_down(int player) { ++g_t_game_presses[player]; }\n"
+        },
+        {
+          "old": "            t_activity, t_publish, &g_tkeys,\n",
+          "new": "            t_activity, t_publish, &g_tkeys, t_game_key_down,\n"
+        },
+        {
+          "old": "        // Controller prompt: kb2 holds W before prompt opens -> kbd_hid_release clears it\n        send_key(kb2, 0x1A, 1);   // W -> LUp\n        assert(g_tax[0][1] == DM_STICK_MAX);\n        kbd_hid_release();\n        assert(g_tax[0][1] == 0);\n",
+          "new": "        // Only a new mapped press owns the prompts. A repeat, unmapped key, and release do not.\n        unsigned p1_presses = g_t_game_presses[0];\n        send_key(kb2, 0x1A, 1);   // W -> LUp\n        ++p1_presses;\n        assert(g_tax[0][1] == DM_STICK_MAX && g_t_game_presses[0] == p1_presses);\n        send_key(kb2, 0x1A, 1);\n        send_key(kb2, 0x3B, 1);   // Unmapped F2\n        send_key(kb2, 0x3B, 0);\n        kbd_hid_reread();\n        assert(g_t_game_presses[0] == p1_presses);\n        kbd_hid_release();\n        send_key(kb2, 0x1A, 0);\n        assert(g_tax[0][1] == 0 && g_t_game_presses[0] == p1_presses);\n"
+        },
+        {
+          "old": "        // Prompt open with Return on already-joined kb2 when joined >= min: confirms cleanly without leaking Plus\n",
+          "new": "        assert(g_t_game_presses[0] == p1_presses && g_t_game_presses[1] == 0);\n        send_key(kb1, 0x1A, 1);   // Now a genuine gameplay press from player 2.\n        send_key(kb1, 0x1A, 0);\n        assert(g_t_game_presses[0] == p1_presses && g_t_game_presses[1] == 1);\n\n        // Prompt open with Return on already-joined kb2 when joined >= min: confirms cleanly without leaking Plus\n"
+        },
+        {
+          "old": "        nt_lego_pc_context_map(&g_tkeys, \"010085500130A000\", \"1\");\n        send_key(kb1, 0xE0, 1);\n",
+          "new": "        nt_lego_pc_context_map(&g_tkeys, \"010085500130A000\", \"1\");\n        p1_presses = g_t_game_presses[0];\n        send_key(kb1, 0xE0, 1);\n"
+        },
+        {
+          "old": "        assert(g_tbtn[0] == 0 && g_lego_ctrl_pulses[0] == 1);\n",
+          "new": "        assert(g_tbtn[0] == 0 && g_lego_ctrl_pulses[0] == 1);\n        ++p1_presses;\n        assert(g_t_game_presses[0] == p1_presses);\n"
+        },
+        {
+          "old": "        assert(g_lego_ctrl_pulses[0] == 1);\n        send_key(kb2, 0xE0, 1);\n",
+          "new": "        assert(g_lego_ctrl_pulses[0] == 1);\n        assert(g_t_game_presses[0] == p1_presses);  // Layout chords and focus reset did not claim input.\n        send_key(kb2, 0xE0, 1);\n"
+        }
+      ]
+    }
+  ]
+}

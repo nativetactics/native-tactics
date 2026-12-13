@@ -2,44 +2,40 @@
   "file": "dm/host/front_mac.m",
   "replacements": [
     {
-      "old": "static void push(void) {\n",
-      "new": "static int32_t g_sparks_mouse_rx, g_sparks_mouse_ry;\nstatic NSTimer *g_sparks_mouse_timer;\nstatic void push(void) {\n"
+      "old": "static int g_w, g_a, g_s, g_d, g_rl, g_ru, g_rr, g_rd;\nstatic void display_sleep_touch(void);\nstatic void display_sleep_touch_changed(int src, uint64_t btn, int32_t lx, int32_t ly, int32_t rx, int32_t ry);\nstatic void push(void) {\n    int32_t lx, ly, rx, ry;\n    key_state_sticks(g_key_state.held, &lx, &ly, &rx, &ry);\n    uint64_t btn = key_state_buttons(g_key_state.held);\n    if (g_w || g_a || g_s || g_d) { lx = (g_d - g_a) * 32767; ly = (g_w - g_s) * 32767; }\n    if (g_rl || g_ru || g_rr || g_rd) { rx = (g_rr - g_rl) * 32767; ry = (g_ru - g_rd) * 32767; }\n    nt_clamp_stick_circle(&lx, &ly); nt_clamp_stick_circle(&rx, &ry);\n    uint64_t buttons = btn | nt_key_mask(&g_nt_keys);\n    display_sleep_touch_changed(NT_DS_SRC_KB, buttons, lx, ly, rx, ry);\n",
+      "new": "static int g_w, g_a, g_s, g_d, g_rl, g_ru, g_rr, g_rd;\nstatic void display_sleep_touch(void);\nstatic void display_sleep_touch_changed(int src, uint64_t btn, int32_t lx, int32_t ly, int32_t rx, int32_t ry);\nstatic int32_t g_sparks_mouse_rx, g_sparks_mouse_ry;\nstatic NSTimer *g_sparks_mouse_timer;\nstatic void push(void) {\n    int32_t lx, ly, rx, ry;\n    key_state_sticks(g_key_state.held, &lx, &ly, &rx, &ry);\n    uint64_t btn = key_state_buttons(g_key_state.held);\n    if (g_w || g_a || g_s || g_d) { lx = (g_d - g_a) * 32767; ly = (g_w - g_s) * 32767; }\n    if (g_rl || g_ru || g_rr || g_rd) { rx = (g_rr - g_rl) * 32767; ry = (g_ru - g_rd) * 32767; }\n    if (!rx && !ry) {\n        rx = g_sparks_mouse_rx;\n        ry = g_sparks_mouse_ry;\n    }\n    nt_clamp_stick_circle(&lx, &ly); nt_clamp_stick_circle(&rx, &ry);\n    uint64_t buttons = btn | nt_key_mask(&g_nt_keys);\n    display_sleep_touch_changed(NT_DS_SRC_KB, buttons, lx, ly, rx, ry);\n"
     },
     {
-      "old": "    if (g_rl || g_ru || g_rr || g_rd) { rx = (g_rr - g_rl) * 32767; ry = (g_ru - g_rd) * 32767; }\n",
-      "new": "    if (g_rl || g_ru || g_rr || g_rd) { rx = (g_rr - g_rl) * 32767; ry = (g_ru - g_rd) * 32767; }\n    if (!rx && !ry) {\n        rx = g_sparks_mouse_rx;\n        ry = g_sparks_mouse_ry;\n    }\n"
+      "old": "        dm_input_set(buttons, lx, ly, rx, ry);\n    }\n}\nstatic void kbd_reset(void) {\n    key_state_clear(&g_key_state);\n    g_nt_keys = (nt_key_buttons){0};\n    g_w = g_a = g_s = g_d = 0;\n",
+      "new": "        dm_input_set(buttons, lx, ly, rx, ry);\n    }\n}\nstatic int nt_sparks_camera_clear(void) {\n    [g_sparks_mouse_timer invalidate];\n    g_sparks_mouse_timer = nil;\n    int active = g_sparks_mouse_rx || g_sparks_mouse_ry;\n    g_sparks_mouse_rx = g_sparks_mouse_ry = 0;\n    return active;\n}\nstatic void nt_sparks_camera_stop(void) {\n    if (nt_sparks_camera_clear()) push();\n}\nstatic void nt_sparks_camera_drag(NSEvent *e) {\n    /* AppKit's delta Y is down; the right stick's positive Y is up. */\n    const double gain = 2048.0;\n    g_sparks_mouse_rx = (int32_t)fmax(-32767.0, fmin(32767.0, e.deltaX * gain));\n    g_sparks_mouse_ry = (int32_t)fmax(-32767.0, fmin(32767.0, -e.deltaY * gain));\n    push();\n    /* Recenter when movement stops, even if RMB remains held. */\n    if (g_sparks_mouse_timer) {\n        g_sparks_mouse_timer.fireDate = [NSDate dateWithTimeIntervalSinceNow:0.05];\n    } else {\n        g_sparks_mouse_timer = [NSTimer timerWithTimeInterval:0.05 repeats:NO block:^(NSTimer *timer) {\n            (void)timer;\n            nt_sparks_camera_stop();\n        }];\n        [NSRunLoop.mainRunLoop addTimer:g_sparks_mouse_timer forMode:NSRunLoopCommonModes];\n    }\n}\nstatic void kbd_reset(void) {\n    nt_sparks_camera_clear();\n    key_state_clear(&g_key_state);\n    g_nt_keys = (nt_key_buttons){0};\n    g_w = g_a = g_s = g_d = 0;\n"
     },
     {
-      "old": "static void kbd_reset(void) {\n",
-      "new": "static int nt_sparks_camera_clear(void) {\n    [g_sparks_mouse_timer invalidate];\n    g_sparks_mouse_timer = nil;\n    int active = g_sparks_mouse_rx || g_sparks_mouse_ry;\n    g_sparks_mouse_rx = g_sparks_mouse_ry = 0;\n    return active;\n}\nstatic void nt_sparks_camera_stop(void) {\n    if (nt_sparks_camera_clear()) push();\n}\nstatic void nt_sparks_camera_drag(NSEvent *e) {\n    /* AppKit's delta Y is down; the right stick's positive Y is up. */\n    const double gain = 2048.0;\n    g_sparks_mouse_rx = (int32_t)fmax(-32767.0, fmin(32767.0, e.deltaX * gain));\n    g_sparks_mouse_ry = (int32_t)fmax(-32767.0, fmin(32767.0, -e.deltaY * gain));\n    push();\n    /* Recenter when movement stops, even if RMB remains held. */\n    if (g_sparks_mouse_timer) {\n        g_sparks_mouse_timer.fireDate = [NSDate dateWithTimeIntervalSinceNow:0.05];\n    } else {\n        g_sparks_mouse_timer = [NSTimer timerWithTimeInterval:0.05 repeats:NO block:^(NSTimer *timer) {\n            (void)timer;\n            nt_sparks_camera_stop();\n        }];\n        [NSRunLoop.mainRunLoop addTimer:g_sparks_mouse_timer forMode:NSRunLoopCommonModes];\n    }\n}\nstatic void kbd_reset(void) {\n    nt_sparks_camera_clear();\n"
+      "old": "static void on_key(NSEvent *e, int down) {\n    if (!g_in.kbd_on || kbd_hid_active()) return;\n    unsigned short c = e.keyCode;\n    int mario_kbd = nt_mario_mouse_mode();\n    if (cp_blocks_input(g_cp.phase)) {   // the prompt has the keyboard: Return/J/Space (A) is done, Escape/K/C (B) closes it\n        if (down && g_cp.phase == CP_OPEN) {\n            if (c == 53 || (mario_kbd && c == 8)) g_cp_cancel = 1;\n",
+      "new": "static void on_key(NSEvent *e, int down) {\n    if (!g_in.kbd_on || kbd_hid_active()) return;\n    unsigned short c = e.keyCode;\n    int mario_kbd = nt_is_kingdom_battle(DM_GAME_ID) && nt_mario_mouse_mode();\n    if (cp_blocks_input(g_cp.phase)) {   // the prompt has the keyboard: Return/J/Space (A) is done, Escape/K/C (B) closes it\n        if (down && g_cp.phase == CP_OPEN) {\n            if (c == 53 || (mario_kbd && c == 8)) g_cp_cancel = 1;\n"
     },
     {
-      "old": "    int mario_kbd = nt_mario_mouse_mode();\n",
-      "new": "    int mario_kbd = nt_is_kingdom_battle(DM_GAME_ID) && nt_mario_mouse_mode();\n"
+      "old": "static _Atomic double g_picture_aspect = 16.0 / 9.0;\nvoid front_picture_shape(int w, int h) { if (w > 0 && h > 0) g_picture_aspect = (double)w / h; }\nstatic int nt_mario_mouse_mode(void) {\n    if (!nt_is_kingdom_battle(DM_GAME_ID)) return 0;\n    const char *e = getenv(\"DM_MARIO_MOUSE\");\n    return e && e[0] == '1' && !e[1];\n}\n",
+      "new": "static _Atomic double g_picture_aspect = 16.0 / 9.0;\nvoid front_picture_shape(int w, int h) { if (w > 0 && h > 0) g_picture_aspect = (double)w / h; }\nstatic int nt_mario_mouse_mode(void) {\n    if (!nt_is_kingdom_battle(DM_GAME_ID)) return nt_sparks_mouse_enabled();\n    const char *e = getenv(\"DM_MARIO_MOUSE\");\n    return e && e[0] == '1' && !e[1];\n}\n"
     },
     {
-      "old": "static int nt_mario_mouse_mode(void) {\n    if (!nt_is_kingdom_battle(DM_GAME_ID)) return 0;\n",
-      "new": "static int nt_mario_mouse_mode(void) {\n    if (!nt_is_kingdom_battle(DM_GAME_ID)) return nt_sparks_mouse_enabled();\n"
+      "old": "    g_mario_mouse_btns = 0;\n    g_mario_mouse_accepted_btns = 0;\n    nt_mario_mouse_clear();\n}\n@interface DmGameView : NSView\n@property(nonatomic) BOOL pauseOnFocusLoss;\n",
+      "new": "    g_mario_mouse_btns = 0;\n    g_mario_mouse_accepted_btns = 0;\n    nt_mario_mouse_clear();\n    nt_sparks_camera_stop();\n}\n@interface DmGameView : NSView\n@property(nonatomic) BOOL pauseOnFocusLoss;\n"
     },
     {
-      "old": "    nt_mario_mouse_clear();\n}\n@interface DmGameView",
-      "new": "    nt_mario_mouse_clear();\n    nt_sparks_camera_stop();\n}\n@interface DmGameView"
+      "old": "        g_mario_mouse_btns = 0;\n        g_mario_mouse_accepted_btns = 0;\n        nt_mario_mouse_leave_bounds();\n        return;\n    }\n    if (!inside) return;\n",
+      "new": "        g_mario_mouse_btns = 0;\n        g_mario_mouse_accepted_btns = 0;\n        nt_mario_mouse_leave_bounds();\n        nt_sparks_camera_stop();\n        return;\n    }\n    if (!inside) return;\n"
     },
     {
-      "old": "        nt_mario_mouse_leave_bounds();\n",
-      "new": "        nt_mario_mouse_leave_bounds();\n        nt_sparks_camera_stop();\n"
+      "old": "        uint8_t bit = nt_mario_mouse_bit_from_event(e);\n        uint8_t mask = nt_mario_mouse_drag_mask(g_mario_mouse_accepted_btns, bit);\n        [self nt_mario_mouse_publish:e buttons:mask require_inside:1];\n        return;\n    }\n    if (!g_in.kbd_on) return;\n",
+      "new": "        uint8_t bit = nt_mario_mouse_bit_from_event(e);\n        uint8_t mask = nt_mario_mouse_drag_mask(g_mario_mouse_accepted_btns, bit);\n        [self nt_mario_mouse_publish:e buttons:mask require_inside:1];\n        if (g_in.kbd_on && nt_sparks_mouse_enabled() && e.type == NSEventTypeRightMouseDragged &&\n            (g_mario_mouse_accepted_btns & 2) && !s2pad_blocked())\n            nt_sparks_camera_drag(e);\n        return;\n    }\n    if (!g_in.kbd_on) return;\n"
     },
     {
-      "old": "        [self nt_mario_mouse_publish:e buttons:mask require_inside:1];\n        return;\n",
-      "new": "        [self nt_mario_mouse_publish:e buttons:mask require_inside:1];\n        if (g_in.kbd_on && nt_sparks_mouse_enabled() && e.type == NSEventTypeRightMouseDragged &&\n            (g_mario_mouse_accepted_btns & 2) && !s2pad_blocked())\n            nt_sparks_camera_drag(e);\n        return;\n"
+      "old": "    if (nt_mario_mouse_mode()) {\n        uint8_t bit = nt_mario_mouse_bit_from_event(e);\n        g_mario_mouse_accepted_btns = nt_mario_mouse_on_up(g_mario_mouse_accepted_btns, bit);\n        g_mario_mouse_btns = g_mario_mouse_accepted_btns;\n        NSPoint p = [self convertPoint:e.locationInWindow fromView:nil]; NSSize b = self.bounds.size;\n        nt_mouse_point hit;\n",
+      "new": "    if (nt_mario_mouse_mode()) {\n        uint8_t bit = nt_mario_mouse_bit_from_event(e);\n        g_mario_mouse_accepted_btns = nt_mario_mouse_on_up(g_mario_mouse_accepted_btns, bit);\n        if (bit == 2) nt_sparks_camera_stop();\n        g_mario_mouse_btns = g_mario_mouse_accepted_btns;\n        NSPoint p = [self convertPoint:e.locationInWindow fromView:nil]; NSSize b = self.bounds.size;\n        nt_mouse_point hit;\n"
     },
     {
-      "old": "        g_mario_mouse_accepted_btns = nt_mario_mouse_on_up(g_mario_mouse_accepted_btns, bit);\n",
-      "new": "        g_mario_mouse_accepted_btns = nt_mario_mouse_on_up(g_mario_mouse_accepted_btns, bit);\n        if (bit == 2) nt_sparks_camera_stop();\n"
-    },
-    {
-      "old": "        [win makeKeyAndOrderFront:nil];\n",
-      "new": "        if (nt_sparks_mouse_enabled()) win.acceptsMouseMovedEvents = YES;\n        [win makeKeyAndOrderFront:nil];\n"
+      "old": "        if (getenv(\"DM_METAL_HUD\") && atoi(getenv(\"DM_METAL_HUD\"))) LOG(\"front end: Metal performance HUD on (DM_METAL_HUD)\");\n        v.layer = g_layer; [(DmGameView *)v fitDrawable];\n        [win center];\n        // DM_SCREEN: the screen the window opens on (and goes fullscreen on), by CGDirectDisplayID (NSScreenNumber), #<n> for its 0-based index in\n        // NSScreen.screens, or a case-insensitive part of its localizedName (front_mac_present.h). Unset, macOS places it, which for a process another one\n        // starts (scripts/bench.py, regress.py) is the screen the user is working on, not the one asked for. After the move, fitDrawable syncs the layer's\n",
+      "new": "        if (getenv(\"DM_METAL_HUD\") && atoi(getenv(\"DM_METAL_HUD\"))) LOG(\"front end: Metal performance HUD on (DM_METAL_HUD)\");\n        v.layer = g_layer; [(DmGameView *)v fitDrawable];\n        [win center];\n        if (nt_sparks_mouse_enabled()) win.acceptsMouseMovedEvents = YES;\n        // DM_SCREEN: the screen the window opens on (and goes fullscreen on), by CGDirectDisplayID (NSScreenNumber), #<n> for its 0-based index in\n        // NSScreen.screens, or a case-insensitive part of its localizedName (front_mac_present.h). Unset, macOS places it, which for a process another one\n        // starts (scripts/bench.py, regress.py) is the screen the user is working on, not the one asked for. After the move, fitDrawable syncs the layer's\n"
     }
   ]
 }

@@ -1,0 +1,47 @@
+{
+  "description": "Keep pipeline archive serialization exclusive of active Metal compiles after the bounded wait.",
+  "additional_files": [
+    {
+      "file": "dm/gfx/nvn/nvn_mtl.m",
+      "replacements": [
+        {
+          "old": "// A stuck capture must not stop every later compile behind a waiting write: after g_ser_wait_ms the write can proceed beside captures of other periods. An unresolved plain compile\n// could still report service death, so the writer drops its period instead. New compiles stay held back until ser_end. Returns the unresolved plain count under that exclusion.\n",
+          "new": "// Bound the wait for any active compiler. If one is still running, the writer drops the completed period instead of serializing beside it.\n// Release the gate promptly so a stuck compiler cannot block every later compile.\n"
+        },
+        {
+          "old": "    static _Atomic int told; if (left && !atomic_exchange(&told, 1)) MLOG(\"pipeline archive: %d compiles still under way after %d ms (%d plain): %s\", left, wait_ms, plain,\n        plain ? \"the period is not written before those compiles report their errors\" : \"the write goes ahead beside captures of other periods (Metal may crash on that, see ser_begin)\");\n    return plain;",
+          "new": "    static _Atomic int told;\n    if (left && !atomic_exchange(&told, 1))\n        MLOG(\"pipeline archive: %d compiles still under way after %d ms (%d plain); skipping serialization\", left, wait_ms, plain);\n    return left;"
+        },
+        {
+          "old": "    int plain = gate_held ? 0 : ser_begin();   // a plain compile may report service death only after Metal's retries: an expired wait cannot certify these periods",
+          "new": "    int unfinished = gate_held ? 0 : ser_begin();"
+        },
+        {
+          "old": "        if (crashed || plain) {",
+          "new": "        if (crashed || unfinished) {"
+        },
+        {
+          "old": "            else MLOG(\"pipeline archive: a flush period with %d unfinished plain compiles is not written (%d pipelines); their errors are not known yet, the pipelines are captured again at a later start\", plain, n);",
+          "new": "            else MLOG(\"pipeline archive: skipping a flush period beside %d unfinished compiles (%d pipelines); the pipelines will be captured again at a later start\", unfinished, n);"
+        }
+      ]
+    },
+    {
+      "file": "dm/gfx/tests/t_pso_archive.m",
+      "replacements": [
+        {
+          "old": "static void tool_write_waits_for_compiles(void) {",
+          "new": "static void capture_blocks_archive_write(void) {\n    int saved = g_ser_wait_ms;\n    g_ser_wait_ms = 0;\n    ser_compile_begin();\n    EXPECT(\"timed-out capture prevents archive write\", 1, ser_begin());\n    ser_end();\n    ser_compile_end();\n    EXPECT(\"completed capture permits archive write\", 0, ser_begin());\n    ser_end();\n    EXPECT(\"archive write gate released\", 0, g_ser_want);\n    g_ser_wait_ms = saved;\n}\nstatic void tool_write_waits_for_compiles(void) {"
+        },
+        {
+          "old": "    if (argc == 2 && !strcmp(argv[1], \"--cache-only\")) {",
+          "new": "    if (argc == 2 && !strcmp(argv[1], \"--capture-write-gate\")) {\n        capture_blocks_archive_write();\n        printf(\"archive capture write gate: %d checks, %d failures\\n\", checks, failed);\n        return failed ? 1 : 0;\n    }\n    if (argc == 2 && !strcmp(argv[1], \"--cache-only\")) {"
+        },
+        {
+          "old": "    tool_write_waits_for_compiles();",
+          "new": "    capture_blocks_archive_write();\n    tool_write_waits_for_compiles();"
+        }
+      ]
+    }
+  ]
+}

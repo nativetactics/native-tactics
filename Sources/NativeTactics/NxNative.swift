@@ -5,6 +5,13 @@ import CryptoKit
 enum NxNativeInput {
     enum Kind: String { case switch1, nup, dump }
 
+    /// Input format determines the engine before any optional key processing.
+    static func engineProblem(_ kind: Kind, preferred: String?) -> String? {
+        guard kind != .switch1, let preferred, preferred != "nxnative" else { return nil }
+        return L.t("For NUP files and Switch 2 dumps, select the nxnative engine.",
+                   "Для файлов NUP и распакованных игр Switch 2 выберите движок nxnative.")
+    }
+
     static let packageExts: Set<String> = ["nsp", "xci", "nsz", "xcz"]
 
     /// Resolve a NUP path: bare `.nup` file, or a folder that holds exactly one `.nup`.
@@ -204,7 +211,8 @@ enum NxNativeInput {
         let off = readU32(data, 0x70)
         let size = readU32(data, 0x74)
         let o = Int(off)
-        guard size >= 0x18, o >= 0, o + 0x18 <= data.count,
+        // A readable ID alone does not make an incomplete ACI0 record usable.
+        guard size >= 0x18, o >= 0x80, o <= data.count, Int(size) <= data.count - o,
               data[o..<(o + 4)].elementsEqual(Data("ACI0".utf8)) else { return nil }
         return hex16(readU64(data, o + 0x10))
     }

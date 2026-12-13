@@ -1,0 +1,10 @@
+{
+  "description": "Reject colliding NVN2 compute records with distinct effective launch or binding layouts before the packer discards a copy",
+  "file": "dm/gfx/tools/shader_split.py",
+  "replacements": [
+    {
+      "old": "    if nvn2_ctl(ca): return ka == kb and key_ctl(ca) == key_ctl(cb)",
+      "new": "    if nvn2_ctl(ca):\n        if ka != kb or key_ctl(ca) != key_ctl(cb): return False\n        # The runtime hashes only 0x48 control bytes. A single packed compute\n        # record cannot represent two job layouts (write_packages, job_for).\n        if any(len(c) > 0x56 and c[0x56] == 5 for c in (ca, cb)):\n            def cs_layout(c):\n                shared = struct.unpack_from('<I', c, 0x64)[0]\n                return c[0x58:0x64], (shared + 15) // 16, c[0xa9:0xb6], c[0xba:0xbc]\n            if min(len(ca), len(cb)) < 0x68 or ca[0x56] != cb[0x56]: return ca == cb\n            return cs_layout(ca) == cs_layout(cb)\n        return True"
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "file": "dm/gfx/nvn/nvn_live.inc",
+  "replacements": [
+    {
+      "old": "#if TARGET_OS_OSX\n#include <spawn.h>\n#include <sys/wait.h>",
+      "new": "#if TARGET_OS_OSX\n#include <signal.h>\n#include <spawn.h>\n#include <sys/wait.h>"
+    },
+    {
+      "old": "static NSDictionary *live_build(NSString *key, const NVNshaderData *sd, uint32_t nctl, uint32_t ncode) {",
+      "new": "static int live_spawn_compiler(pid_t *child, char *const argv[]) {\n    posix_spawnattr_t attrs;\n    int err = posix_spawnattr_init(&attrs);\n    if (err) return err;\n\n    // The host ignores SIGTERM and may launch on a GCD worker with SIGCHLD blocked.\n    // The standalone wrapper and its translator need the normal process defaults.\n    sigset_t mask, defaults;\n    sigemptyset(&mask);\n    sigfillset(&defaults);\n    err = posix_spawnattr_setsigmask(&attrs, &mask);\n    if (!err) err = posix_spawnattr_setsigdefault(&attrs, &defaults);\n    if (!err) err = posix_spawnattr_setflags(&attrs, POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF);\n    extern char **environ;\n    if (!err) err = posix_spawn(child, argv[0], NULL, &attrs, argv, environ);\n    posix_spawnattr_destroy(&attrs);\n    return err;\n}\n\nstatic NSDictionary *live_build(NSString *key, const NVNshaderData *sd, uint32_t nctl, uint32_t ncode) {"
+    },
+    {
+      "old": "        extern char **environ;\n        pid_t child;\n        int err = posix_spawn(&child, argv[0], NULL, NULL, (char *const *)argv, environ);",
+      "new": "        pid_t child;\n        int err = live_spawn_compiler(&child, (char *const *)argv);"
+    }
+  ]
+}

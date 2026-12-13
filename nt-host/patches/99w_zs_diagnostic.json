@@ -1,0 +1,28 @@
+{
+  "file": "dm/host/hle_fs.c",
+  "replacements": [
+    {
+      "old": "// ---------- Files ----------\n",
+      "new": "// An existing image (or one packed with --allow-damaged) can contain an\n// unflagged .zs that is not zstd. Inspect the returned bytes, never replace\n// them. Match romfs_image.format_mismatches, including skippable frames.\nstatic int nt_zs_report(romfs_img *m, img_ent *x, const void *buf, size_t got) {\n    if (!got || x->nlen < 4) return 0;\n    const char *name = m->names + x->name, *ext = name + x->nlen - 3;\n    if (ext[0] != '.' || (ext[1] != 'z' && ext[1] != 'Z') || (ext[2] != 's' && ext[2] != 'S')) return 0;\n    if (__atomic_load_n(&x->flags, __ATOMIC_RELAXED) & (IMG_ENT_DAMAGED | IMG_ENT_REPORTED)) return 0;\n    if (x->b >= 4) {\n        const uint8_t *p = buf;\n        uint8_t head[4];\n        if (got < 4) {   // a split header: read only within this entry\n            int saved = errno;\n            int ok = romfs_image_read(m->fd, head, sizeof head, (off_t)x->a);\n            errno = saved;\n            if (!ok) return 0;\n            p = head;\n        }\n        if (!memcmp(p, \"\\x28\\xb5\\x2f\\xfd\", 4) || ((p[0] & 0xf0) == 0x50 && !memcmp(p + 1, \"\\x2a\\x4d\\x18\", 3))) return 0;\n    }\n    if (__atomic_fetch_or(&x->flags, IMG_ENT_REPORTED, __ATOMIC_RELAXED) & IMG_ENT_REPORTED) return 0;\n    LOG(\"[RED] fs %.*s: invalid zstd header in RomFS. Rebuild from a clean dump.\", (int)x->nlen, name);\n    return 1;\n}\n\n// ---------- Files ----------\n"
+    },
+    {
+      "old": "if ((ent->flags & IMG_ENT_DAMAGED) &&",
+      "new": "if ((__atomic_load_n(&ent->flags, __ATOMIC_RELAXED) & IMG_ENT_DAMAGED) &&"
+    },
+    {
+      "old": "    if (rr != RES_OK) return rr;\n    *out = got;\n    if (g_fslog) { pthread_mutex_lock(&g_fslog_lock);",
+      "new": "    if (rr != RES_OK) return rr;\n    if (!off && got && IMG_H(h)) {\n        romfs_img *m = g_mnt[IMG_M(h)].img;\n        nt_zs_report(m, &m->e[IMG_K(h)], buf, got);\n    }\n    *out = got;\n    if (g_fslog) { pthread_mutex_lock(&g_fslog_lock);"
+    }
+  ],
+  "additional_files": [
+    {
+      "file": "dm/host/tests/t_fs.c",
+      "replacements": [
+        {
+          "old": "    printf(\"RomFS image\\n\");   // written by hand",
+          "new": "    {   // .zs in a NUP may have valid package hashes but no zstd frame.\n        img_ent entry = {.b = 4, .nlen = 4, .type = 1};\n        romfs_img mount = {.fd = -1, .names = \"a.Zs!\"};   // names are length-delimited\n        CHECK(!nt_zs_report(&mount, &entry, \"\\x28\\xb5\\x2f\\xfd\", 4), \"standard zstd header\");\n        CHECK(!nt_zs_report(&mount, &entry, \"\\x5f\\x2a\\x4d\\x18\", 4), \"skippable zstd header\");\n        CHECK(!nt_zs_report(&mount, &entry, \"\", 0) && !entry.flags, \"empty reads do not diagnose a header\");\n        CHECK(nt_zs_report(&mount, &entry, \"bad!\", 4) && !nt_zs_report(&mount, &entry, \"bad!\", 4), \"bad .zs reported once\");\n        entry.flags = IMG_ENT_DAMAGED;\n        CHECK(!nt_zs_report(&mount, &entry, \"bad!\", 4), \"do not duplicate the NCA warning\");\n    }\n    printf(\"RomFS image\\n\");   // written by hand"
+        }
+      ]
+    }
+  ]
+}

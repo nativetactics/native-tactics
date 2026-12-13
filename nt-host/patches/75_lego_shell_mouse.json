@@ -1,0 +1,16 @@
+{
+  "file": "dm/host/loader.c",
+  "replacements": [
+    {
+      "old": "#include \"nt_lego_kbm_prompts_host.inc\"\n",
+      "new": "#include \"nt_lego_kbm_prompts_host.inc\"\n#include \"nt_lego_shell_mouse_host.inc\"\n"
+    },
+    {
+      "old": "    nt_lego_kbm_prompts_post_load();\n",
+      "new": "    nt_lego_kbm_prompts_post_load();\n    nt_lego_shell_mouse_post_load();\n"
+    }
+  ],
+  "copy_into": [
+    {"src": "headers/nt_lego_shell_mouse_host.inc", "dst": "dm/host/nt_lego_shell_mouse_host.inc"}
+  ]
+}

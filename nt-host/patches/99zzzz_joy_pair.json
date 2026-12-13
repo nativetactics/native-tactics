@@ -1,0 +1,10 @@
+{
+  "file": "dm/host/hle_hid.c",
+  "description": "Require compatible reported slots before the controller applet accepts a JoyDual2-only request.",
+  "replacements": [
+    {
+      "old": "    if (info) { info[0] = count; info[1] = (int32_t)connected_id(); }",
+      "new": "    // SetSupportedNpadStyleSet defaults to All. Only an explicit, mandatory JoyDual2-only\n    // request needs this check. Count compatible slots after the prompt and player limit,\n    // keeping the selected first player and leaving optional pads available for other styles.\n    if (!canceled && arg && arg[0] > 0 && atomic_load(&g_styles_supported) == STYLE_JOYDUAL2) {\n        int first = !!(style_of(connected_id()) & STYLE_JOYDUAL2), pairs = first;\n        for (int p = 1; p < DM_PLAYERS; ++p)\n            if (reported(p) && (style_of(dm_player_npad(p)) & STYLE_JOYDUAL2)) ++pairs;\n        if (!first || pairs < arg[0]) canceled = 1;\n        else count = pairs;\n    }\n    if (info) { info[0] = count; info[1] = (int32_t)connected_id(); }"
+    }
+  ]
+}

@@ -14,12 +14,7 @@
 #include <sys/mman.h>
 #include <unistd.h>
 
-#ifndef OBS_MARIO_PACE_ENTRY
-#define OBS_MARIO_PACE_ENTRY 29
-#endif
-#ifndef OBS_MARIO_PACE_INTERVAL
-#define OBS_MARIO_PACE_INTERVAL 30
-#endif
+// Use the shared observation IDs from dm.h. Never shadow the enum with numeric macros.
 
 enum { NT_MARIO_PACE_LOG_MAX = 20 };
 /* Marker in STUB patch area; next 8 bytes = hit callback slot (default 0); +16 = check slot. */

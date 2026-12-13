@@ -1,22 +1,33 @@
 import AppKit
+import Darwin
 import Foundation
 
 /// Recursively strips macOS AppleDouble (`._*`) sidecars inside an `.app` bundle
 /// so ad-hoc `codesign` never fails on exFAT / external volumes (e.g. `._CodeSignature`).
 enum AppleDoubleCleaner {
     @discardableResult
-    static func strip(in root: URL) -> Int {
+    static func strip(in root: URL, shouldStop: () -> Bool = { false }) -> Int {
         let fm = FileManager.default
-        guard let rels = try? fm.subpathsOfDirectory(atPath: root.path) else {
-            return 0
-        }
+        var directories = [root]
         var removed = 0
-        for rel in rels {
-            let name = (rel as NSString).lastPathComponent
-            if name.hasPrefix("._") {
-                let target = root.appendingPathComponent(rel)
-                if (try? fm.removeItem(at: target)) != nil {
-                    removed += 1
+        // Foundation's lazy directory enumerators omit AppleDouble files on macOS.
+        while !shouldStop(), let directory = directories.popLast() {
+            guard let entries = opendir(directory.path) else { continue }
+            defer { closedir(entries) }
+            while !shouldStop(), let entry = readdir(entries) {
+                let length = Int(entry.pointee.d_namlen)
+                let name = withUnsafePointer(to: &entry.pointee.d_name) {
+                    $0.withMemoryRebound(to: CChar.self, capacity: length + 1) {
+                        fm.string(withFileSystemRepresentation: $0, length: length)
+                    }
+                }
+                if name == "." || name == ".." { continue }
+                let target = directory.appendingPathComponent(name)
+                if name.hasPrefix("._") {
+                    if !shouldStop(), (try? fm.removeItem(at: target)) != nil { removed += 1 }
+                } else if entry.pointee.d_type == DT_DIR || (entry.pointee.d_type == DT_UNKNOWN
+                            && (try? fm.attributesOfItem(atPath: target.path)[.type] as? FileAttributeType) == .typeDirectory) {
+                    directories.append(target)
                 }
             }
         }
@@ -121,10 +132,8 @@ enum RomfsOverlayManager {
     }
 }
 
-/// Performs a fast (~15s) host-only update of an installed `nxnative` `.app` bundle:
-/// rebuilds ONLY `dmhost`, `nxnative` launcher, and `launcher.json`, pinning `DMSH_CHAIN`
-/// to the app's existing shader bank (`b-<chain>.img`) so zero shaders are rebuilt and zero
-/// multi-GB backups are created.
+/// Builds the host and launcher from an isolated checkout. The game's shader bank,
+/// guest modules, and launcher settings stay in the verified app clone.
 @MainActor
 final class FastHostUpdater: ObservableObject {
     static let shared = FastHostUpdater()
@@ -136,31 +145,88 @@ final class FastHostUpdater: ObservableObject {
     @Published var errorMessage: String?
     @Published var successMessage: String?
 
-    /// Detect the existing 12-hex shader chain ID from `b-<hex>.img` inside the installed `.app`.
-    nonisolated static func detectShaderChain(in appURL: URL) -> String? {
+    nonisolated static func installVerifiedClone(at app: URL, canReplace: () -> Bool,
+                                                 prepareAndVerify: (URL) throws -> Void) throws {
         let fm = FileManager.default
-        let dirs = [
-            appURL.appendingPathComponent("Contents/PlugIns/ShaderLibraries.bundle/Contents/Resources/msl", isDirectory: true),
-            appURL.appendingPathComponent("Contents/Resources/msl", isDirectory: true),
-        ]
-        let re = try? NSRegularExpression(pattern: #"^b-([0-9a-f]{12})\.img$"#)
-        for dir in dirs {
-            guard let items = try? fm.contentsOfDirectory(atPath: dir.path) else { continue }
-            for name in items {
-                let range = NSRange(name.startIndex..., in: name)
-                if let m = re?.firstMatch(in: name, range: range),
-                   let r = Range(m.range(at: 1), in: name) {
-                    return String(name[r])
-                }
+        let initial = try fm.attributesOfItem(atPath: app.path)
+        guard initial[.type] as? FileAttributeType == .typeDirectory,
+              let volume = initial[.systemNumber] as? NSNumber,
+              let inode = initial[.systemFileNumber] as? NSNumber else { throw CocoaError(.fileReadUnsupportedScheme) }
+        let staging = app.deletingLastPathComponent().appendingPathComponent(".nt-fast-update-\(UUID().uuidString)")
+        try fm.createDirectory(at: staging, withIntermediateDirectories: false,
+                               attributes: [.posixPermissions: 0o700])
+        defer { try? fm.removeItem(at: staging) }
+        let candidate = staging.appendingPathComponent(app.lastPathComponent, isDirectory: true)
+        guard clonefile(app.path, candidate.path, UInt32(CLONE_NOFOLLOW | CLONE_NOOWNERCOPY)) == 0 else {
+            let failure = errno
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(failure), userInfo: [NSLocalizedDescriptionKey: L.t(
+                "Could not stage a copy-on-write app update (error \(failure)). Use a full rebuild on this volume.",
+                "Не удалось подготовить копию приложения для обновления (код \(failure)). На этом томе используйте обычную сборку.")])
+        }
+        try prepareAndVerify(candidate)
+        try CloudSync.withSyncLock(blocking: false) {
+            let current = try fm.attributesOfItem(atPath: app.path)
+            guard current[.systemNumber] as? NSNumber == volume,
+                  current[.systemFileNumber] as? NSNumber == inode, canReplace() else { throw CloudError.changed }
+            guard renameatx_np(AT_FDCWD, candidate.path, AT_FDCWD, app.path, UInt32(RENAME_SWAP)) == 0 else {
+                throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
             }
         }
-        return nil
+    }
+
+    private static func isRunning(_ app: URL) -> Bool {
+        NSWorkspace.shared.runningApplications.contains { $0.bundleURL?.resolvingSymlinksInPath().path == app.path }
+    }
+
+    nonisolated static func stageEngine(_ source: EngineBuildSource, in directory: URL,
+                                        patchLayer: URL? = NtHostBundle.locate(),
+                                        onLine: @escaping (String) -> Void) throws -> EngineBuildSource {
+        let upstream = directory.appendingPathComponent("upstream-nxnative", isDirectory: true)
+        func run(_ command: [String]) throws {
+            let code = Sh.run(command, onLine: onLine)
+            guard code == 0 else {
+                throw BuildError.message(L.t("Could not stage engine sources (exit \(code)).",
+                                             "Не удалось подготовить копию исходников движка (код \(code))."))
+            }
+        }
+        try run(["/usr/bin/git", "clone", "--shared", "--no-checkout", "--quiet", "--", source.repo.path, upstream.path])
+        try run(["/usr/bin/git", "-C", upstream.path, "checkout", "--detach", "--quiet", source.revision])
+        let root: URL
+        if source.patchRecipe == "stock" {
+            root = upstream
+        } else {
+            guard let patchLayer else {
+                throw BuildError.message(L.t("Bundled nt-host patches not found.", "Встроенные патчи nt-host не найдены."))
+            }
+            root = directory.appendingPathComponent("derived-nxnative", isDirectory: true)
+            try run(["/usr/bin/python3", patchLayer.appendingPathComponent("apply_nt_host.py").path,
+                     "--upstream", upstream.path, "--derived", root.path])
+        }
+        guard let staged = EngineBuildSource.capture(at: root), staged.revision == source.revision,
+              staged.patchRecipe == source.patchRecipe else {
+            throw BuildError.message(L.t("The staged engine revision or patch recipe differs from the verified update.",
+                                         "Ревизия или состав патчей копии движка отличаются от проверенного обновления."))
+        }
+        return staged
+    }
+
+    /// The engine chooses its own chain. A plist or a matching filename alone
+    /// does not prove that the linked shader library can be opened.
+    nonisolated static func matchingShaderChain(_ declared: String?, in buildRoot: URL, app: URL) -> String? {
+        guard let header = try? String(contentsOf: buildRoot.appendingPathComponent("dm/gfx/nvn/dmsh_chain.h"), encoding: .utf8),
+              let re = try? NSRegularExpression(pattern: #"(?m)^#define[ \t]+DMSH_CHAIN[ \t]+"([0-9a-f]{12})"[ \t]*\r?$"#),
+              let match = re.firstMatch(in: header, range: NSRange(header.startIndex..., in: header)),
+              let id = Range(match.range(at: 1), in: header) else { return nil }
+        let chain = String(header[id])
+        guard declared == nil || declared == chain, ShaderBank.valid(in: app, chain: chain) else { return nil }
+        return chain
     }
 
     func update(entry: LibraryEntry, onDone: (() -> Void)? = nil) {
         guard !isRunning else { return }
-        let appURL = URL(fileURLWithPath: entry.path, isDirectory: true)
-        guard let titleID = entry.titleID?.uppercased(), titleID.count == 16 else {
+        let appURL = URL(fileURLWithPath: entry.path, isDirectory: true).resolvingSymlinksInPath()
+        guard !Self.isRunning(appURL) else { errorMessage = CloudError.changed.localizedDescription; return }
+        guard let titleID = entry.titleID?.uppercased(), titleID.count == 16, titleID.allSatisfy(\.isHexDigit) else {
             errorMessage = L.t("Missing 16-hex title ID for this app.", "У приложения не указан 16-символьный Title ID.")
             return
         }
@@ -169,62 +235,83 @@ final class FastHostUpdater: ObservableObject {
             return
         }
 
-        let configuredPath = engine.path
-        let buildRoot = URL(fileURLWithPath: engine.preferredBuildPath(from: configuredPath), isDirectory: true)
+        guard let configuredRoot = EngineUpdateChecker.buildRoot(for: engine) else {
+            errorMessage = L.t("Update the local engine checkout and its patches before building.",
+                               "Перед сборкой обновите локальный репозиторий движка и его патчи.")
+            return
+        }
 
         isRunning = true
         errorMessage = nil
         successMessage = nil
         progress = 0.08
-        phase = L.t("Detecting existing shader chain…", "Определяю цепочку шейдеров…")
+        phase = L.t("Checking host update compatibility…", "Проверяю совместимость обновления хоста…")
         lastLog = ""
 
         DispatchQueue.global(qos: .userInitiated).async {
             let fm = FileManager.default
-            let chain = Self.detectShaderChain(in: appURL)
-            let gameProfileDir = buildRoot.appendingPathComponent("dm/games/\(titleID)", isDirectory: true)
-            guard fm.fileExists(atPath: gameProfileDir.path) else {
+            let info = appURL.appendingPathComponent("Contents/Info.plist")
+            func fail(_ message: String) {
                 Task { @MainActor in
                     self.isRunning = false
-                    self.errorMessage = L.t(
-                        "No profile dm/games/\(titleID) in local engine — use a full rebuild for custom/provisional profiles.",
-                        "В локальном движке нет профиля dm/games/\(titleID) — для таких игр нужна обычная сборка."
-                    )
+                    self.errorMessage = message
                 }
+            }
+            guard let originalInfo = try? Data(contentsOf: info),
+                  let plist = try? EngineBuildProvenance.read(from: appURL),
+                  let profileDigest = EngineBuildProvenance.profileDigest(in: plist),
+                  let source = EngineUpdateChecker.inspect(entry: entry, buildRootOverride: configuredRoot)?.fastSource else {
+                fail(L.t("A fast host update could not be verified for this game. Use a full rebuild.",
+                         "Для этой игры нельзя подтвердить совместимость быстрой замены хоста. Пересоберите игру."))
                 return
             }
-
-            let chainHeader = buildRoot.appendingPathComponent("dm/gfx/nvn/dmsh_chain.h")
-            let origChainContent = try? String(contentsOf: chainHeader, encoding: .utf8)
-            var patchedChain = false
-            defer {
-                if patchedChain, let orig = origChainContent {
-                    try? orig.write(to: chainHeader, atomically: true, encoding: .utf8)
-                }
+            let stepLog: (String) -> Void = { line in
+                let t = line.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !t.isEmpty else { return }
+                Task { @MainActor in self.lastLog = t }
             }
-
-            if let chain, let orig = origChainContent {
-                let re = try? NSRegularExpression(pattern: #"#define\s+DMSH_CHAIN\s+"[0-9a-f]{12}""#)
-                let range = NSRange(orig.startIndex..., in: orig)
-                if let re, re.firstMatch(in: orig, range: range) != nil {
-                    let replaced = re.stringByReplacingMatches(in: orig, range: range, withTemplate: "#define DMSH_CHAIN \"\(chain)\"")
-                    if replaced != orig {
-                        try? replaced.write(to: chainHeader, atomically: true, encoding: .utf8)
-                        patchedChain = true
-                    }
-                }
+            guard Sh.run(["/usr/bin/codesign", "--verify", "--strict", appURL.path], onLine: stepLog) == 0 else {
+                fail(L.t("The installed app failed signature verification.", "Установленная игра не прошла проверку подписи."))
+                return
+            }
+            let tmp = fm.temporaryDirectory.resolvingSymlinksInPath()
+                .appendingPathComponent("nt-fast-host-\(UUID().uuidString)", isDirectory: true)
+            defer { try? fm.removeItem(at: tmp) }
+            let snapshot: EngineBuildSource
+            let stagedProfile = "gen/\(titleID)/game_profile.h"
+            let stageLauncher = tmp.appendingPathComponent("app/Contents/MacOS/nxnative")
+            do {
+                try fm.createDirectory(at: tmp, withIntermediateDirectories: false)
+                snapshot = try Self.stageEngine(source, in: tmp, onLine: stepLog)
+                try fm.createDirectory(at: stageLauncher.deletingLastPathComponent(), withIntermediateDirectories: true)
+            } catch {
+                fail(error.localizedDescription)
+                return
+            }
+            let buildRoot = snapshot.root
+            guard let chain = Self.matchingShaderChain(plist["DMChain"] as? String, in: buildRoot, app: appURL) else {
+                fail(L.t("The installed shader bank does not match the engine. Use a full rebuild.",
+                         "Установленный банк шейдеров не совпадает с движком. Пересоберите игру."))
+                return
             }
 
             var env = ProcessInfo.processInfo.environment
             if fm.fileExists(atPath: "/Applications/Xcode.app/Contents/Developer") {
                 env["DEVELOPER_DIR"] = "/Applications/Xcode.app/Contents/Developer"
             }
-            env["SETTINGS_PLATFORM"] = "mac"
+            env.removeValue(forKey: "DM_GAMES_DIR")
+            env.removeValue(forKey: "DM_GAMES_FIRST")
+            env.removeValue(forKey: "MAKEFLAGS")
+            env.removeValue(forKey: "MAKEFILES")
 
-            let stepLog: (String) -> Void = { line in
-                let t = line.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !t.isEmpty else { return }
-                Task { @MainActor in self.lastLog = t }
+            if let issue = PythonEnv.hostUpdateIssue(in: buildRoot, env: env) { fail(issue); return }
+            let hostDir = buildRoot.appendingPathComponent("dm/host").path
+            let rcProfile = Sh.run(["/usr/bin/make", "-C", hostDir, "GAME=\(titleID)", stagedProfile], env: env, onLine: stepLog)
+            guard rcProfile == 0,
+                  EngineBuildProvenance.generatedProfileDigest(at: buildRoot, titleID: titleID) == profileDigest else {
+                fail(L.t("The host game profile differs from the installed build. Use a full rebuild.",
+                         "Профиль хоста отличается от установленной сборки. Пересоберите игру."))
+                return
             }
 
             Task { @MainActor in
@@ -232,8 +319,8 @@ final class FastHostUpdater: ObservableObject {
                 self.phase = L.t("Compiling dmhost (no shader rebuild)…", "Собираю dmhost (без пересборки шейдеров)…")
             }
 
-            let hostDir = buildRoot.appendingPathComponent("dm/host").path
-            let rcMake = Sh.run(["/usr/bin/make", "-C", hostDir, "-j8", "GAME=\(titleID)"], env: env, onLine: stepLog)
+            let rcMake = Sh.run(["/usr/bin/make", "-C", hostDir, "-j8", "-o", stagedProfile,
+                                 "GAME=\(titleID)", "gen/\(titleID)/dmhost"], env: env, onLine: stepLog)
             guard rcMake == 0 else {
                 Task { @MainActor in
                     self.isRunning = false
@@ -251,54 +338,76 @@ final class FastHostUpdater: ObservableObject {
                 return
             }
 
-            // Build nxnative launcher + launcher.json in a tiny temp staging dir
-            let tmp = fm.temporaryDirectory.appendingPathComponent("nt-fast-host-\(UUID().uuidString)", isDirectory: true)
-            let stageMacOS = tmp.appendingPathComponent("app/Contents/MacOS", isDirectory: true)
-            let stageLauncher = stageMacOS.appendingPathComponent("nxnative")
-            let stageJson = tmp.appendingPathComponent("launcher.json")
-            defer { try? fm.removeItem(at: tmp) }
-            try? fm.createDirectory(at: stageMacOS, withIntermediateDirectories: true)
-
             Task { @MainActor in
                 self.progress = 0.62
-                self.phase = L.t("Building launcher & settings…", "Собираю лаунчер и настройки…")
+                self.phase = L.t("Building launcher…", "Собираю лаунчер…")
             }
 
             let pyLauncher = """
 import sys, subprocess
 from pathlib import Path
-sys.path.insert(0, \(Self.pyQuote(buildRoot.appendingPathComponent("dm/mac").path)))
+sys.path.insert(0, sys.argv[1])
 import pack_app
-sdk = subprocess.check_output(["xcrun", "--sdk", "macosx", "--show-sdk-path"], text=True).strip()
-pack_app.build_launcher(Path(\(Self.pyQuote(stageLauncher.path))), "26.6", "clang", "swiftc", sdk)
+def xcrun(*args):
+    return subprocess.check_output(["/usr/bin/xcrun", *args], text=True).strip()
+sdk = xcrun("--sdk", "macosx", "--show-sdk-path")
+pack_app.build_launcher(Path(sys.argv[2]), sys.argv[3], xcrun("--find", "clang"), xcrun("--find", "swiftc"), sdk)
 """
-            let rcLaunch = Sh.run(["/usr/bin/python3", "-c", pyLauncher], env: env, onLine: stepLog)
-
-            let dmDir = appURL.appendingPathComponent("Contents/Resources/dm")
-            let nacp = appURL.appendingPathComponent("Contents/Resources/control.nacp")
-            let nacpArg = fm.fileExists(atPath: nacp.path) ? nacp.path : ""
-            let settingsPy = buildRoot.appendingPathComponent("dm/games/settings.py").path
-            let rcSettings = Sh.run(["/usr/bin/python3", settingsPy, titleID, dmDir.path, nacpArg, stageJson.path], env: env, onLine: stepLog)
+            let minOS = plist["LSMinimumSystemVersion"] as? String ?? "26.6"
+            let rcLaunch = Sh.run(["/usr/bin/python3", "-c", pyLauncher, buildRoot.appendingPathComponent("dm/mac").path,
+                                   stageLauncher.path, minOS], env: env, onLine: stepLog)
+            guard rcLaunch == 0, fm.isExecutableFile(atPath: stageLauncher.path) else {
+                fail(L.t("Could not build the launcher (exit \(rcLaunch)).", "Не удалось собрать лаунчер (код \(rcLaunch))."))
+                return
+            }
 
             Task { @MainActor in
                 self.progress = 0.80
                 self.phase = L.t("Installing host files & signing…", "Обновляю файлы хоста и подписываю…")
             }
 
-            let dstHost = appURL.appendingPathComponent("Contents/MacOS/dmhost")
-            let dstLauncher = appURL.appendingPathComponent("Contents/MacOS/nxnative")
-            let dstJson = dmDir.appendingPathComponent("launcher.json")
-
             do {
-                if fm.fileExists(atPath: dstHost.path) { try fm.removeItem(at: dstHost) }
-                try fm.copyItem(at: builtHost, to: dstHost)
-                if rcLaunch == 0, fm.isExecutableFile(atPath: stageLauncher.path) {
-                    if fm.fileExists(atPath: dstLauncher.path) { try fm.removeItem(at: dstLauncher) }
-                    try fm.copyItem(at: stageLauncher, to: dstLauncher)
-                }
-                if rcSettings == 0, fm.fileExists(atPath: stageJson.path) {
-                    if fm.fileExists(atPath: dstJson.path) { try fm.removeItem(at: dstJson) }
-                    try fm.copyItem(at: stageJson, to: dstJson)
+                try Self.installVerifiedClone(at: appURL, canReplace: {
+                    (try? Data(contentsOf: info)) == originalInfo && DispatchQueue.main.sync { !Self.isRunning(appURL) }
+                }) { candidate in
+                    guard ShaderTableProof.reusable(candidate, plist: plist) else {
+                        throw BuildError.message(L.t("The installed NVN shader tables could not be verified. Use a full rebuild.",
+                                                     "Не удалось проверить таблицы шейдеров NVN. Пересоберите игру."))
+                    }
+                    guard ShaderBank.valid(in: candidate, chain: chain) else {
+                        throw BuildError.message(L.t("The installed shader bank does not match the engine. Use a full rebuild.",
+                                                     "Установленный банк шейдеров не совпадает с движком. Пересоберите игру."))
+                    }
+                    let dstHost = candidate.appendingPathComponent("Contents/MacOS/dmhost")
+                    let dstLauncher = candidate.appendingPathComponent("Contents/MacOS/nxnative")
+                    for (src, dst) in [(builtHost, dstHost), (stageLauncher, dstLauncher)] {
+                        let directory = dst.deletingLastPathComponent()
+                        guard directory.resolvingSymlinksInPath().path == directory.path else {
+                            throw CocoaError(.fileWriteInvalidFileName)
+                        }
+                        if fm.fileExists(atPath: dst.path) { try fm.removeItem(at: dst) }
+                        try fm.copyItem(at: src, to: dst)
+                    }
+                    try EngineBuildProvenance.record(snapshot, in: candidate, fullBuild: false)
+                    AppleDoubleCleaner.strip(in: candidate)
+                    let codesign = "/usr/bin/codesign"
+                    let verification = [
+                        [codesign, "--force", "--sign", "-", dstHost.path],
+                        [codesign, "--force", "--sign", "-", dstLauncher.path],
+                        [codesign, "--force", "--sign", "-", candidate.path],
+                        [codesign, "--verify", "--deep", "--strict", candidate.path],
+                        [dstLauncher.path, "--check"],
+                        [dstHost.path, "--check-tables"],
+                    ]
+                    for step in verification {
+                        let code = Sh.run(step, onLine: stepLog)
+                        guard code == 0 else {
+                            let name = URL(fileURLWithPath: step[0]).lastPathComponent
+                            throw NSError(domain: "NativeTactics.FastHostUpdate", code: Int(code), userInfo: [NSLocalizedDescriptionKey: L.t(
+                                "The staged update failed verification in \(name) (exit \(code)).",
+                                "Тестовая копия обновления не прошла проверку \(name) (код \(code)).")])
+                        }
+                    }
                 }
             } catch {
                 Task { @MainActor in
@@ -308,17 +417,6 @@ pack_app.build_launcher(Path(\(Self.pyQuote(stageLauncher.path))), "26.6", "clan
                 return
             }
 
-            AppleDoubleCleaner.strip(in: appURL)
-            _ = Sh.run(["/usr/bin/codesign", "--force", "--sign", "-", dstHost.path], onLine: stepLog)
-            if fm.fileExists(atPath: dstLauncher.path) {
-                _ = Sh.run(["/usr/bin/codesign", "--force", "--sign", "-", dstLauncher.path], onLine: stepLog)
-            }
-            let rcSign = Sh.run(["/usr/bin/codesign", "--force", "--sign", "-", appURL.path], onLine: stepLog)
-            let rcVerify = Sh.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", appURL.path], onLine: stepLog)
-            let rcCheck = fm.isExecutableFile(atPath: dstLauncher.path)
-                ? Sh.run([dstLauncher.path, "--check"], onLine: stepLog)
-                : 0
-            let rcTables = Sh.run([dstHost.path, "--check-tables"], onLine: stepLog)
             let lsreg = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
             if fm.isExecutableFile(atPath: lsreg) {
                 _ = Sh.run([lsreg, "-f", appURL.path], onLine: { _ in })
@@ -326,27 +424,14 @@ pack_app.build_launcher(Path(\(Self.pyQuote(stageLauncher.path))), "26.6", "clan
 
             Task { @MainActor in
                 self.isRunning = false
-                if rcSign == 0 && rcVerify == 0 && rcCheck == 0 && rcTables == 0 {
-                    self.progress = 1.0
-                    let chainNote = chain.map { " (shaders \($0) kept)" } ?? ""
-                    self.phase = L.t("Done!", "Готово!")
-                    self.successMessage = L.t(
-                        "Host updated, signed and verified\(chainNote).",
-                        "Хост обновлён, подписан и проверен\(chainNote)."
-                    )
-                    onDone?()
-                } else {
-                    self.errorMessage = L.t(
-                        "Post-update verification failed (sign=\(rcSign) verify=\(rcVerify) check=\(rcCheck) tables=\(rcTables)).",
-                        "Проверка после обновления не прошла (sign=\(rcSign) verify=\(rcVerify) check=\(rcCheck) tables=\(rcTables))."
-                    )
-                }
+                self.progress = 1.0
+                let chainNote = " (shaders \(chain) kept)"
+                self.phase = L.t("Done!", "Готово!")
+                self.successMessage = L.t("Host updated, signed and verified\(chainNote).",
+                                          "Хост обновлён, подписан и проверен\(chainNote).")
+                onDone?()
             }
         }
     }
 
-    private nonisolated static func pyQuote(_ s: String) -> String {
-        let escaped = s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
-        return "\"\(escaped)\""
-    }
 }

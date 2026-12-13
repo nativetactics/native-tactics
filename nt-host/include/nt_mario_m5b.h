@@ -48,6 +48,7 @@ enum { NT_SPARKS_CHAN_ALLOC_OFF = 0x146844 };
 
 bool nt_mario_mouse_enabled(void);
 bool nt_sparks_mouse_enabled(void);
+void nt_mario_mouse_set_point(nt_mouse_point point, uint8_t buttons);
 void nt_mario_mouse_set_view(double x, double y, double width, double height, double aspect,
                              uint8_t buttons);
 void nt_mario_mouse_wheel(double lines);
@@ -192,6 +193,12 @@ bool nt_sparks_mouse_enabled(void) {
     return g_sparks_mouse_bound;
 }
 
+void nt_mario_mouse_set_point(nt_mouse_point point, uint8_t buttons) {
+    pthread_mutex_lock(&g_nt_mario_m5b.mu);
+    nt_mouse_set(&g_nt_mario_m5b.capture, point, buttons);
+    pthread_mutex_unlock(&g_nt_mario_m5b.mu);
+}
+
 void nt_mario_mouse_set_view(double x, double y, double width, double height, double aspect,
                              uint8_t buttons) {
     nt_mouse_point point;
@@ -199,9 +206,7 @@ void nt_mario_mouse_set_view(double x, double y, double width, double height, do
         nt_mario_mouse_clear();
         return;
     }
-    pthread_mutex_lock(&g_nt_mario_m5b.mu);
-    nt_mouse_set(&g_nt_mario_m5b.capture, point, buttons);
-    pthread_mutex_unlock(&g_nt_mario_m5b.mu);
+    nt_mario_mouse_set_point(point, buttons);
 }
 
 void nt_mario_mouse_wheel(double lines) {
@@ -255,9 +260,7 @@ void nt_mario_mouse_ctl_set(float panel_x, float panel_y, uint8_t buttons) {
     if (panel_x > (float)(NT_MOUSE_PANEL_W - 1)) panel_x = (float)(NT_MOUSE_PANEL_W - 1);
     if (panel_y > (float)(NT_MOUSE_PANEL_H - 1)) panel_y = (float)(NT_MOUSE_PANEL_H - 1);
     nt_mouse_point point = { panel_x + 0.5f, panel_y + 0.5f };
-    pthread_mutex_lock(&g_nt_mario_m5b.mu);
-    nt_mouse_set(&g_nt_mario_m5b.capture, point, buttons);
-    pthread_mutex_unlock(&g_nt_mario_m5b.mu);
+    nt_mario_mouse_set_point(point, buttons);
 }
 
 static inline int nt_mario_m5b_vm_readable(uint64_t addr, size_t n) {

@@ -1,0 +1,50 @@
+{
+  "description": "host/mac: allow binding Shift, Control and Option in DM_KEYMAP",
+  "source": "https://github.com/seedds/nxnative/commit/5566510f279d33e2b83b2ba70ef994097e550541",
+  "license": "MIT License\n\nCopyright (c) 2026 seedds\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.",
+  "additional_files": [
+    {
+      "file": "dm/host/front_mac.m",
+      "replacements": [
+        {
+          "old": "        }\n        return;\n    }\n    if (nt_lego_shared_key(c, down, e.isARepeat)) return;\n    const bool nier_kbd = nt_nier_kbm_active();\n    if (!mario_kbd && !nt_rdr_pc_keys_active() && !nier_kbd) {\n        if (!nt_lego_pc_key_event(&g_key_state, &g_keys, c, down, (e.modifierFlags & NSEventModifierFlagShift) != 0,\n",
+          "new": "        }\n        return;\n    }\n    if (nt_lego_shared_key(c, down, e.type == NSEventTypeKeyDown && e.isARepeat)) return;\n    const bool nier_kbd = nt_nier_kbm_active();\n    if (!mario_kbd && !nt_rdr_pc_keys_active() && !nier_kbd) {\n        if (!nt_lego_pc_key_event(&g_key_state, &g_keys, c, down, (e.modifierFlags & NSEventModifierFlagShift) != 0,\n"
+        },
+        {
+          "old": "        cursor_hide_for_input();\n    }\n    return true;\n}\n\nstatic GCController *g_held[DM_PLAYERS];   // the controller of each slot, kept alive while it holds it (the slot table keys on its pointer)\n",
+          "new": "        cursor_hide_for_input();\n    }\n    return true;\n}\n\n// Preserve contextual brakes and title-specific keyboard routes. Only explicit\n// modifier bindings on the generic key-map route may receive flagsChanged.\nstatic void nt_bound_modifier(NSEvent *e, bool eligible) {\n    unsigned code = e.keyCode;\n    if (!key_code_modifier(code) || !key_code_bindable(code) || kbd_hid_active()) return;\n    int primary = key_map_fn(&g_keys, code);\n    int secondary = g_lego_shared_keyboard ? key_map_fn(&g_lego_player2_keys, code) : -1;\n    if ((primary < 0 && secondary < 0) || primary == IM_LEGO_CTRL || secondary == IM_LEGO_CTRL) return;\n    bool down = key_modifier_down(code, e.modifierFlags);\n    if (down && (!eligible || (e.modifierFlags & NSEventModifierFlagCommand))) return;\n    on_key(e, down);\n}\n\nstatic GCController *g_held[DM_PLAYERS];   // the controller of each slot, kept alive while it holds it (the slot table keys on its pointer)\n"
+        },
+        {
+          "old": "                return e;\n            }];\n        }\n        if (lego_ctrl || nt_rdr_pc_keys_active() || nt_xcom_mouse_enabled() || nt_sb_kbm_active() || nt_nier_kbm_active()) {\n            [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskFlagsChanged handler:^NSEvent *(NSEvent *e) {\n                if (lego_ctrl && !kbd_hid_active()) {\n                    const bool input_eligible = e.window == win && win.isKeyWindow && NSApp.isActive &&\n                        g_in.kbd_on && !cp_blocks_input(g_cp.phase) && !s2pad_blocked() && !nt_overlay_input_blocked();\n                    const bool second_control = nt_lego_shared_brake_flags(e.keyCode, e.modifierFlags, input_eligible);\n                    if (second_control) {\n                        g_lego_ctrl.armed = false;\n",
+          "new": "                return e;\n            }];\n        }\n        {\n            [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskFlagsChanged handler:^NSEvent *(NSEvent *e) {\n                const bool input_eligible = e.window == win && win.isKeyWindow && NSApp.isActive &&\n                    g_in.kbd_on && !cp_blocks_input(g_cp.phase) && !s2pad_blocked() && !nt_overlay_input_blocked();\n                if (e.window == win && !nt_rdr_pc_keys_active() && !nt_nier_kbm_active() &&\n                    !nt_sb_kbm_active() && !nt_xcom_mouse_enabled() &&\n                    !(nt_is_kingdom_battle(DM_GAME_ID) && nt_mario_mouse_mode()))\n                    nt_bound_modifier(e, input_eligible);\n                if (!lego_ctrl && g_lego_shared_keyboard && !kbd_hid_active())\n                    nt_lego_shared_brake_flags(e.keyCode, e.modifierFlags, input_eligible);\n                if (lego_ctrl && !kbd_hid_active()) {\n                    const bool second_control = nt_lego_shared_brake_flags(e.keyCode, e.modifierFlags, input_eligible);\n                    if (second_control) {\n                        g_lego_ctrl.armed = false;\n"
+        }
+      ]
+    },
+    {
+      "file": "dm/host/kbd_hid_mac.h",
+      "replacements": [
+        {
+          "old": "\nstatic void kbd_hid_process_key(kbd_hid_dev *d, uint32_t usage, int down) {\n    const int slot = g_kbd_front.slot_of(d);\n    const key_map *keys = slot == 1 && g_kbd_front.player2_keys ? g_kbd_front.player2_keys : g_kbd_front.keys;\n    const int code = kbd_hid_usage_to_keycode(usage);\n    if (down && usage == 0x2C) {  // A system Control+Space chord may span keyboards.\n        for (const kbd_hid_dev *peer = g_kbd_hid_devs; peer; peer = peer->next) {\n",
+          "new": "\nstatic void kbd_hid_process_key(kbd_hid_dev *d, uint32_t usage, int down) {\n    const int slot = g_kbd_front.slot_of(d);\n    const int route = slot < 0 && g_kbd_front.next_slot ? g_kbd_front.next_slot() : slot;\n    const key_map *keys = route == 1 && g_kbd_front.player2_keys ? g_kbd_front.player2_keys : g_kbd_front.keys;\n    const int code = kbd_hid_usage_to_keycode(usage);\n    if (down && usage == 0x2C) {  // A system Control+Space chord may span keyboards.\n        for (const kbd_hid_dev *peer = g_kbd_hid_devs; peer; peer = peer->next) {\n"
+        },
+        {
+          "old": "                                 !nt_lego_pc_brake_chord((unsigned)code))) return;\n        }\n    }\n    if (usage == 0xE1) { d->shift_left = down; return; }\n    if (usage == 0xE5) { d->shift_right = down; return; }\n    if (usage == 0xE3) { d->cmd_left = down; return; }\n    if (usage == 0xE7) { d->cmd_right = down; return; }\n    if (down && (d->cmd_left || d->cmd_right)) return;   // ignore Command shortcuts\n",
+          "new": "                                 !nt_lego_pc_brake_chord((unsigned)code))) return;\n        }\n    }\n    if (usage == 0xE1) d->shift_left = down;\n    if (usage == 0xE5) d->shift_right = down;\n    if (usage == 0xE3) { d->cmd_left = down; return; }\n    if (usage == 0xE7) { d->cmd_right = down; return; }\n    if (down && (d->cmd_left || d->cmd_right)) return;   // ignore Command shortcuts\n"
+        }
+      ]
+    },
+    {
+      "file": "dm/host/tests/t_kbd_hid_mac.m",
+      "replacements": [
+        {
+          "old": "        send_key(kb2, 0xE1, 0);\n        assert(g_tax[0][2] == 0);\n\n        // A modifier key with a function: right Option holds ZR, and Shift with a function still turns the arrows into the right stick\n        key_map_parse(&g_tkeys, \"ZR=61,ZL=56\");\n        send_key(kb2, 0xE6, 1);   // Right Option -> ZR\n",
+          "new": "        send_key(kb2, 0xE1, 0);\n        assert(g_tax[0][2] == 0);\n\n        key_map saved_map = g_tkeys;\n        // A modifier key with a function: right Option holds ZR, and Shift with a function still turns the arrows into the right stick\n        key_map_parse(&g_tkeys, \"ZR=61,ZL=56\");\n        send_key(kb2, 0xE6, 1);   // Right Option -> ZR\n"
+        },
+        {
+          "old": "        send_key(kb2, 0xE1, 0);\n        send_key(kb2, 0xE3, 0);\n        assert(g_tbtn[0] == 0);\n        key_map_default(&g_tkeys);\n\n        g_test_lego_vehicle_hints = true;\n        send_key(kb2, 0x1A, 1);   // W with a supported guest: tag for the HID router\n",
+          "new": "        send_key(kb2, 0xE1, 0);\n        send_key(kb2, 0xE3, 0);\n        assert(g_tbtn[0] == 0);\n        g_tkeys = saved_map;\n\n        g_test_lego_vehicle_hints = true;\n        send_key(kb2, 0x1A, 1);   // W with a supported guest: tag for the HID router\n"
+        }
+      ]
+    }
+  ]
+}

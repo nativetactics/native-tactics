@@ -71,9 +71,21 @@ enum Keys {
     static func verify(_ r: inout KeysReport, against sample: String?, enginePathOverride: String? = nil) {
         guard r.ok, let sample,
               let j = Inspector.run(["keys", sample], keys: r.path, enginePathOverride: enginePathOverride) else { return }
-        if let c = j["nca_check"] as? String {
-            r.ncaCheck = c == "ok" ? "OK" : c
-            if c != "ok" { r.problems.append(c) }
+        if let c = j["nca_check"] as? String { applyCheck(c, to: &r) }
+    }
+
+    static func applyCheck(_ check: String, to report: inout KeysReport) {
+        switch check {
+        case "ok": report.ncaCheck = "OK"
+        case "sample-plain":
+            report.ncaCheck = L.t("plain header, keys not tested", "открытый заголовок, проверка ключей не выполнена")
+        case "sample-invalid":
+            report.ncaCheck = L.t("invalid sample, check the package", "образец недоступен, проверьте пакет")
+        default:
+            let issue = L.t("NCA header validation failed. Check the sample and keys.",
+                            "Не удалось проверить заголовок NCA. Проверьте образец и ключи.")
+            report.ncaCheck = issue
+            report.problems.append(issue)
         }
     }
 

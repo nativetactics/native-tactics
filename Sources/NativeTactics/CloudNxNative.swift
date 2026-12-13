@@ -21,8 +21,9 @@ extension CloudSync {
         nxNativeSavesBase().appendingPathComponent(id, isDirectory: true)
     }
 
-    private static func verifyNxNative(_ manifest: CloudManifest, _ files: [String: Data]) throws {
+    static func verifyNxNative(_ manifest: CloudManifest, _ files: [String: Data]) throws {
         guard manifest.schema == 1, manifest.files.count == files.count else { throw CloudError.invalid }
+        try SavePathIndex.validate(files)
         for (name, f) in manifest.files {
             guard CloudGate.nxSaveName(name), let d = files[name], d.count == f.size, hash(d) == f.sha256, f.mtime.isFinite else {
                 throw CloudError.invalid
@@ -33,6 +34,7 @@ extension CloudSync {
     static func snapshotNxNativeFD(dirFD: Int32, dirURL: URL, isLocal: Bool,
                                   preserveLocalOnlyTo stageFD: Int32? = nil) throws -> (CloudManifest, [String: Data]) {
         var manifest = CloudManifest(device: device, timestamp: now()), files: [String: Data] = [:]
+        var paths = SavePathIndex()
         var totalBytes = 0
 
         func preserve(_ relative: String, fd: Int32, name: String) throws {
@@ -88,6 +90,7 @@ extension CloudSync {
                     guard CloudGate.nxPayload(data, relative: relative), CloudGate.payload(data, relative: cloudRel) else {
                         throw CloudError.invalid
                     }
+                    try paths.insert(relative)
                     files[relative] = data
                     let mtime = Double(st.st_mtimespec.tv_sec) + Double(st.st_mtimespec.tv_nsec) / 1_000_000_000.0
                     manifest.files[relative] = CloudFile(size: data.count, mtime: mtime, sha256: hash(data))

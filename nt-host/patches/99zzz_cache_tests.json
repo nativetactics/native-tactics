@@ -1,0 +1,42 @@
+{
+  "file": "dm/tools/tests/test_shader_toolchain_cache.py",
+  "description": "Load cache helpers in the isolated restore and progress tests and close every temporary database before cleanup.",
+  "replacements": [
+    {
+      "old": "names = {'tool_fingerprint', 'shader_key',",
+      "new": "names = {'_nt_cache_dir', '_nt_cache_write', 'tool_fingerprint', 'shader_key',"
+    },
+    {
+      "old": "names = {'label_dir', 'stage_dir', 'publish_library', 'owned_output'}",
+      "new": "names = {'_nt_cache_dir', 'label_dir', 'stage_dir', 'publish_library', 'owned_output'}"
+    },
+    {
+      "old": "                       BF_WANT=set(), STORE=shader_cache.Store(root / 'cas.db'), out=str(root / 'out'),",
+      "new": "                       BF_WANT=set(), STORE=_nt_test_store(self, root / 'cas.db'), out=str(root / 'out'),"
+    },
+    {
+      "old": "            self.cache = dmsh_mtlcache.Cache(shader_cache.Store(self.root / 'cas.db'), {'mac': ('macosx', 'flags', compile_current)}, str(self.root))",
+      "new": "            self.cache = dmsh_mtlcache.Cache(_nt_test_store(self, self.root / 'cas.db'), {'mac': ('macosx', 'flags', compile_current)}, str(self.root))"
+    },
+    {
+      "old": "                self.cache.store = shader_cache.Store(self.root / f'cas-{identity}.db')",
+      "new": "                self.cache.store = _nt_test_store(self, self.root / f'cas-{identity}.db')"
+    },
+    {
+      "old": "                self.cache.store = shader_cache.Store(self.root / f'cas{side}.db'); self.cache.stats.clear()",
+      "new": "                self.cache.store = _nt_test_store(self, self.root / f'cas{side}.db'); self.cache.stats.clear()"
+    },
+    {
+      "old": "        ios = self.root / 'ios-old'; ios.mkdir()\n        def compile_current(msl, air, lib): Path(lib).write_bytes(b'TESTED ' + Path(msl).read_bytes())\n        with mock.patch.object(dmsh_mtlcache, 'compiler_id', return_value='tested compiler and SDK'):\n            cache = dmsh_mtlcache.Cache(shader_cache.Store(self.root / 'cas-ios.db'), {'ios': ('iphoneos', 'flags', compile_current)}, str(self.root))",
+      "new": "        ios = self.root / 'ios-old'; ios.mkdir()\n        def compile_current(msl, air, lib): Path(lib).write_bytes(b'TESTED ' + Path(msl).read_bytes())\n        with mock.patch.object(dmsh_mtlcache, 'compiler_id', return_value='tested compiler and SDK'):\n            cache = dmsh_mtlcache.Cache(_nt_test_store(self, self.root / 'cas-ios.db'), {'ios': ('iphoneos', 'flags', compile_current)}, str(self.root))"
+    },
+    {
+      "old": "            Path(lib).write_bytes(b'TESTED ' + Path(msl).read_bytes())\n\n        with mock.patch.object(dmsh_mtlcache, 'compiler_id', return_value='tested compiler and SDK'):\n            cache = dmsh_mtlcache.Cache(shader_cache.Store(self.root / 'cas-ios.db'), {'ios': ('iphoneos', 'flags', compile_current)}, str(self.root))",
+      "new": "            Path(lib).write_bytes(b'TESTED ' + Path(msl).read_bytes())\n\n        with mock.patch.object(dmsh_mtlcache, 'compiler_id', return_value='tested compiler and SDK'):\n            cache = dmsh_mtlcache.Cache(_nt_test_store(self, self.root / 'cas-ios.db'), {'ios': ('iphoneos', 'flags', compile_current)}, str(self.root))"
+    },
+    {
+      "old": "class ShaderCache(unittest.TestCase):",
+      "new": "def _nt_test_store(case, path):\n    store = shader_cache.Store(path)\n    case.addCleanup(store.close)\n    return store\n\n\nclass ShaderCache(unittest.TestCase):"
+    }
+  ]
+}

@@ -1,0 +1,30 @@
+{
+  "description": "Check direct and indirect mesh groups at zero, block edges and multiple blocks using per-pixel depths and occlusion counts.",
+  "additional_files": [
+    {
+      "file": "dm/gfx/tests/t_mesh_first_use.m",
+      "replacements": [
+        {
+          "old": "enum { GW = 64, GH = 48, N = GW * GH, FIRST = 5 };",
+          "new": "enum { GW = 64, GH = 48, N = GW * GH };\n        _Static_assert(DMSH_MESH_GRID == 1024, \"keep test MSL in sync with block size\");\n        static const uint32_t cases[][2] = {{0, 17}, {1, 21}, {DMSH_MESH_GRID-1, 11}, {DMSH_MESH_GRID, 15}, {DMSH_MESH_GRID+1, 7}, {N, 5}};\n        float ref[N];\n        P(nvnDepthStencilStateSetDepthFunc)(&ds, NVN_DEPTH_FUNC_ALWAYS);"
+        },
+        {
+          "old": "rec[0] = N; rec[1] = FIRST;",
+          "new": "rec[0] = 2; rec[1] = 29;   // decoy at the buffer's start\n        for (unsigned j = 0; j < sizeof cases / sizeof *cases; ++j) memcpy(rec + 8 + 4*j, cases[j], 8);"
+        },
+        {
+          "old": "        for (int ind = 0; ind < 2; ind++) {\n            printf(\"mesh only, %d workgroups from %d, %s\\n\", N, FIRST, ind ? \"indirect\" : \"direct\");",
+          "new": "        for (unsigned j = 0; j < sizeof cases / sizeof *cases; ++j) for (int ind = 0; ind < 2; ind++) {\n            const unsigned count = cases[j][0], first = cases[j][1];\n            const NVNbufferAddress base = P(nvnMemoryPoolGetBufferAddress)(&rp);\n            uint64_t *samples = (uint64_t *)(rec + 1024 + 8 * (2*j + ind));\n            *samples = UINT64_MAX;"
+        },
+        {
+          "old": "            if (ind) drawi(&command, P(nvnMemoryPoolGetBufferAddress)(&rp)); else draw(&command, FIRST, N);",
+          "new": "            // The shader emits one triangle covering one pixel per group, no MSAA, depth always passes.\n            P(nvnCommandBufferResetCounter)(&command, NVN_COUNTER_TYPE_SAMPLES_PASSED);\n            if (ind) drawi(&command, base + (8 + 4*j) * sizeof(*rec)); else draw(&command, first, count);\n            P(nvnCommandBufferReportCounter)(&command, NVN_COUNTER_TYPE_SAMPLES_PASSED, base + ((uint8_t *)samples - (uint8_t *)rec));"
+        },
+        {
+          "old": "            const float *z = pixels.contents; int good = 1, missing = 0;\n            for (int p = 0; p < N; p++) { uint32_t wg = p < FIRST ? p + N : p; int ok = z[p] == (float)(wg + 1) / 8192.0f; good &= ok; missing += z[p] == 1.0f; }\n            if (!good) { fprintf(stderr, \"%d of %d pixels not drawn\\n\", missing, N);\n                for (int p = 0, shown = 0; p < N && shown < 6; p++) { uint32_t wg = p < FIRST ? p + N : p; if (z[p] != (float)(wg + 1) / 8192.0f) { shown++; fprintf(stderr, \"  pixel %d (%d,%d): %.7f = number %.1f, expected %u\\n\", p, p % GW, p / GW, z[p], z[p] * 8192.0f - 1, wg); } } }\n            CHECK(good, ind ? \"an indirect draw past the mesh grid's limit draws every workgroup at its number\" : \"a direct draw past the mesh grid's limit draws every workgroup at its number\");\n",
+          "new": "            const float *z = pixels.contents;\n            unsigned bad = 0, hit = 0;\n            for (unsigned p = 0; p < N; p++) {\n                unsigned wg = p < first ? p + N : p;\n                float expected = wg < first + count ? (float)(wg + 1) / 8192.0f : 1.0f;\n                bad += z[p] != expected;\n                hit += z[p] != 1.0f;\n            }\n            if (!ind) memcpy(ref, z, sizeof ref);\n            int same = !memcmp(ref, z, sizeof ref);\n            printf(\"mesh %s count=%u first=%u samples=%llu pixels=%u bad=%u same=%d\\n\",\n                   ind ? \"indirect\" : \"direct\", count, first, (unsigned long long)*samples, hit, bad, same);\n            CHECK(!bad && hit == count, \"each workgroup emits one triangle at its number, others untouched\");\n            CHECK(*samples == count, \"one passing sample per triangle, including zero and partial blocks\");\n            if (ind) CHECK(same, \"direct and indirect depth images agree byte for byte\");\n"
+        }
+      ]
+    }
+  ]
+}

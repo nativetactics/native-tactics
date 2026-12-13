@@ -1,0 +1,65 @@
+{
+  "file": "dm/gfx/vk/hle_vk.m",
+  "replacements": [
+    {
+      "old": "int col[8], res[8], depth; };",
+      "new": "int col[8], res[8], depth; VkRenderPass next; };"
+    },
+    {
+      "old": "VK(vkCreateRenderPass, VkResult, VkDevice d, const VkRenderPassCreateInfo *ci, const VkAllocationCallbacks *a, VkRenderPass *out) {",
+      "new": "// Only the two-color producer/consumer case. Keep warnings for layouts that need other dependency handling.\nstatic int nt_color_pair(const VkRenderPassCreateInfo *ci) {\n    if (ci->subpassCount != 2 || ci->attachmentCount != 2 || !ci->pSubpasses || !ci->pAttachments || ci->pNext) return 0;\n    const VkSubpassDescription *a = ci->pSubpasses, *b = a + 1;\n    for (unsigned i = 0; i < 2; i++) {\n        const VkSubpassDescription *p = a + i;\n        if (p->pipelineBindPoint != VK_PIPELINE_BIND_POINT_GRAPHICS || p->colorAttachmentCount != 1 || !p->pColorAttachments ||\n            p->pColorAttachments->attachment >= 2 || p->pResolveAttachments || p->pDepthStencilAttachment ||\n            p->preserveAttachmentCount || ci->pAttachments[i].samples != VK_SAMPLE_COUNT_1_BIT ||\n            (ci->pAttachments[i].flags & VK_ATTACHMENT_DESCRIPTION_MAY_ALIAS_BIT)) return 0;\n    }\n    return !a->inputAttachmentCount && b->inputAttachmentCount == 1 && b->pInputAttachments &&\n           b->pInputAttachments->attachment == a->pColorAttachments->attachment &&\n           a->pColorAttachments->attachment != b->pColorAttachments->attachment;\n}\nVK(vkCreateRenderPass, VkResult, VkDevice d, const VkRenderPassCreateInfo *ci, const VkAllocationCallbacks *a, VkRenderPass *out) {"
+    },
+    {
+      "old": "    if (ci->subpassCount > 1) RED1(",
+      "new": "    int pair = nt_color_pair(ci);\n    if (!pair && ci->subpassCount > 1) RED1("
+    },
+    {
+      "old": "VkRenderPass rp = zalloc(sizeof *rp);",
+      "new": "VkRenderPass rp = zalloc((pair ? 2 : 1) * sizeof *rp);"
+    },
+    {
+      "old": "    if (sp->inputAttachmentCount) RED1(\"input attachments not implemented\");",
+      "new": "    if (sp->inputAttachmentCount) RED1(\"input attachments not implemented\");\n    if (pair) {\n        rp[1] = *rp;\n        rp[1].col[0] = (int)ci->pSubpasses[1].pColorAttachments[0].attachment;\n        rp->next = rp + 1;\n        // A DONT_CARE final store still has to make the value visible to subpass 1.\n        rp->att[rp->col[0]].store = VK_ATTACHMENT_STORE_OP_STORE;\n    }"
+    },
+    {
+      "old": "        if (ci->subpass) RED1(",
+      "new": "        if (ci->subpass == 1 && rp && rp->next) rp = rp->next;\n        else if (ci->subpass) RED1("
+    },
+    {
+      "old": "C_VPC, C_SCC, C_EDS };",
+      "new": "C_VPC, C_SCC, C_EDS, C_NEXT_SP };"
+    },
+    {
+      "old": "VK(vkCmdNextSubpass, void, VkCommandBuffer cb, VkSubpassContents sc) { (void)cb; (void)sc; RED1(\"render passes with several subpasses not implemented: the next subpass draws into the first one's attachments\"); }",
+      "new": "VK(vkCmdNextSubpass, void, VkCommandBuffer cb, VkSubpassContents sc) { (void)sc; rec(cb, C_NEXT_SP, 0); }"
+    },
+    {
+      "old": "    MTLRenderPassDescriptor *rpd; const fmt_t *rt_color[8]; MTLStoreAction st_col[8], st_d, st_s; int cut;",
+      "new": "    MTLRenderPassDescriptor *rpd; const fmt_t *rt_color[8]; MTLStoreAction st_col[8], st_d, st_s; int cut;\n    const c_brp *pair_begin;   // recorded command lives for the whole replay"
+    },
+    {
+      "old": "static void begin_rp(rs_t *s, const c_brp *c) {",
+      "new": "static void begin_rp(rs_t *s, const c_brp *c, VkRenderPass rp) {"
+    },
+    {
+      "old": "    VkRenderPass rp = c->rp; VkFramebuffer fb = c->fb;",
+      "new": "    VkFramebuffer fb = c->fb;"
+    },
+    {
+      "old": "            case C_BRP: begin_rp(s, c); break;\n            case C_ERP: end_rp(s, 1);",
+      "new": "            case C_BRP: {\n                const c_brp *x = c;\n                s->pair_begin = x->rp->next ? x : NULL;\n                begin_rp(s, x, x->rp); break;\n            }\n            case C_NEXT_SP: {\n                const c_brp *x = s->pair_begin;\n                if (x) { s->pair_begin = NULL; begin_rp(s, x, x->rp->next); }\n                else RED1(\"vkCmdNextSubpass: unsupported subpass layout\");\n                break;\n            }\n            case C_ERP: s->pair_begin = NULL; end_rp(s, 1);"
+    }
+  ],
+  "description": "Replay two single-sample color subpasses when pass 2 reads pass 1 through a distinct attachment. Collect runtime SPIR-V input descriptors as Metal texture bindings.",
+  "additional_files": [
+    {
+      "file": "dm/gfx/vk/vk_spirv.cpp",
+      "replacements": [
+        {
+          "old": "        !collect_resources(comp, sr.separate_images, 't', by_pair, err) ||",
+          "new": "        !collect_resources(comp, sr.separate_images, 't', by_pair, err) ||\n        !collect_resources(comp, sr.subpass_inputs, 't', by_pair, err) ||"
+        }
+      ]
+    }
+  ]
+}

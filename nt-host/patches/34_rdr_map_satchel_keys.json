@@ -16,7 +16,7 @@
       "replacements": [
         {
           "old": "#include \"nt_rdr_wheel_map.h\"\n",
-          "new": "#include \"nt_rdr_wheel_map.h\"\n#include \"nt_rdr_pc_keys.h\"\n"
+          "new": "#include \"nt_rdr_wheel_map.h\"\n#include \"nt_rdr_pc_keys.h\"\n#include \"nt_rdr_prompts.h\"\n"
         },
         {
           "old": "        if (nt_rdr_map_waypoint_click(now_ns())) b |= DM_BTN_A;\n",

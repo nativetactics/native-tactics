@@ -1,0 +1,56 @@
+{
+  "file": "dm/host/loader.c",
+  "replacements": [
+    {
+      "old": "#include \"nt_game_title.h\"\n#include <TargetConditionals.h>\n#if TARGET_OS_OSX\n#define NT_RDR_MOUSE_OWNER 1\n#include \"nt_rdr_mouse.h\"\n#include \"nt_rdr_control.h\"\n",
+      "new": "#include \"nt_game_title.h\"\n#include <TargetConditionals.h>\n#if TARGET_OS_OSX\n#include \"nt_lego_ps.h\"\n#define NT_RDR_MOUSE_OWNER 1\n#include \"nt_rdr_mouse.h\"\n#include \"nt_rdr_control.h\"\n"
+    },
+    {
+      "old": "static void map_image(module_t *m, const char *dir) {\n    char path[1024]; snprintf(path, sizeof path, \"%s/%s.patched.bin\", dir, m->name);\n    size_t sz; uint8_t *raw = slurp(path, &sz);\n    if (m->patch_off < 0) {\n        // Patch area before the base: file = the first part of the image (text + ro + data) + patch area; bss and the key page are anonymous zero pages. The gap from the patch area's end to the base is left inaccessible (PROT_NONE)\n        // With a back patch area (patch_nso.py TWO) the file ends with it, BACK_LEN bytes, copied to BACK_OFF in the image\n",
+      "new": "static void map_image(module_t *m, const char *dir) {\n    char path[1024]; snprintf(path, sizeof path, \"%s/%s.patched.bin\", dir, m->name);\n    size_t sz; uint8_t *raw = slurp(path, &sz);\n#if TARGET_OS_OSX\n    switch (nt_lego_pc_input_select(raw, sz, DM_GAME_ID, m->name, m->build_id, getenv(\"DM_LEGO_PROMPTS\"))) {\n    case NT_LEGO_PC_OK: LOG(\"LEGO City: PC input enabled\"); break;\n    case NT_LEGO_PC_MISMATCH: LOG(\"LEGO City: PC input requires the verified Mac module\"); break;\n    default: break;\n    }\n    switch (nt_lego_ps_apply(raw, sz, DM_GAME_ID, m->name, m->build_id, getenv(\"DM_LEGO_PROMPTS\"))) {\n    case NT_LEGO_PS_OK: LOG(\"LEGO City: PlayStation menu profile active\"); break;\n    case NT_LEGO_PS_MISMATCH: LOG(\"LEGO City: unsupported module for PlayStation menu profile; left unchanged\"); break;\n    default: break;\n    }\n#endif\n    if (m->patch_off < 0) {\n        // Patch area before the base: file = the first part of the image (text + ro + data) + patch area; bss and the key page are anonymous zero pages. The gap from the patch area's end to the base is left inaccessible (PROT_NONE)\n        // With a back patch area (patch_nso.py TWO) the file ends with it, BACK_LEN bytes, copied to BACK_OFF in the image\n"
+    }
+  ],
+  "copy_into": [
+    {
+      "src": "headers/nt_lego_ps.h",
+      "dst": "dm/host/nt_lego_ps.h"
+    },
+    {
+      "src": "tests/test_lego_ps.c",
+      "dst": "dm/host/tests/test_lego_ps.c"
+    }
+  ],
+  "additional_files": [
+    {
+      "file": "dm/games/settings.py",
+      "replacements": [
+        {
+          "old": "            can = table[need]\n            if can is not None and want not in can: sys.exit(f'settings.tsv:{n}: needs a value {need} never takes: {want} (it takes {\", \".join(sorted(can))})')\n        if not shown(cond, n): continue\n        if var in ('DM_NARUTO_PROMPTS', 'DM_NARUTO_CONFIRM') and g.id not in ('01005A20190A6000', '0100D2D0190A4000'): continue\n        if var == 'DM_XCOM_MOUSE' and g.id not in ('0100D0B00FB74000', '0100D0B00FB74001', '0100D0B00FB74002'): continue\n        if var in ('DM_SB_QUALITY', 'DM_SB_CLEAN_PP') and g.id != '0400341027E14000': continue\n",
+          "new": "            can = table[need]\n            if can is not None and want not in can: sys.exit(f'settings.tsv:{n}: needs a value {need} never takes: {want} (it takes {\", \".join(sorted(can))})')\n        if not shown(cond, n): continue\n        if var == 'DM_LEGO_PROMPTS':\n            from hashlib import sha256\n            root = Path(patched)\n            main = root / 'main.patched.bin'\n            if keys.get('BUILD_ID') != '32c590b06495654696eb5f2bdfadddd0' or not main.is_file():\n                continue\n            from runpy import run_path\n            profile = run_path(str(HERE / g.id / 'patches.py'))\n            lego_main = sha256(main.read_bytes()).hexdigest()\n            if lego_main == profile['STOCK_MAIN_SHA']:\n                values = 'stock=Original,ps=PlayStation'\n            elif lego_main not in profile['MAC_PC_SETTINGS_DIGESTS']:\n                continue\n        if var in ('DM_NARUTO_PROMPTS', 'DM_NARUTO_CONFIRM') and g.id not in ('01005A20190A6000', '0100D2D0190A4000'): continue\n        if var == 'DM_XCOM_MOUSE' and g.id not in ('0100D0B00FB74000', '0100D0B00FB74001', '0100D0B00FB74002'): continue\n        if var in ('DM_SB_QUALITY', 'DM_SB_CLEAN_PP') and g.id != '0400341027E14000': continue\n"
+        }
+      ]
+    },
+    {
+      "file": "dm/games/settings.tsv",
+      "replacements": [
+        {
+          "old": "DM_RUMBLE_MIN\trange\t0:0.9:0.05\t0\talways\tControls\tRumble cutoff\nDM_PAD_PRESS_TO_JOIN\ttoggle\t-\t0\talways\tControls\tPress a button to join\nDM_PAD_LETTERS\ttoggle\t-\t0\talways\tControls\tButtons by letter\nDM_KBD_PLAYER\tchoice\tdefault=Shared,separate=Separate,each=Per keyboard\tdefault\tplatform:mac\tControls\tKeyboard mode\tShared: All keyboards and the first controller play as one player. Separate: All keyboards share one separate player, joining on their first mapped key press. Per keyboard: Each physical keyboard joins as its own player on its first mapped key press. Combine with Press a button to join to choose player order across keyboards and controllers. Per keyboard requires macOS Input Monitoring (applied after restarting the app; uses Separate until granted).\nDM_PAD_BACKGROUND\ttoggle\t-\t0\tplatform:mac\tControls\tControllers in the background\tControllers keep playing the game while another window is in front. The keyboard and the mouse still stop.\nDM_STICK_DEADZONE_L\tchoice\tdefault=Default,0=Off,5=5%,10=10%,15=15%,20=20%,25=25%,30=30%,40=40%,50=50%\tdefault\talways\tControls\tLeft stick dead zone\n",
+          "new": "DM_RUMBLE_MIN\trange\t0:0.9:0.05\t0\talways\tControls\tRumble cutoff\nDM_PAD_PRESS_TO_JOIN\ttoggle\t-\t0\talways\tControls\tPress a button to join\nDM_PAD_LETTERS\ttoggle\t-\t0\talways\tControls\tButtons by letter\nDM_LEGO_PROMPTS\tchoice\tstock=Original,ps=PlayStation,pc=Keyboard and Mouse\tstock\tplatform:mac&DM_GAME_ID==010085500130A000\tControls\tControls and prompts\tChoose the input layout and matching on-screen prompts.\nDM_KBD_PLAYER\tchoice\tdefault=Shared,separate=Separate,each=Per keyboard\tdefault\tplatform:mac\tControls\tKeyboard mode\tShared: All keyboards and the first controller play as one player. Separate: All keyboards share one separate player, joining on their first mapped key press. Per keyboard: Each physical keyboard joins as its own player on its first mapped key press. Combine with Press a button to join to choose player order across keyboards and controllers. Per keyboard requires macOS Input Monitoring (applied after restarting the app; uses Separate until granted).\nDM_PAD_BACKGROUND\ttoggle\t-\t0\tplatform:mac\tControls\tControllers in the background\tControllers keep playing the game while another window is in front. The keyboard and the mouse still stop.\nDM_STICK_DEADZONE_L\tchoice\tdefault=Default,0=Off,5=5%,10=10%,15=15%,20=20%,25=25%,30=30%,40=40%,50=50%\tdefault\talways\tControls\tLeft stick dead zone\n"
+        }
+      ]
+    },
+    {
+      "file": "scripts/build_ipa_from_nsp.py",
+      "replacements": [
+        {
+          "old": "        eff_pools = ''\n    exefs_files, exefs_entries = exefs_patch.folder_fingerprint_inputs(env.get('DM_EXEFS_PATCHES'))\n    key = fingerprint(('files', [repo / 'dm/tools' / f for f in ('patch_nso.py', 'exefs_patch.py', 'jump_solver.py', 'nso.py', 'mod_layout.py', 'nso_code.py', 'nso_asm.py', 'nso_syms.py', 'nso_match.py', 'ue_cvar.py', 'ue_malloc.py', 'ue_region.py', 'ue_ring.py', 'snowdrop_pools.py', 'monolith_region.py', 'loader_census.py', 'fps_target.py', 'monolith_fps.py', 'ue_fixed_rate.py', 'unity_fps.py', 'unity_bucket.py')] + patch_files(repo, exe_dir, mods, env.get('DM_GAME'), env=env) + list(src.values()) + ([manifest] if manifest.is_file() else []) + [repo / 'dm/games/game.py']), names, capstone.__version__,\n                      {k: env.get(k) for k in ('DM_PATCH_FRONT', 'DM_GAME', 'DM_EXEFS_PATCHES', 'DM_SNOWDROP_POOLS', 'DM_GAMES_DIR', 'DM_GAMES_FIRST', 'DM_MARIO_1440P')}, own,\n                      ('files', exefs_files), exefs_entries, {'eff_snowdrop_pools': eff_pools})\n    if rewrite_outputs_complete(out, names, manifest.is_file()) and reused(kf, key) is not None:\n        PROG.end(f'{\", \".join(mods)}{f\" and {len(nros)} NROs\" if nros else \"\"}, reused (inputs unchanged)')\n        return g\n",
+          "new": "        eff_pools = ''\n    exefs_files, exefs_entries = exefs_patch.folder_fingerprint_inputs(env.get('DM_EXEFS_PATCHES'))\n    key = fingerprint(('files', [repo / 'dm/tools' / f for f in ('patch_nso.py', 'exefs_patch.py', 'jump_solver.py', 'nso.py', 'mod_layout.py', 'nso_code.py', 'nso_asm.py', 'nso_syms.py', 'nso_match.py', 'ue_cvar.py', 'ue_malloc.py', 'ue_region.py', 'ue_ring.py', 'snowdrop_pools.py', 'monolith_region.py', 'loader_census.py', 'fps_target.py', 'monolith_fps.py', 'ue_fixed_rate.py', 'unity_fps.py', 'unity_bucket.py')] + patch_files(repo, exe_dir, mods, env.get('DM_GAME'), env=env) + list(src.values()) + ([manifest] if manifest.is_file() else []) + [repo / 'dm/games/game.py']), names, capstone.__version__,\n                      {k: env.get(k) for k in ('DM_PATCH_FRONT', 'DM_GAME', 'DM_EXEFS_PATCHES', 'DM_SNOWDROP_POOLS', 'DM_GAMES_DIR', 'DM_GAMES_FIRST', 'DM_MARIO_1440P')}, own, ('files', exefs_files), exefs_entries, {'eff_snowdrop_pools': eff_pools})\n\n    pack_lego_pc = g.id == '010085500130A000' and env.get('DM_PLATFORM') == 'mac-app'\n    if pack_lego_pc:\n        key = fingerprint(key, 'lego-macos-pc-input')\n    if rewrite_outputs_complete(out, names, manifest.is_file()) and reused(kf, key) is not None:\n        PROG.end(f'{\", \".join(mods)}{f\" and {len(nros)} NROs\" if nros else \"\"}, reused (inputs unchanged)')\n        return g\n"
+        },
+        {
+          "old": "    if missing:\n        PROG.end(ok=False)\n        raise BuildError(f'patch_nso.py finished without expected outputs: {\", \".join(missing)}')\n    rmtree(kf); swap_in(tmp, out); kf.write_text(f'{key}\\n')\n    PROG.end(', '.join(mods) + (f' and {len(nros)} NROs' if nros else ''))\n    return g\n",
+          "new": "    if missing:\n        PROG.end(ok=False)\n        raise BuildError(f'patch_nso.py finished without expected outputs: {\", \".join(missing)}')\n    if pack_lego_pc and 'main' in names:\n        from runpy import run_path\n        profile = repo / 'dm/games/010085500130A000/patches.py'\n        try:\n            if run_path(str(profile))['pack_mac_pc_main'](tmp / 'main.patched.bin'):\n                say('LEGO City: packaged optional Mac keyboard and mouse controls')\n        except (OSError, ValueError) as e:\n            PROG.end(ok=False)\n            raise BuildError(str(e)) from e\n    rmtree(kf); swap_in(tmp, out); kf.write_text(f'{key}\\n')\n    PROG.end(', '.join(mods) + (f' and {len(nros)} NROs' if nros else ''))\n    return g\n"
+        }
+      ]
+    }
+  ]
+}

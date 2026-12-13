@@ -1,0 +1,38 @@
+{
+  "description": "Check guest thread indices and affinity masks against GetInfo before shifting or allocating.",
+  "file": "dm/host/hle_thread.c",
+  "replacements": [
+    {
+      "old": "#define H_CUR_THREAD  0xFFFF8000u",
+      "new": "#define H_CUR_THREAD  0xFFFF8000u\n\n// Match GetInfo(I_CoreMask).\nstatic unsigned nt_thread_cores(void) { return dm_sdk_ounce() ? 6u : 3u; }"
+    },
+    {
+      "old": "    case 0x08: {  // CreateThread(\u2192w1 handle; x1 entry, x2 argument, x3 stack top, w4 priority, w5 core)",
+      "new": "    case 0x08: {  // CreateThread(\u2192w1 handle; x1 entry, x2 argument, x3 stack top, w4 priority, w5 core)\n        if ((int)regs[5] != -2 && (uint32_t)regs[5] >= nt_thread_cores()) {\n            regs[0] = R_OUT_OF_RANGE; return 1;\n        }"
+    },
+    {
+      "old": "        if (t) { int c = (int)regs[1], core = t->core; uint64_t mask = t->mask;",
+      "new": "        if (t) { int c = (int)regs[1], core = t->core; uint64_t mask = t->mask;\n            unsigned count = nt_thread_cores();\n            if (c != -2 && (c < -3 || c >= (int)count || !regs[2] || (regs[2] >> count) ||\n                            (c >= 0 && !(regs[2] & (1ull << c))))) {\n                g_unlock(); regs[0] = R_OUT_OF_RANGE; return 1;\n            }"
+    }
+  ],
+  "additional_files": [
+    {
+      "file": "dm/host/tests/t_system_event.c",
+      "replacements": [
+        {
+          "old": "#include \"../hle_thread.c\"",
+          "new": "#include \"../hle_thread.c\"\nint dm_sdk_ounce(void) { return 0; }  // test without loader.c"
+        }
+      ]
+    },
+    {
+      "file": "dm/host/tests/t_condvar_stub.c",
+      "replacements": [
+        {
+          "old": "#include \"../dm.h\"",
+          "new": "#include \"../dm.h\"\n__attribute__((weak)) int dm_sdk_ounce(void) { return 0; }  // test without loader.c"
+        }
+      ]
+    }
+  ]
+}

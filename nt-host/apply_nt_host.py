@@ -29,6 +29,34 @@ EXCLUDE_FROM_DERIVED = (
     ".git",
     "dm/host/gen",
 )
+_PRIVATE_SUFFIXES = (".keys", ".nsp", ".nsz", ".xci", ".xcz", ".nca", ".ncz", ".tik", ".nup")
+
+
+def _private_path(path: str) -> bool:
+    return any(part.lower().endswith(_PRIVATE_SUFFIXES) for part in path.split("/"))
+
+
+def _needs_filter(src: Path | str) -> bool:
+    # Check names before cp, without following directory links or opening files.
+    with os.scandir(src) as entries:
+        for item in entries:
+            if item.name.lower().endswith(_PRIVATE_SUFFIXES):
+                return True
+            if item.is_symlink() and _private_path(os.readlink(item.path)):
+                return True
+            if item.is_dir(follow_symlinks=False) and _needs_filter(item.path):
+                return True
+    return False
+
+
+def _ignore_private(folder, names, *, fallback):
+    ignored = set()
+    for name in names:
+        path = os.path.join(folder, name)
+        if ((fallback and name in (".git", "gen")) or name.lower().endswith(_PRIVATE_SUFFIXES)
+                or (os.path.islink(path) and _private_path(os.readlink(path)))):
+            ignored.add(name)
+    return ignored
 
 
 class PatchError(SystemExit):
@@ -79,8 +107,12 @@ def assert_separate_trees(src: Path, dst: Path) -> None:
 
 def _purge_excluded(dst: Path) -> None:
     for rel in EXCLUDE_FROM_DERIVED:
+        if any((dst / parent).is_symlink() for parent in reversed(Path(rel).parents) if parent.parts):
+            continue
         p = dst / rel
-        if p.is_dir():
+        if p.is_symlink():
+            p.unlink()
+        elif p.is_dir():
             shutil.rmtree(p, ignore_errors=True)
         elif p.exists():
             p.unlink()
@@ -98,8 +130,11 @@ def clone_tree(src: Path, dst: Path) -> None:
     dst.parent.mkdir(parents=True, exist_ok=True)
 
     if (src / ".git").exists():
+        # Exclude blobs at archive creation, including children of matching directories.
+        omit = [f":(exclude,glob,icase)**/*{suffix}{tail}"
+                for suffix in _PRIVATE_SUFFIXES for tail in ("", "/**")]
         arch = subprocess.run(
-            ["git", "archive", "--format=tar", "HEAD"],
+            ["git", "archive", "--format=tar", "HEAD", "--", ".", *omit],
             cwd=src,
             capture_output=True,
         )
@@ -111,7 +146,9 @@ def clone_tree(src: Path, dst: Path) -> None:
             )
         dst.mkdir(parents=True, exist_ok=True)
         with tarfile.open(fileobj=BytesIO(arch.stdout), mode="r:") as tf:
-            tf.extractall(dst)
+            members = (m for m in tf if not _private_path(m.name)
+                       and not ((m.issym() or m.islnk()) and _private_path(m.linkname)))
+            tf.extractall(dst, members=members)
         _purge_excluded(dst)
         sentinel = dst / "scripts" / "build_ipa_from_nsp.py"
         if not sentinel.is_file():
@@ -121,8 +158,9 @@ def clone_tree(src: Path, dst: Path) -> None:
             )
         return
 
-    r = subprocess.run(["cp", "-ac", str(src), str(dst)], capture_output=True, text=True)
-    if r.returncode != 0:
+    r = None if _needs_filter(src) else subprocess.run(
+        ["cp", "-ac", str(src), str(dst)], capture_output=True, text=True)
+    if r is None or r.returncode != 0:
         # Do not treat a partial tree as success just because a sentinel file appeared.
         if dst.exists():
             shutil.rmtree(dst, ignore_errors=True)
@@ -130,15 +168,17 @@ def clone_tree(src: Path, dst: Path) -> None:
             src,
             dst,
             symlinks=True,
-            ignore=shutil.ignore_patterns(".git", "gen"),
+            # Keep the original broad .git/gen ignore only for a failed cp.
+            ignore=lambda folder, names: _ignore_private(folder, names, fallback=r is not None),
             copy_function=shutil.copy2,
         )
-        # copytree ignore only matches directory *names*; also drop dm/host/gen explicitly.
         _purge_excluded(dst)
         sentinel = dst / "scripts" / "build_ipa_from_nsp.py"
         if not sentinel.is_file():
             if dst.exists():
                 shutil.rmtree(dst, ignore_errors=True)
+            if r is None:
+                raise PatchError(f"[nt-host] filtered copy produced incomplete tree (missing {sentinel})")
             raise PatchError(
                 f"[nt-host] copy failed (cp rc={r.returncode}): {r.stderr or r.stdout}"
             )
@@ -172,6 +212,13 @@ def load_patches() -> list[dict]:
     out = []
     for f in files:
         data = json.loads(f.read_text(encoding="utf-8"))
+        entries = [data, *data.get("additional_files", [])]
+        if any("edits" in entry or ("replacements" in entry and "file" not in entry) for entry in entries):
+            raise PatchError(f"[nt-host] unsupported patch schema in {f.name}")
+        if not data.get("copy_into") and not any(
+            x.get("file") and (x.get("create") or x.get("replacements")) for x in entries
+        ):
+            raise PatchError(f"[nt-host] no applicable operations in {f.name}")
         data["_patch_file"] = f.name
         out.append(data)
     return out
@@ -223,16 +270,23 @@ def apply_all(patches: list[dict]) -> list[tuple[str, str]]:
     return report
 
 
-def write_stamp(patch_report: list[tuple[str, str]]) -> None:
+def write_stamp(patch_report: list[tuple[str, str]], patches: list[dict]) -> None:
     lines = [
         f"upstream={subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=UPSTREAM, text=True).strip()}",
         "layer=nt-host-m6b",
     ]
     for name, digest in patch_report:
         lines.append(f"patch {name} sha256={digest}")
+    header_paths = set()
     for directory in (INCLUDE, HERE / "headers"):
         for header in sorted(directory.glob("*.h")):
-            lines.append(f"header {header.relative_to(HERE)} sha256={sha256_file(header)}")
+            path = header.relative_to(HERE).as_posix()
+            header_paths.add(path)
+            lines.append(f"header {path} sha256={sha256_file(header)}")
+    payload_paths = {"apply_nt_host.py"}
+    payload_paths.update(entry["src"] for patch in patches for entry in patch.get("copy_into", []))
+    for path in sorted(payload_paths - header_paths):
+        lines.append(f"payload {path} sha256={sha256_file(HERE / path)}")
     (DERIVED / ".nt-host-stamp").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
@@ -273,7 +327,7 @@ def main(argv: list[str] | None = None) -> int:
         clone_tree(UPSTREAM, stage)
         patches = load_patches()
         report = apply_all(patches)
-        write_stamp(report)
+        write_stamp(report, patches)
         if not (stage / ".nt-host-stamp").is_file():
             raise PatchError("[nt-host] missing .nt-host-stamp after staging")
 

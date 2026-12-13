@@ -1,0 +1,18 @@
+{
+  "file": "dm/gfx/nvn/nvn_mtl.m",
+  "description": "DM_NVN_CPUPROF=every:N samples CPU timing only on positive frame multiples of N. Preserve independent GPU, creation and stall diagnostics.",
+  "replacements": [
+    {
+      "old": "\nstatic _Atomic uint64_t g_cur_frame;\nstatic uint64_t g_alloc_frame,",
+      "new": "\nstatic uint64_t g_alloc_frame,"
+    },
+    {
+      "old": "static int cp_on(void) { static _Thread_local int on = -1; if (on < 0) { const char *e = getenv(\"DM_NVN_CPUPROF\"); on = e && atoi(e); } return on; }",
+      "new": "static _Atomic uint64_t g_cur_frame;\nstatic _Thread_local uint64_t g_cp_every;\n// Match GPUPROF's positive frame indices without enabling any GPU profiling.\n// Invalid or overflowing periods are off, never \"sample all\".\nstatic uint64_t nt_cp_period(const char *p) {\n    uint64_t n = 0;\n    for (; *p; ++p) {\n        if (*p < '0' || *p > '9') return 0;\n        unsigned d = (unsigned)(*p - '0');\n        if (n > (UINT64_MAX - d) / 10) return 0;\n        n = n * 10 + d;\n    }\n    return n;\n}\nstatic int cp_on(void) {\n    static _Thread_local int on = -1;\n    if (on < 0) {\n        const char *e = getenv(\"DM_NVN_CPUPROF\");\n        if (e && !strncmp(e, \"every:\", 6)) {\n            g_cp_every = nt_cp_period(e + 6);\n            on = g_cp_every != 0;\n        } else on = e && atoi(e);\n    }\n    if (!on || !g_cp_every) return on;\n    uint64_t f = atomic_load_explicit(&g_cur_frame, memory_order_relaxed);\n    return f && f % g_cp_every == 0;\n}"
+    },
+    {
+      "old": "    MLOG(\"[cpuprof] inclusive phases over %.2f s (nested phases overlap):%s\", (now - g_cp_last) / 1e9, line);",
+      "new": "    if (g_cp_every)\n        MLOG(\"[cpuprof] sampled every %llu frames over %.2f s (unscaled, nested phases overlap):%s\",\n             (unsigned long long)g_cp_every, (now - g_cp_last) / 1e9, line);\n    else MLOG(\"[cpuprof] inclusive phases over %.2f s (nested phases overlap):%s\", (now - g_cp_last) / 1e9, line);"
+    }
+  ]
+}

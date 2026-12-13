@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Native Tactics: problem report collector (Claude, 2026-11-07).
+# Native Tactics problem report collector.
 # Builds one zip on the Desktop with what is needed to look into a player's problem: a crash, a freeze, or something
 # that "just does not work" (mouse, keyboard, gamepad) without any error. Plain macOS tools only (no Python needed).
 #

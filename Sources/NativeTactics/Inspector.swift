@@ -91,7 +91,7 @@ enum GameFolder {
             if items.level == 1 { top.append(item.path) }
             else { nested.append(item.path) }
         }
-        return top.sorted() + nested.sorted()
+        return PackageIdentity.unique(top.sorted() + nested.sorted())
     }
     static func scan(_ path: String, keys: String, enginePathOverride: String? = nil) -> (base: GameInfo?, update: GameInfo?, dlc: [GameInfo]) {
         var baseG: GameInfo?, updateG: GameInfo?, dlcG: [GameInfo] = []

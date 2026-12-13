@@ -34,7 +34,8 @@ enum RcloneCloudBackend {
     /// Validates an rclone remote target such as `gdrive:Native Tactics/Apps`.
     /// Rejects flags, path traversal, shell metacharacters, and control characters.
     static func validateRemote(_ raw: String) -> String? {
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard raw.rangeOfCharacter(from: CharacterSet.controlCharacters.union(.newlines)) == nil else { return nil }
+        let trimmed = raw.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty, trimmed.count <= 256 else { return nil }
         guard !trimmed.hasPrefix("-") else { return nil }
         guard let colon = trimmed.firstIndex(of: ":") else { return nil }
@@ -429,7 +430,8 @@ enum RcloneCloudBackend {
         errPipe.fileHandleForReading.readabilityHandler = nil
 
         guard proc.terminationStatus == 0 else {
-            lock.lock(); let err = lastErrorLine; lock.unlock()
+            lock.lock(); let rawError = lastErrorLine; lock.unlock()
+            let err = DiagnosticReport.scrub(rawError)
             throw CloudAppStore.StoreError.io(
                 err.isEmpty ? "rclone exited with status \(proc.terminationStatus)" : "rclone: \(err)"
             )

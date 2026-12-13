@@ -1,0 +1,31 @@
+{
+  "description": "Route face-split Metal 4 rendering compiles through the normal archive serialization gate.",
+  "additional_files": [
+    {
+      "file": "dm/gfx/nvn/nvn_mtl.m",
+      "replacements": [
+        {
+          "old": "        whole.colorAttachmentMappingState = MTL4LogicalToPhysicalColorAttachmentMappingStateInherited;\n        return [g_comp4 newRenderPipelineStateWithDescriptor:whole compilerTaskOptions:nil error:e];",
+          "new": "        whole.colorAttachmentMappingState = MTL4LogicalToPhysicalColorAttachmentMappingStateInherited;\n        return plain_rps(whole, e);"
+        }
+      ]
+    },
+    {
+      "file": "dm/gfx/tests/t_pso_archive.m",
+      "replacements": [
+        {
+          "old": "static void concurrent_bases(int fail) {",
+          "new": "@interface FaceCompileProbe : NSObject {\n@public unsigned calls; int plain; BOOL maps_attachments, no_options; NSError *failure;\n}\n@end\n@implementation FaceCompileProbe\n- (id<MTLRenderPipelineState>)newRenderPipelineStateWithDescriptor:(MTL4RenderPipelineDescriptor *)d compilerTaskOptions:(MTL4CompilerTaskOptions *)opts error:(NSError **)error {\n    calls++;\n    plain = g_ser_plain;\n    maps_attachments = d.colorAttachmentMappingState == MTL4LogicalToPhysicalColorAttachmentMappingStateInherited;\n    no_options = opts == nil;\n    if (error) *error = failure;\n    return nil;\n}\n@end\n\nstatic void face_compile_obeys_archive_gate(void) {\n    pso4_init();\n    EXPECT(\"face compile: Metal 4 compiler present\", 1, g_comp4 != nil);\n    if (!g_comp4) return;\n    MTLRenderPipelineDescriptor *d = desc(MTLPixelFormatRGBA8Unorm, 0, MTLPixelFormatRGBA8Unorm, MTLColorWriteMaskAll, 1);\n    d.label = PSO_FACE;\n    id<MTL4Compiler> original = g_comp4;\n    FaceCompileProbe *probe = [FaceCompileProbe new];\n    probe->failure = compile_error(1);\n    const int plain_before = g_ser_plain;\n    g_comp4 = (id<MTL4Compiler>)probe;\n    NSError *err = nil;\n    EXPECT(\"face compile: lookup remains silent\", 1, pso_build_ex(d, 0, &err, 0) == nil && err == nil && probe->calls == 0);\n    EXPECT(\"face compile: caller receives Metal error\", 1, pso_build_ex(d, 0, &err, 1) == nil && err == probe->failure);\n    g_comp4 = original;\n    EXPECT(\"face compile: one call with inherited attachments\", 1, probe->calls == 1 && probe->maps_attachments && probe->no_options);\n    EXPECT(\"face compile: participates in archive gate\", plain_before + 1, probe->plain);\n    EXPECT(\"face compile: releases gate on failure\", plain_before, g_ser_plain);\n}\n\nstatic void concurrent_bases(int fail) {"
+        },
+        {
+          "old": "    if (argc == 2 && !strcmp(argv[1], \"--active-flush\")) {",
+          "new": "    if (argc == 2 && !strcmp(argv[1], \"--face-compile-gate\")) {\n        face_compile_obeys_archive_gate();\n        [NSFileManager.defaultManager removeItemAtPath:@(dir) error:nil];\n        printf(\"t_pso_archive face compile: %d checks, %d failed\\n\", checks, failed); return failed != 0;\n    }\n    if (argc == 2 && !strcmp(argv[1], \"--active-flush\")) {"
+        },
+        {
+          "old": "    concurrent_bases(0);\n    concurrent_bases(1);",
+          "new": "    face_compile_obeys_archive_gate();\n    concurrent_bases(0);\n    concurrent_bases(1);"
+        }
+      ]
+    }
+  ]
+}

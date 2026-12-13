@@ -1,0 +1,110 @@
+#import <AppKit/AppKit.h>
+#define main upstream_kbd_main
+#define nt_lego_shell_shortcuts_active fake_lego_shortcuts
+#include "tests/t_kbd_hid_mac.m"
+#undef main
+#include "front_mac_input.h"
+extern void nt_lego_mac_detach_pad(int);
+extern void nt_lego_pc_clear_delivery(int);
+extern void nt_rdr_clear_front_edges(void);
+extern void setup_hid(void);
+extern uint64_t sample_buttons(int),pending(int),now_held(int);
+static NSWindow *g_win;
+static front_mac_input g_in;
+static int g_merge,g_kbd_own,g_kbd_sep,g_kbd_slot=-1,g_cp_cancel,g_cp_confirm,g_press_to_join,g_press_to_join_env;
+static int g_s2_cap_held,g_rdr_ui_left,g_rdr_map_buttons,g_mouse_down,g_mouse_look_captured,mockMonitor;
+static char g_kbd_owner,g_lego_shared_owner;
+static bool g_lego_shared_keyboard,g_lego_shared_braking;
+static key_state g_lego_shared_keys,g_key_state;
+static key_map g_lego_player2_keys;
+static pad_map g_padmap;
+static const bool lego_ctrl=true;
+static NtLegoPcControlTap g_lego_ctrl;
+#define g_slots g_tslots
+#define g_keys g_tkeys
+#define g_cp g_tcp
+#define DM_GAME_ID "010085500130A000"
+#define npad_name(...)
+#define nt_gc_configure_confirm(...)
+#define nt_lego_prompts_keymap(...)
+#define nt_lego_prompts_pda_keymap(...)
+#define nt_lego_prompts_primary_communicator_keymap(...)
+#define nt_lego_prompts_active() 0
+#define nt_lego_prompts_player_input(...)
+#define nt_lego_appkit_brake_chord(...) 0
+#define nt_lego_pda_cancel()
+#define nt_lego_camera_abort_drag()
+#define nt_clamp_stick_circle(...)
+#define nt_overlay_key(e) 0
+#define nt_is_kingdom_battle(...) 0
+#define nt_rdr_prompts_keyboard()
+#define nt_rdr_pc_keys_active() 0
+#define nt_rdr_ui_mouse_clear()
+#define nt_rdr_wheel_map_clear()
+static bool nt_game_keyboard_event(unsigned short c, int down) { return false; }  // LEGO
+#define nt_nier_kbm_active() 0
+#define nt_xcom_mouse_feed(...)
+#define nt_mario_mouse_mode() 0
+#define nt_mario_mouse_reset_local()
+#define nt_mouse_look_release()
+#define dm_touch_set(...)
+#define pads_gc_motion_active(...)
+#define dm_motion_pro_active(...)
+#define hidpad_motion_clear()
+#define dm_switch2_active(...)
+#define dm_jc1_active(...)
+#define pads_release()
+#define pads_reread() kbd_hid_reread()
+static int cp_poll(void){return 0;}
+static void cursor_hide_for_input(void){}
+
+static int kbd_slot_join(const void *,const char *);
+/*METHODS*/
+static TestKbdDev *attach(NSString *label){
+    TestKbdDev *d=[TestKbdDev new];d.name=label;d.maxInputReportSize=@8;
+    g_test_match_cb(g_test_match_ctx,kIOReturnSuccess,NULL,(__bridge IOHIDDeviceRef)d);
+    assert(d.opened&&d.scheduled);return d;
+}
+static void detach(TestKbdDev *d){g_test_remove_cb(g_test_remove_ctx,kIOReturnSuccess,NULL,(__bridge IOHIDDeviceRef)d);}
+static TestKbdDev *one,*two;
+static void key(bool down,bool repeat){
+    if(kbd_hid_active())send_key(two,0x58,down);
+    NSEvent *e=[NSEvent keyEventWithType:down?NSEventTypeKeyDown:NSEventTypeKeyUp location:NSZeroPoint modifierFlags:NSEventModifierFlagNumericPad timestamp:1 windowNumber:0 context:nil characters:@"\003" charactersIgnoringModifiers:@"\003" isARepeat:repeat keyCode:76];
+    assert(localKey(e,nil)==nil);
+}
+int main(void){@autoreleasepool{
+    setbuf(stdout,NULL);setup_hid();pads_start();
+    bool each=!strcmp(getenv("DM_KBD_PLAYER"),"each");
+    bool sep=!strcmp(getenv("DM_KBD_PLAYER"),"separate");
+    assert(kbd_hid_active()==each && g_lego_shared_keyboard==(!each&&!sep));
+    assert(key_map_fn(sep?&g_keys:&g_lego_player2_keys,76)==im_name("Plus",4));
+    if(each){
+        assert(kbd_hid_usage_to_keycode(0x58)==76);
+        two=attach(@"right");one=attach(@"left");
+        key(true,false);key(false,false);assert(!pad_slot_mask(&g_slots));
+        send_key(one,0x1a,1);send_key(one,0x1a,0);assert(pad_slot_mask(&g_slots)==1);
+    }else{key(true,true);assert(!pad_slot_mask(&g_slots));}
+    char occupied,other;
+    if(sep){g_slots.owner[0]=&occupied;dm_pad_players(pad_slot_mask(&g_slots));}
+    key(true,false);assert(sample_buttons(1)==DM_BTN_PLUS&&!sample_buttons(0));
+    key(false,false);assert(!sample_buttons(1));
+    key(true,false);key(false,false);assert(sample_buttons(1)==DM_BTN_PLUS&&!sample_buttons(1));
+    key(true,false);assert(pending(1)==DM_BTN_PLUS && now_held(1)==DM_BTN_PLUS);
+    const void *owner=g_slots.owner[1];assert(owner);
+    g_slots.owner[2]=&other;dm_pad_players(pad_slot_mask(&g_slots));
+    dm_pad_set_player(2,DM_BTN_B,0,0,0,0);
+    input_sync(0,0,0);key(false,false);input_sync(1,0,0);
+    assert(g_slots.owner[1]==owner && g_slots.owner[2]==&other);
+    assert(now_held(2)==DM_BTN_B && pending(2)==DM_BTN_B);
+    dm_pad_set_player(2,0,0,0,0,0);g_slots.owner[2]=NULL;dm_pad_players(pad_slot_mask(&g_slots));
+    uint64_t old=pending(1),held=now_held(1),first=sample_buttons(1);
+    assert(!old && !held && !first);
+    assert(!sample_buttons(1));key(true,false);assert(sample_buttons(1)==DM_BTN_PLUS);key(false,false);assert(!sample_buttons(1));
+    if(each){
+        key(true,false);detach(two);assert(pad_slot_mask(&g_slots)==1);
+        two=attach(@"right replacement");assert(!pending(1)&&!now_held(1)&&!sample_buttons(1));
+        key(true,false);assert(sample_buttons(1)==DM_BTN_PLUS&&!sample_buttons(0));key(false,false);assert(!sample_buttons(1));
+        detach(two);detach(one);assert(!pad_slot_mask(&g_slots));puts("HID reconnect P2 clean");
+    }
+    assert(!g_test_access_requested);
+}return 0;}

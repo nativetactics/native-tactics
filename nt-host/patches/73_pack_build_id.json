@@ -1,0 +1,58 @@
+{
+  "file": "dm/games/game.py",
+  "replacements": [
+    {
+      "old": "def valid_gpu_list(value, *, allow_none=False):",
+      "new": "def fixups_build_id(path):\n    \"\"\"Read the rewriter's Build ID from one fixups header line.\"\"\"\n    with Path(path).open(errors='replace') as fixes:\n        for line in fixes:\n            if match := re.fullmatch(r'# BUILD_ID[ \\t]+(\\w+)[ \\t]*', line.rstrip('\\r\\n')):\n                return match[1]\n    return ''\n\n\ndef valid_gpu_list(value, *, allow_none=False):"
+    },
+    {
+      "old": "        g, bid = load(a[1]), re.search(r'^# BUILD_ID\\s+(\\w+)', (Path(a[2]) / 'main.fixups.tsv').read_text(errors='replace'), re.M)\n        print(' '.join(g.build_modules().get(bid.group(1) if bid else '', g.words('modules'))))",
+      "new": "        g, bid = load(a[1]), fixups_build_id(Path(a[2]) / 'main.fixups.tsv')\n        print(' '.join(g.build_modules().get(bid, g.words('modules'))))"
+    }
+  ],
+  "additional_files": [
+    {
+      "file": "dm/mac/pack_app.py",
+      "replacements": [
+        {
+          "old": "from game import Game\n",
+          "new": "from game import Game, fixups_build_id\n"
+        },
+        {
+          "old": "    with (Path(patched) / 'main.fixups.tsv').open(encoding='utf-8') as fixups:\n        build_id = next((line.split(maxsplit=3)[2] for line in fixups\n                         if line.startswith('# BUILD_ID ') and len(line.split()) >= 3), '')",
+          "new": "    build_id = fixups_build_id(Path(patched) / 'main.fixups.tsv')"
+        },
+        {
+          "old": "def selected_inputs(a):",
+          "new": "def check_profile_modules(tables, patched, mods, inputs):\n    required = required_profile_modules(tables, patched)\n    if required is None: return None\n    names = {p.name for p in mods}\n    for module in required:\n        if not {f'{module}.patched.bin', f'{module}.fixups.tsv'} <= names:\n            raise SystemExit(f'required profile module missing from {patched}: {module}')\n    inputs.append(Path(tables) / 'game.tsv')\n    return required\n\n\ndef selected_inputs(a):"
+        },
+        {
+          "old": "        required_modules = required_profile_modules(a.tables, a.patched)\n        if required_modules is not None:\n            names = {p.name for p in mods}\n            for module in required_modules:\n                if not {f'{module}.patched.bin', f'{module}.fixups.tsv'} <= names:\n                    raise SystemExit(f'required profile module missing from {a.patched}: {module}')\n            files.append(Path(a.tables) / 'game.tsv')",
+          "new": "        required_modules = check_profile_modules(a.tables, a.patched, mods, files)"
+        },
+        {
+          "old": "            pmods, pmsls, _, ptables, _, _, pfiles = selected_inputs(pa)\n            pgls = supplemental_gl(pmsl, ptab)",
+          "new": "            pmods, pmsls, _, ptables, _, _, pfiles = selected_inputs(pa)\n            check_profile_modules(pa.tables, pa.patched, pmods, pfiles)\n            pgls = supplemental_gl(pmsl, ptab)"
+        }
+      ]
+    },
+    {
+      "file": "scripts/build_ipa_from_nsp.py",
+      "replacements": [
+        {
+          "old": "    try:\n        with (Path(patched) / 'main.fixups.tsv').open(errors='replace') as fixes:\n            for line in fixes:\n                line = line.rstrip()\n                if line and not line.startswith('#'): break\n                m = re.fullmatch(r'# BUILD_ID\\t([0-9a-f]{32})', line, re.I)\n                if m:\n                    seed = tables / f'pso_build_{m[1].lower()}.tsv.gz'\n                    return seed if seed.is_file() else None\n    except OSError:\n        pass\n    return None",
+          "new": "    try:\n        build_id = gamemod.fixups_build_id(Path(patched) / 'main.fixups.tsv')\n    except OSError:\n        return None\n    if not re.fullmatch(r'[0-9a-f]{32}', build_id, re.I): return None\n    seed = tables / f'pso_build_{build_id.lower()}.tsv.gz'\n    return seed if seed.is_file() else None"
+        }
+      ]
+    },
+    {
+      "file": "dm/tools/tests/test_nsp_mac_app.py",
+      "replacements": [
+        {
+          "old": "    def test_programs_in_data_bundles(self):",
+          "new": "    def test_build_specific_modules_accept_the_rewriter_header(self):\n        patched = Path(self.args.patched)\n        fixups = patched / 'main.fixups.tsv'\n        profile = Path(self.args.tables) / 'game.tsv'\n        base = '9e244438c3d8ef1c703a6a85ef99c4f0'\n        update = 'd00e4f399e411d0613aa8d26b1c02fef'\n        profile.write_text('modules\\tmain subsdk0 subsdk1 sdk\\n'\n                           f'build\\tv0\\t1.0\\tmain={base}\\tsubsdk0=a\\tsdk=b\\n'\n                           f'build\\tv917504\\t1.8.0\\tmain={update}\\tsubsdk0=c\\tsubsdk1=d\\tsdk=e\\n')\n        for module in ('subsdk0', 'sdk'):\n            (patched / f'{module}.patched.bin').write_bytes(b'module')\n            (patched / f'{module}.fixups.tsv').write_text('# fixups\\n')\n        fixups.write_text(f'# PATCH_OFF\\t0x1000\\n# BUILD_ID\\t{base}\\n')\n        self.pack()\n        app = Path(self.args.out)\n        plist = app / 'Contents/Info.plist'\n        self.assertEqual(plistlib.loads(plist.read_bytes())['DMRequiredModules'], ['main', 'subsdk0', 'sdk'])\n        for header in (f'# BUILD_ID {update}\\n', f'# BUILD_ID\\t{update}\\n', '# BUILD_ID\\n' + base + '\\n'):\n            with self.subTest(header=header):\n                fixups.write_text(header)\n                with self.assertRaisesRegex(SystemExit, 'required profile module missing.*: subsdk1'):\n                    self.pack()\n                self.assertEqual(plistlib.loads(plist.read_bytes())['DMRequiredModules'], ['main', 'subsdk0', 'sdk'])\n        (patched / 'subsdk1.patched.bin').write_bytes(b'module')\n        (patched / 'subsdk1.fixups.tsv').write_text('# fixups\\n')\n        fixups.write_text(f'# BUILD_ID\\t{update}\\n')\n        self.pack()\n        self.assertEqual(plistlib.loads(plist.read_bytes())['DMRequiredModules'], ['main', 'subsdk0', 'subsdk1', 'sdk'])\n\n    def test_extra_program_validates_its_own_profile_before_reuse(self):\n        child = self.tmp / 'child'\n        for name in ('patched', 'romfs', 'profile', 'html'): (child / name).mkdir(parents=True)\n        patched, profile = child / 'patched', child / 'profile/game.tsv'\n        (patched / 'main.patched.bin').write_bytes(b'main')\n        (child / 'romfs/data').write_bytes(b'game')\n        build_id = 'a' * 32\n        (patched / 'main.fixups.tsv').write_text(f'# BUILD_ID\\t{build_id}\\n')\n        profile.write_text(f'modules\\tmain subsdk1\\nbuild\\tv1\\t1.0\\tmain={build_id}\\n')\n        self.args.program = ['\\t'.join(['1', str(patched), str(child / 'romfs'), '', str(profile.parent), str(child / 'html')])]\n        self.pack()\n        self.assert_reused()\n        profile.write_text(f'modules\\tmain subsdk1\\nbuild\\tv1\\t1.0\\tmain={build_id}\\tsubsdk1=b\\n')\n        with self.assertRaisesRegex(SystemExit, 'required profile module missing.*: subsdk1'):\n            self.pack()\n        self.assertTrue(Path(self.args.out).is_dir())\n        (patched / 'subsdk1.patched.bin').write_bytes(b'module')\n        (patched / 'subsdk1.fixups.tsv').write_text('# fixups\\n')\n        self.assert_repacked()\n        dm = Path(self.args.out) / 'Contents/Resources/dm/p1'\n        self.assertTrue((dm / 'subsdk1.patched.bin').is_file())\n        profile.write_text(profile.read_text() + '# child profile revision\\n')\n        self.assert_repacked()\n\n    def test_programs_in_data_bundles(self):"
+        }
+      ]
+    }
+  ]
+}

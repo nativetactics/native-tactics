@@ -53,6 +53,7 @@ final class WizardModel: ObservableObject {
     @Published var metalSkipped = false
     @Published var metalInstalling = false
     @Published var metalProgress: Double?
+    @Published private(set) var metalWatch = MetalDownloadWatch()
     @Published var metalLog: [String] = []
     @Published var metalResult: Int32?
 
@@ -111,8 +112,19 @@ final class WizardModel: ObservableObject {
     func installMetal() {
         guard let x = metal?.xcodeDir, !metalInstalling else { return }
         metalInstalling = true; metalLog = []; metalProgress = nil; metalResult = nil
+        let attempt = metalWatch.begin(now: ProcessInfo.processInfo.systemUptime)
+        DispatchQueue.main.asyncAfter(deadline: .now() + MetalDownloadWatch.delay) { [weak self] in
+            self?.metalWatch.check(attempt, now: ProcessInfo.processInfo.systemUptime)
+        }
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let st = MetalToolchain.install(xcode: x) { line, p in DispatchQueue.main.async { self?.metalLog.append(line); if let p { self?.metalProgress = p } } }
+            let st = MetalToolchain.install(xcode: x) { [weak self] line, p in
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.metalWatch.progress(attempt, percent: p) else { return }
+                    self.metalLog.append(line)
+                    if let p { self.metalProgress = p }
+                }
+            }
+            DispatchQueue.main.async { [weak self] in self?.metalWatch.end(attempt) }
             let t = MetalToolchain.detect(refresh: true)
             DispatchQueue.main.async {
                 guard let self else { return }
@@ -325,7 +337,9 @@ final class WizardModel: ObservableObject {
     @Published var logURL: URL?
     private var incompleteLogFile = false
     @Published var progress = 0.0
+    @Published private(set) var progressDetails = BuildProgress()
     @Published var buildHint: String? = nil
+    @Published private(set) var versionWarning: BuildHints.VersionWarning?
     @Published var building = false
     @Published var result: Int32?
     private var builder: Builder?
@@ -344,6 +358,7 @@ final class WizardModel: ObservableObject {
 
     func refreshCompat() {
         guard let b = base, b.error == nil else { compat = .none; rebuildCachedRequest(); return }
+        if cachedKeysOptional { preferredEngine = "nxnative" }
         compat = EngineRegistry.shared.compat(applicationID: b.applicationID, preferredEngine: preferredEngine)
         rebuildCachedRequest()
     }
@@ -858,12 +873,12 @@ final class WizardModel: ObservableObject {
         let needKeys = paths.contains { !NxNativeInput.keysOptional($0) }
         let keysPath = storedKeys
         if needKeys, keysPath == nil { return }
-        let capturedPaths = paths
+        let existingPaths = dlc.map(\.path)
         dlcGen += 1
         let gen = dlcGen
         let tok = beginInspect()
         inspectQueue.async { [weak self] in
-            let gs: [GameInfo] = capturedPaths.compactMap { p -> GameInfo? in
+            let gs: [GameInfo] = PackageIdentity.unique(paths, excluding: existingPaths).compactMap { p -> GameInfo? in
                 if NxNativeInput.keysOptional(p) { return NxNativeInput.probe(p) }
                 guard let k = keysPath else { return nil }
                 return Inspector.game(p, keys: k)
@@ -872,7 +887,7 @@ final class WizardModel: ObservableObject {
                 guard let self else { return }
                 defer { self.endInspect(tok) }
                 guard gen == self.dlcGen else { return }
-                self.dlc += gs.filter { g in !self.dlc.contains { $0.path == g.path } }
+                self.dlc += gs
                 self.rebuildCachedRequest()
             }
         }
@@ -972,6 +987,8 @@ final class WizardModel: ObservableObject {
         guard let r = cachedRequest ?? computeRequest(), activeInspectTokens.isEmpty, !inspectPending else { return }
         Prefs.outputDir = outDir
         log = []; logURL = nil; progress = 0; result = nil; buildHint = nil; building = true
+        progressDetails = BuildProgress()
+        versionWarning = nil
         incompleteLogFile = false
         showBuildLog = false
         lastBuiltAppURL = nil
@@ -980,10 +997,18 @@ final class WizardModel: ObservableObject {
         let b = Builder(); builder = b
         DispatchQueue.global(qos: .userInitiated).async {
             var pending: [String] = []; var lastFlush = Date(); var lastP = 0.0
+            var detail = BuildProgress()
+            // Profile messages can arrive well before the last 5,000 visible log lines.
+            var warning: BuildHints.VersionWarning?
             let status = b.run(r) { line, p in
-                pending.append(line); if let p { lastP = p }
-                if Date().timeIntervalSince(lastFlush) > 0.2 {
+                if let found = BuildHints.versionWarning(in: line) { warning = found }
+                pending.append(line)
+                lastP = BuildProgress.advancing(lastP, with: p)
+                let oldDetail = detail
+                detail.apply(line)
+                if Date().timeIntervalSince(lastFlush) > 0.2 || detail.needsDisplay(after: oldDetail) {
                     let chunk = pending; pending = []; lastFlush = Date(); let pp = lastP
+                    let snapshot = detail
                     DispatchQueue.main.async {
                         self.log += chunk
                         self.trimLog(&self.log)
@@ -992,9 +1017,11 @@ final class WizardModel: ObservableObject {
                         self.incompleteLogFile = file.incomplete
                         self.logURL = file.url
                         self.progress = pp
+                        if !b.cancelled { self.progressDetails = snapshot }
                     }
                 }
             }
+            let completedWarning = status == 0 ? warning : nil
             DispatchQueue.main.async {
                 self.log += pending
                 self.trimLog(&self.log)
@@ -1003,6 +1030,8 @@ final class WizardModel: ObservableObject {
                 self.incompleteLogFile = file.incomplete
                 self.logURL = file.url
                 self.progress = status == 0 ? 1 : lastP
+                self.progressDetails = BuildProgress()
+                self.versionWarning = completedWarning
                 self.result = status
                 self.building = false
                 if status == 0 { self.lastBuiltAppURL = builtURL }
@@ -1062,7 +1091,10 @@ final class WizardModel: ObservableObject {
         }
     }
 
-    func cancel() { builder?.cancel() }
+    func cancel() {
+        builder?.cancel()
+        progressDetails = BuildProgress()
+    }
     func reveal() {
         if let u = lastBuiltAppURL {
             NSWorkspace.shared.activateFileViewerSelecting([u])

@@ -15,8 +15,8 @@
       "file": "dm/tools/patch_nso.py",
       "replacements": [
         {
-          "old": "    assert FS_STATE_OFF or not (st.render_scale or st.capabilities), 'frame controls require an installed frame step'\n",
-          "new": "    assert FS_STATE_OFF or not st.capabilities, 'frame controls require an installed frame step'\n"
+          "old": "                               base=0, others={}, found=None, fps_ready=False, unity_qs=UNITY_FPS.get('qs'), unity_target=UNITY_FPS.get('target'), ue_cvars=UE_CVARS,\n                               state=FS_STATE_OFF, render_scale=RENDER_SCALE, capabilities=FS_CAPABILITIES)\n    STUBS[BUILD_ID](st)\n    assert FS_STATE_OFF or not (st.render_scale or st.capabilities), 'frame controls require an installed frame step'\n    RENDER_SCALE = st.render_scale\n    if st.fps_ready: NATIVE_FPS_BLOCKED = False\nelif STUB_MATCHES:\n",
+          "new": "                               base=0, others={}, found=None, fps_ready=False, unity_qs=UNITY_FPS.get('qs'), unity_target=UNITY_FPS.get('target'), ue_cvars=UE_CVARS,\n                               state=FS_STATE_OFF, render_scale=RENDER_SCALE, capabilities=FS_CAPABILITIES)\n    STUBS[BUILD_ID](st)\n    assert FS_STATE_OFF or not st.capabilities, 'frame controls require an installed frame step'\n    RENDER_SCALE = st.render_scale\n    if st.fps_ready: NATIVE_FPS_BLOCKED = False\nelif STUB_MATCHES:\n"
         }
       ]
     },

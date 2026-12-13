@@ -1,0 +1,18 @@
+{
+  "file": "dm/gfx/tools/dmsh_build.py",
+  "description": "Bound visibility retries after concurrent mkdir; publish JSON and restored bytes via exclusive per-write files on a shared volume.",
+  "replacements": [
+    {
+      "old": "def _nt_cache_dir(path):\n    # A network volume can report EEXIST before makedirs sees the new directory.\n    # Accept a second successful lookup only. A real file still blocks publication.\n    try: os.makedirs(path, exist_ok=True)\n    except FileExistsError:\n        if not os.path.isdir(path): raise",
+      "new": "def _nt_cache_dir(path):\n    try:\n        os.makedirs(path, exist_ok=True)\n    except FileExistsError:\n        # Remote directory entries can lag a successful mkdir from another client.\n        # Retry ENOENT only. A real file still raises EEXIST, and permission or I/O\n        # errors must be reported directly. No sleep in the common case.\n        import stat, time\n        for delay in (0, .005, .015, .030):\n            if delay:\n                time.sleep(delay)\n            try:\n                mode = os.stat(path).st_mode\n            except FileNotFoundError:\n                continue\n            if stat.S_ISDIR(mode):\n                return\n            break\n        raise"
+    },
+    {
+      "old": "def atomic_json(path, value):\n    _nt_cache_dir(os.path.dirname(path))\n    tmp = path + '.tmp-' + str(os.getpid()) + '-' + str(threading.get_ident())\n    with open(tmp, 'w') as f: json.dump(value, f, ensure_ascii=False, indent=1)\n    os.replace(tmp, path)",
+      "new": "def _nt_cache_write(path, value, *, binary=False):\n    _nt_cache_dir(os.path.dirname(path))\n    # PID and thread ID can coincide on two machines sharing a cache. Publish\n    # only our own, exclusively created sibling, with the original umask.\n    tmp = path + '.tmp-' + os.urandom(12).hex()\n    stream = open(tmp, 'xb' if binary else 'x', encoding=None if binary else 'utf-8')\n    try:\n        with stream as f:\n            if binary:\n                f.write(value)\n            else:\n                json.dump(value, f, ensure_ascii=False, indent=1)\n        os.replace(tmp, path)\n    except BaseException:\n        try: os.unlink(tmp)\n        except OSError: pass  # Keep the original write or publication error.\n        raise\n\ndef atomic_json(path, value):\n    _nt_cache_write(path, value)"
+    },
+    {
+      "old": "                tmp = dst + '.tmp-' + str(os.getpid()) + '-' + str(threading.get_ident())\n                with open(tmp, 'wb') as f: f.write(re.sub(rb'(\"chain\"\\s*:\\s*\")[^\"]*\"', rb'\\g<1>' + CHAIN.encode() + b'\"', data, count=1))\n                os.replace(tmp, dst)",
+      "new": "                _nt_cache_write(dst, re.sub(rb'(\"chain\"\\s*:\\s*\")[^\"]*\"', rb'\\g<1>' + CHAIN.encode() + b'\"', data, count=1), binary=True)"
+    }
+  ]
+}

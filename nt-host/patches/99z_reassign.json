@@ -1,0 +1,30 @@
+{
+  "file": "dm/host/front_mac.m",
+  "description": "Localize Controls menu and refresh the active slot labels each time Reassign Players is validated.",
+  "replacements": [
+    {
+      "old": "static void pads_reassign(void) {",
+      "new": "// AppKit validates the menu on opening. A remembered name in an empty slot is not a current player.\nstatic void nt_reassign_label(NSMenuItem *item) {\n    item.title = OVT(\"Переназначить игроков\", \"Reassign Players\");\n    if (g_merge) {\n        item.subtitle = OVT(\"Общее управление игроком 1\", \"Shared controls for player 1\");\n        return;\n    }\n    NSMutableArray<NSString *> *rows = [NSMutableArray array];\n    for (int p = 0; p < DM_PLAYERS; p++) {\n        const void *owner = g_slots.owner[p];\n        if (!owner) continue;\n        NSString *name = owner == &g_kbd_owner || owner == &g_lego_shared_owner\n            ? OVT(\"Клавиатура\", \"Keyboard\") : [NSString stringWithUTF8String:g_slots.last[p]];\n        if (!name.length) name = OVT(\"Контроллер\", \"Controller\");\n        [rows addObject:[NSString stringWithFormat:OVT(\"Игрок %d — %@\", \"Player %d — %@\"), p + 1, name]];\n    }\n    item.subtitle = rows.count ? [rows componentsJoinedByString:@\" · \"]\n        : OVT(\"Нажмите кнопку на контроллере\", \"Press a button on a controller\");\n}\n\nstatic void pads_reassign(void) {"
+    },
+    {
+      "old": "    if (item.action == @selector(reassignPlayers:)) return !g_merge;",
+      "new": "    if (item.action == @selector(reassignPlayers:)) { nt_reassign_label(item); return !g_merge; }"
+    },
+    {
+      "old": "NSMenu *controls = [[NSMenu alloc] initWithTitle:@\"Controls\"];",
+      "new": "NSMenu *controls = [[NSMenu alloc] initWithTitle:OVT(\"Управление\", \"Controls\")];"
+    },
+    {
+      "old": "[controls addItemWithTitle:@\"Right Stick Motion\"",
+      "new": "[controls addItemWithTitle:OVT(\"Движение правым стиком\", \"Right Stick Motion\")"
+    },
+    {
+      "old": "[controls addItemWithTitle:@\"Reassign Players\"",
+      "new": "[controls addItemWithTitle:OVT(\"Переназначить игроков\", \"Reassign Players\")"
+    },
+    {
+      "old": "[[bar insertItemWithTitle:@\"Controls\" action:nil",
+      "new": "[[bar insertItemWithTitle:controls.title action:nil"
+    }
+  ]
+}

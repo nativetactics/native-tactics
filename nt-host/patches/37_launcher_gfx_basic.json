@@ -3,7 +3,7 @@
   "replacements": [
     {
       "old": "DM_PRESENT_UPSCALE\tchoice\toff=Standard,metalfx=MetalFX\toff\talways\tGame\tUpscaling\tUses more GPU time and can increase heat.\n",
-      "new": "DM_PRESENT_UPSCALE\tchoice\toff=Standard,metalfx=MetalFX\toff\talways\tGame\tUpscaling\tUses more GPU time and can increase heat.\tlevel=basic\n"
+      "new": "DM_PRESENT_UPSCALE\tchoice\toff=Standard,metalfx=MetalFX\toff\talways\tGame\tUpscaling\tOn supported GPUs, MetalFX enlarges the finished frame to fit a larger output area. This can increase GPU load and heat.\tlevel=basic\n"
     },
     {
       "old": "DM_HDR\tchoice\t0=Off,1=BT.2446,2=Game's HDR?vi-hdr\t0\talways\tGame\tHDR\tBrighter picture on an HDR (EDR) screen. A brighter screen uses more power.\n",

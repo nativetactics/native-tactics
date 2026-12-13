@@ -44,6 +44,11 @@ enum PythonEnv {
 
     /// Use the checkout or workspace venv before falling back to PATH. Keep the venv invocation path intact.
     static func nxNative(configured: String, enginePath: String, work: String, env: [String: String], needsNSZ: Bool) -> String? {
+        try? requireNxNative(configured: configured, enginePath: enginePath, work: work, env: env, needsNSZ: needsNSZ)
+    }
+
+    static func requireNxNative(configured: String, enginePath: String, work: String,
+                                env: [String: String], needsNSZ: Bool) throws -> String {
         let engine = URL(fileURLWithPath: enginePath, isDirectory: true).standardizedFileURL
         let parent = engine.deletingLastPathComponent()
         let roots = [engine.appendingPathComponent(".venv"), engine.appendingPathComponent("venv"),
@@ -64,17 +69,28 @@ enum PythonEnv {
             }
         }
         let candidates = configured == "python3" ? venvPaths + configuredPaths : configuredPaths + venvPaths
-        let probes = needsNSZ ? ["import nsz"] : ["import lz4, capstone", "import sys"]
-        for probe in probes {
-            var tried: Set<String> = []
-            if let hit = candidates.first(where: { python in
-                tried.insert(python).inserted && FileManager.default.isExecutableFile(atPath: python)
-                    && Sh.run([python, "-B", "-c", probe], env: env, cwd: engine.path) == 0
-            }) {
-                return hit
+        var tried = Set<String>()
+        var closest: (path: String, missing: [String])?
+        for python in candidates where tried.insert(python).inserted {
+            guard FileManager.default.isExecutableFile(atPath: python) else { continue }
+            var probeEnv = env
+            // Builder prepends the chosen interpreter's bin for subprocesses too.
+            let bin = (python as NSString).deletingLastPathComponent
+            probeEnv["PATH"] = bin + (env["PATH"].map { ":" + $0 } ?? "")
+            guard let missing = buildRequirements(python: python, engine: engine, env: probeEnv, needsNSZ: needsNSZ) else { continue }
+            if missing.isEmpty { return python }
+            if closest == nil || missing.count < closest!.missing.count {
+                closest = (python, missing)
             }
         }
-        return nil
+        if let closest {
+            let modules = closest.missing.joined(separator: ", ")
+            throw BuildError.message(L.build(
+                "Python requirements not met in \(closest.path). Check \(modules) in this environment, then retry.",
+                "Окружение \(closest.path) не готово к сборке. Проверьте \(modules) в этом окружении и повторите попытку."))
+        }
+        throw BuildError.message(L.build("No working Python interpreter found for nxnative.",
+                                         "Рабочий интерпретатор Python для nxnative не найден."))
     }
 
     /// Managed venv with cryptography (pinned in tools/requirements-inspect.txt); created or rebuilt on demand.
@@ -131,18 +147,32 @@ enum PythonEnv {
 enum ProfileOverlay {
     static let heavy = ["extracted", "rewritten", "build", "analysis", ".venv", "tooling", "user-data"]
 
+    // Keep in sync with nt-host/apply_nt_host.py. The engine sources and the
+    // profile layer are code, never the explicit user-supplied game inputs.
+    static let sourceExcludes = ["keys","nsp","nsz","xci","xcz","nca","ncz","tik","nup"].map { ext in
+        "--exclude=*." + ext.map { "[\($0)\($0.uppercased())]" }.joined()
+    }
+
+    static func sourceCommand(from src: String, to dst: URL, overlay: Bool) -> [String] {
+        // -a preserves links as links. Never follow them or delete excluded inputs.
+        var args = ["/usr/bin/rsync", "-a", "--exclude=.DS_Store", "--exclude=.git", "--exclude=__pycache__"] + sourceExcludes
+        if !overlay {
+            args.append("--delete")
+            for h in heavy { args.append("--exclude=/games/*/\(h)") }
+        }
+        return args + [src + "/", dst.path + "/"]
+    }
+
     /// Copy of the engine checkout without game data/build output, with the profile's engine_overlay on top.
     static func derivedEngine(_ e: EngineManifest, profile: GameProfile, profileDir: URL, onLine: @escaping (String) -> Void) throws -> String? {
         guard let rel = profile.app_overlay?.engine_overlay else { return nil }
         let overlay = profileDir.appendingPathComponent(rel)
         guard FileManager.default.fileExists(atPath: overlay.path) else { throw BuildError.message("engine overlay missing: \(overlay.path)") }
         let dst = Paths.sub("engines-src").appendingPathComponent("\(e.id)-\(profile.title_id.uppercased())")
-        var args = ["/usr/bin/rsync", "-a", "--delete", "--exclude=.git", "--exclude=__pycache__", "--exclude=.DS_Store"]
-        for h in heavy { args.append("--exclude=/games/*/\(h)") }
-        args += [e.path + "/", dst.path + "/"]
+        let args = sourceCommand(from: e.path, to: dst, overlay: false)
         onLine(L.t("derived engine: \(e.path) + \(overlay.path) → \(dst.path)", "производный движок: \(e.path) + \(overlay.path) → \(dst.path)"))
         guard Sh.run(args, onLine: onLine) == 0 else { throw BuildError.message("rsync engine → \(dst.path) failed") }
-        guard Sh.run(["/usr/bin/rsync", "-a", "--exclude=.DS_Store", overlay.path + "/", dst.path + "/"], onLine: onLine) == 0 else {
+        guard Sh.run(sourceCommand(from: overlay.path, to: dst, overlay: true), onLine: onLine) == 0 else {
             throw BuildError.message("rsync overlay → \(dst.path) failed")
         }
         var head = ""

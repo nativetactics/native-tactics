@@ -1,0 +1,33 @@
+{
+  "file": "dm/gfx/nvn/hle_nvn.c",
+  "description": "Windowed high-refresh display link: tolerate late ticks. Preserve shorter caller timeouts and the fallback for a stopped display link. See seedds/nxnative PR 4001.",
+  "replacements": [
+    {
+      "old": "            uint64_t lt = period ? 2 * period : 33333333ull;",
+      "new": "            // Callbacks on a windowed high-refresh display can be delayed by 17\u201329 ms.\n            // Switching clocks before the delayed tick would release two frames together.\n            const uint64_t link_grace_ns = 33333333ull;\n            uint64_t lt = period > link_grace_ns / 2 ? period * 2 : link_grace_ns;"
+    }
+  ],
+  "additional_files": [
+    {
+      "file": "dm/gfx/tests/t_link_ticks.m",
+      "replacements": [
+        {
+          "old": "static int test_silent;",
+          "new": "static int test_silent;\nstatic uint64_t nt_wake_ns = 2000000ull;"
+        },
+        {
+          "old": "test_now + 2000000ull >= end",
+          "new": "test_now + nt_wake_ns >= end"
+        },
+        {
+          "old": "test_now += 2000000ull; g_link_tick_n++;",
+          "new": "test_now += nt_wake_ns; g_link_tick_n++;"
+        },
+        {
+          "old": "    CHECK(mtl_link_rate() == 60, \"a 60 Hz link reports 60\");",
+          "new": "    g_link_mode = 2;\n    for (unsigned ms = 17; ms <= 29; ms += 6) {\n        nt_wake_ns = ms * 1000000ull;\n        acquire_ticks(120, 1, 1, 1, \"late 120 Hz callback consumes exactly one tick\");\n    }\n    nt_wake_ns = 2000000ull;\n    g_link_mode = 1;\n    CHECK(mtl_link_rate() == 60, \"a 60 Hz link reports 60\");"
+        }
+      ]
+    }
+  ]
+}

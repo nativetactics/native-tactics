@@ -1,0 +1,288 @@
+#import <AppKit/AppKit.h>
+#include <stdatomic.h>
+// Fake test doubles are the upstream keyboard and GameController test classes.
+// No AppKit windows, HID managers or hardware notification subscriptions.
+#define main upstream_apple_main
+#include "tests/t_pad_apple.m"
+#undef main
+#define nt_lego_shell_shortcuts_active fake_lego_shortcuts
+#define main upstream_kbd_main
+#include "tests/t_kbd_hid_mac.m"
+#undef main
+#include "front_mac_input.h"
+#include "nt_rdr_prompts.h"
+#include "nt_rdr_pc_keys.h"
+#include "nt_naruto_prompts.h"
+#include "switch2_proto.h"
+extern void nt_lego_mac_detach_pad(int);
+extern void setup_hid(void);
+extern uint64_t sample_buttons(int);
+extern const char *sensor(int,int);
+
+@interface Controller: TestController
+@property NSString *vendorName;
+@property (nonatomic) GCExtendedGamepad *extendedGamepad;
+@end
+@implementation Controller
+@end
+@interface Extended: TestPad
+@property(nonatomic) TestButton *leftShoulder,*rightShoulder,*leftTrigger,*rightTrigger,*buttonMenu,*buttonOptions,*leftThumbstickButton,*rightThumbstickButton;
+@property(nonatomic) id dpad,leftThumbstick,rightThumbstick;
+@property(nonatomic,copy) GCExtendedGamepadValueChangedHandler valueChangedHandler;
+@end
+@implementation Extended
+@end
+static GCController *makeGC(NSString *name,BOOL extra) {
+    Controller *c=[Controller new]; c.productCategory=name; c.playerIndex=GCControllerPlayerIndexUnset;
+    Extended *p=[Extended new]; p.controller=c;
+    p.buttonA=[TestButton new]; p.buttonB=[TestButton new]; p.buttonX=[TestButton new]; p.buttonY=[TestButton new];
+    if(extra) p.buttonOptions=[TestButton new];
+    c.extendedGamepad=(id)p;
+    return (id)c;
+}
+static NSArray<GCController*> *fakeControllers;
+static int fakeGCBackground, g_merge, g_press_to_join, g_naruto_in_pads_changed, g_s2_cap_held;
+static int g_kbd_sep,g_kbd_slot=-1;
+static const char g_kbd_owner;
+static GCController *g_held[DM_PLAYERS];
+static front_mac_input g_in;
+static key_state g_key_state;
+static pad_map g_padmap;
+#define g_slots g_tslots
+#define g_keys g_tkeys
+#define npad_name(p,buf,sz) ((void)(buf))
+#define pad_name(c) ((c).productCategory.UTF8String)
+#define pad_lights dm_pad_lights
+#define pad_gc_unread(c) 0
+#define jc1_gc_unread(c) 0
+#define pad_keep_system_buttons(c) ((void)c)
+#define hidpad_twins_eval(c)
+#define hidpad_twins_release()
+#define hidpad_twins_take(c)
+#define phys_forget(...)
+#define nt_phys_take(...) -1
+#define g_hidpads NULL
+#define g_gippads NULL
+#define g_jc1_pads NULL
+#define dm_switch2_pads() NULL
+#define merge_pads_left(x) 0
+#define pad_gc_connected(...)
+#define hq_poll()
+#define hq_blocks_input(x) 0
+#define cp_poll() ((void)0,0)
+#define dm_motion_attach(...)
+#define dm_motion_detach(...)
+#define pads_motion_changed(...)
+#define dm_haptics_apple_controller(...)
+#define merge_rumble_to(...)
+#define g_pro_sticks 0
+#define stick_deadzone_stick_f(x,y,z,a,b) (*(a)=*(b)=0)
+#define nt_pro_native_live(...) 0
+#define dm_pro_sticks(p,nz,st) ((void)(nz))
+#define nt_rdr_prompts_pads_changed(...)
+#define nt_rdr_prompts_keyboard()
+#define nt_rdr_prompts_pad(...)
+#define nt_naruto_prompts_pad_live(c) ((void)c)
+#define nt_naruto_prompts_is_auto() 0
+static const char *testTitle="generic";
+#define DM_GAME_ID testTitle
+#define nt_rdr_prompts_auto() 0
+#define g_rdr_prompt_owner NULL
+#define nt_lego_prompts_active() 0
+#define nt_lego_prompts_player_input(...)
+#define cursor_hide_for_input() ((void)0)
+#define display_sleep_touch_changed(...) ((void)0)
+#define kbd_release()
+#define dm_motion_pro_active(...)
+#define hidpad_motion_clear()
+#define dm_switch2_active(x)
+#define dm_jc1_active(x)
+#define nt_lego_pda_cancel()
+#define nt_lego_camera_abort_drag()
+#define hq_close()
+#define display_awake(x)
+#define dm_focus_set(x)
+#define dm_touch_set(...)
+static int g_focus_keep, g_text_box, g_swkbd_min_chars, g_layer=1;
+static void (^g_sync_hold)(void);
+static void push(void) {
+    uint64_t m=nt_lego_pc_keyboard_buttons(&g_key_state,false);
+    if(g_kbd_sep) dm_pad_set_player(g_kbd_slot,m,0,0,0,0);
+    else dm_input_set(m,0,0,0,0);
+}
+static key_map g_lego_player2_keys;
+static key_state g_lego_shared_keys;
+static bool g_lego_shared_keyboard,g_lego_shared_braking;
+static char g_lego_shared_owner;
+#define nt_lego_prompts_primary_communicator_keymap(...)
+#define nt_clamp_stick_circle(...)
+#define nt_lego_prompts_keymap(...)
+static int g_press_to_join_env, g_kbd_own;
+static NSWindow *g_win;
+#include "routes.h"
+static void fire(GCController *c,char key,int down) {
+    Extended *p=(id)c.extendedGamepad;
+    TestButton *b = key=='A'?p.buttonA:key=='B'?p.buttonB:key=='X'?p.buttonX:key=='Y'?p.buttonY:p.buttonOptions;
+    assert(b && p.valueChangedHandler);
+    b.isPressed=down;
+    p.valueChangedHandler((id)p,(id)b);
+}
+
+
+typedef struct {
+    const char *map;
+    const char *faces[2];  // expected guest buttons, indexed by device and physical A/B
+    bool auto_ps;
+} Config;
+enum {PS, PRO};
+static Config configs[]={
+    {"",{"AB","AB"},true},
+    {"GL=B,GR=A",{"AB","AB"},true},
+    {"A=B,B=A",{"AB","BA"},false},
+    {"A=A,B=B",{"BA","AB"},false},
+    {"A=NONE",{"B-","-B"},false},
+    {"B=NONE",{"-A","A-"},false},
+    {"A=NONE,X=A",{"B-A","-BA"},false},
+};
+static Config cfg;
+static GCController *pad[2];
+static const char *kind[]={"PS","Pro"};
+static int slot(int d){
+    GCController *c=pad[d];
+    int p=pad_slot_of(&g_slots,(__bridge const void*)c);
+    assert(p<0 ? (!c || c.playerIndex==GCControllerPlayerIndexUnset) : (p<2 && g_held[p]==c && c.playerIndex==p));
+    return p;
+}
+static void neutral(void){assert(!sample_buttons(0) && !sample_buttons(1));}
+static void addPad(int d){
+    assert(!pad[d]);
+    pad[d]=makeGC(d==PS?@"DualSense":@"Switch Pro Controller",NO);
+    fakeControllers=pad[1-d]?@[pad[d],pad[1-d]]:@[pad[d]];
+    pads_changed(nil);
+    assert(pad[d].extendedGamepad.valueChangedHandler);
+    if(g_press_to_join)assert(slot(d)<0);
+}
+static void removePad(int d){
+    GCController *old=pad[d]; assert(old && slot(d)>=0);
+    int stay=slot(1-d);
+    fakeControllers=pad[1-d]?@[pad[1-d]]:@[];
+    pads_changed(old);
+    assert(!old.extendedGamepad.valueChangedHandler && slot(d)<0 && stay==slot(1-d));
+    pad[d]=nil;
+    neutral();
+}
+static void valid(int d){
+    // Use the first enabled physical button. Presses may claim slots only here.
+    int k=cfg.faces[d][0]=='-';
+    char button="AB"[k];
+    uint64_t expected=cfg.faces[d][k]=='A'?DM_BTN_A:DM_BTN_B;
+    fire(pad[d],button,1); int p=slot(d);
+    assert(p>=0 && sample_buttons(p)==expected && !sample_buttons(1-p));
+    fire(pad[d],button,0);neutral();
+}
+static void faces(void){
+    // Confirm/cancel pairs x/circle and Nintendo A/B. With A=NONE,X=A also
+    // verify the replacement confirm source, PS top (SDK Y) and Pro X.
+    assert(pad_slot_mask(&g_slots)==3 && slot(PS)+slot(PRO)==1);
+    for(int d=PS;d<=PRO;d++)for(int k=0;cfg.faces[d][k];k++){
+        int p=slot(d); char button=(d==PS?"ABY":"ABX")[k],out=cfg.faces[d][k];
+        uint64_t expected=out=='A'?DM_BTN_A:out=='B'?DM_BTN_B:0;
+        fire(pad[d],button,1);fire(pad[d],button,0);
+        assert(slot(d)==p && sample_buttons(p)==expected && !sample_buttons(1-p));neutral();
+    }
+}
+static void returning(int first){
+    for(int i=0;i<2;i++){
+        int d=first^i,p=slot(d);
+        // Keep the other slot allocated. Replace this device, including
+        // a pending unread valid press, and check its first new input.
+        fire(pad[d],cfg.faces[d][0]=='-'?'B':'A',1);
+        removePad(d);addPad(d);neutral();valid(d);
+        assert(slot(d)==p && slot(1-d)==1-p);
+        faces();
+    }
+}
+static int trial(int plugFirst,int first,int join){
+    assert(!pad_slot_mask(&g_slots));
+    pad_slots_reset(&g_slots);
+    setenv("DM_PAD_PRESS_TO_JOIN",join?"1":"0",1);
+    setenv("DM_PAD_MAP",cfg.map,1);
+    pads_start();
+    assert(g_press_to_join==join && g_press_to_join_env==join && !g_merge && g_in.pad_on && cfg.auto_ps==nt_gc_ps_confirm);
+    addPad(plugFirst);addPad(1-plugFirst);neutral();
+    assert(pad_slot_mask(&g_slots)==(join?0:3));
+    int other=1-first, stolen=0;
+    const char *disabled=strchr(cfg.faces[other],'-');
+    if(join && disabled){
+        // P2 tries a disabled button before P1's first valid signal.
+        char button="AB"[disabled-cfg.faces[other]];
+        fire(pad[other],button,1);neutral();
+        stolen=pad_slot_mask(&g_slots);
+        fire(pad[other],button,0);neutral();
+        assert(pad_slot_mask(&g_slots)==stolen && (stolen==0 || stolen==1));
+    }
+    valid(first);valid(other);faces();
+    int got=slot(first),fail=stolen || got!=0;
+    assert(got==(stolen?1:0));
+    // Both are now active. Replace one at a time without moving its peer.
+    returning(other);
+    removePad(first);removePad(other);
+    // Both absent. Two full re-pairings, no slot reset. Enumeration and
+    // sequential connect order change, correct button order stays constant.
+    for(int i=0;i<2;i++){
+        addPad(plugFirst^i^1);addPad(plugFirst^i);
+        if(join)assert(!pad_slot_mask(&g_slots));
+        valid(first);valid(other);assert(slot(first)==0 && slot(other)==1);
+        faces();removePad(other);removePad(first);
+    }
+    printf("%s join=%d map=%s plugFirst=%s desiredP1=%s maskedSlotMask=%d actualP1=%s PS=%s Pro=%s singleReplacements=2 fullReturns=2 HID=ok\n",
+           fail?"FAIL":"PASS",join,*cfg.map?cfg.map:"default",kind[plugFirst],kind[first],stolen,kind[got?other:first],cfg.faces[0],cfg.faces[1]);
+    return fail;
+}
+// Simulate the button state already present when the reset scans the pads.
+// Only an assigned action should require release before another action can join.
+static int reset_trial(int d, int enabled) {
+    pad_slots_reset(&g_slots);
+    setenv("DM_PAD_PRESS_TO_JOIN","1",1);setenv("DM_PAD_MAP",cfg.map,1);
+    pads_start();addPad(d);
+    int index=cfg.faces[d][0]=='-';
+    int held=enabled?index:1-index;
+    Extended *ext=(id)pad[d].extendedGamepad;
+    TestButton *button=held?ext.buttonB:ext.buttonA;
+    button.isPressed=YES;
+    keep_held();
+    fire(pad[d],"AB"[index],1);
+    int fail=(slot(d)>=0)==enabled;
+    if(slot(d)>=0)assert(sample_buttons(0)==(cfg.faces[d][index]=='A'?DM_BTN_A:DM_BTN_B));
+    else neutral();
+    fire(pad[d],"AB"[index],0);
+    if(!enabled)fire(pad[d],"AB"[held],0);
+    neutral();valid(d);
+    assert(slot(d)==0);
+    removePad(d);
+    return fail;
+}
+int main(void){@autoreleasepool{
+    setbuf(stdout,NULL);
+    setup_hid();
+    setenv("DM_PAD_PS_CONFIRM","1",1);setenv("DM_PAD_LETTERS","0",1);dm_pad_letters_reset();
+    int failed=0,total=0;
+    for(int i=0;i<sizeof(configs)/sizeof(configs[0]);i++)@autoreleasepool{
+        cfg=configs[i];
+        for(int plug=0;plug<2;plug++){
+            failed+=trial(plug,plug,0);total++;
+            for(int first=0;first<2;first++){failed+=trial(plug,first,1);total++;}
+        }
+    }
+    printf("cases=%d failures=%d\n",total,failed);
+    int holds=0,misses=0;
+    for(int i=0;i<sizeof(configs)/sizeof(configs[0]);i++){
+        cfg=configs[i];
+        if(!strchr(cfg.faces[0],'-'))continue;
+        for(int d=PS;d<=PRO;d++)for(int enabled=0;enabled<=1;enabled++){
+            misses+=reset_trial(d,enabled);holds++;
+        }
+    }
+    printf("reassign=%d failures=%d\n",holds,misses);
+    return (failed || misses)?1:0;
+}}

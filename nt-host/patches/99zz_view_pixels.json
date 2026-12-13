@@ -1,0 +1,46 @@
+{
+  "file": "dm/host/front_mac.m",
+  "description": "Map pointer edges in Metal drawable pixels and publish the accepted panel position without a second point-space conversion.",
+  "replacements": [
+    {
+      "old": "@interface DmGameView : NSView",
+      "new": "// Re-read geometry on every event. The window can change screens during a drag.\nstatic bool nt_front_pointer_uv(NSView *view, NSEvent *event, double aspect, double *u, double *v) {\n    NSRect b = view.bounds;\n    NSPoint p = [view convertPoint:event.locationInWindow fromView:nil];\n    CALayer *layer = view.layer;\n    bool metal = [layer isKindOfClass:CAMetalLayer.class];\n    CGSize size = metal ? ((CAMetalLayer *)layer).drawableSize : b.size;\n    return nt_mouse_uv(p.x - b.origin.x, p.y - b.origin.y, b.size.width, b.size.height,\n                       size.width, size.height, aspect, metal, u, v);\n}\nstatic bool nt_front_panel_hit(NSView *view, NSEvent *event, nt_mouse_point *hit) {\n    double u, v;\n    return nt_front_pointer_uv(view, event, g_picture_aspect, &u, &v) && nt_mouse_panel_uv(u, v, hit);\n}\n\n@interface DmGameView : NSView"
+    },
+    {
+      "old": "    NSPoint p = [self convertPoint:e.locationInWindow fromView:nil]; NSSize b = self.bounds.size;\n    double vw = b.width, vh = b.height;\n    if (vw <= 0 || vh <= 0) return;\n    double a = g_picture_aspect;\n    nt_mouse_point hit;\n    int inside = nt_mouse_view_point(p.x, p.y, vw, vh, a, &hit);\n",
+      "new": "    nt_mouse_point hit;\n    int inside = nt_front_panel_hit(self, e, &hit);\n"
+    },
+    {
+      "old": "nt_mario_mouse_set_view(p.x, p.y, vw, vh, a, buttons);",
+      "new": "nt_mario_mouse_set_point(hit, buttons);"
+    },
+    {
+      "old": "    NSRect b = self.bounds;\n    NSPoint p = [self convertPoint:e.locationInWindow fromView:nil];\n    nt_mouse_point hit;\n    BOOL inside = nt_mouse_view_point(p.x - b.origin.x, p.y - b.origin.y,\n                                     b.size.width, b.size.height, g_picture_aspect, &hit);\n",
+      "new": "    nt_mouse_point hit;\n    BOOL inside = nt_front_panel_hit(self, e, &hit);\n"
+    },
+    {
+      "old": "    NSRect bounds = self.bounds;\n    NSPoint location = [self convertPoint:event.locationInWindow fromView:nil];\n    nt_mouse_point hit;\n    if (!nt_mouse_view_point(location.x - bounds.origin.x, location.y - bounds.origin.y,\n                             bounds.size.width, bounds.size.height, g_picture_aspect, &hit)) {\n",
+      "new": "    nt_mouse_point hit;\n    if (!nt_front_panel_hit(self, event, &hit)) {\n"
+    },
+    {
+      "old": "        NSPoint p = [self convertPoint:e.locationInWindow fromView:nil]; NSSize b = self.bounds.size;\n        nt_mouse_point hit;\n        int inside = nt_mouse_view_point(p.x, p.y, b.width, b.height, g_picture_aspect, &hit);\n        uint8_t bit = nt_mario_mouse_bit_from_event(e);",
+      "new": "        nt_mouse_point hit;\n        int inside = nt_front_panel_hit(self, e, &hit);\n        uint8_t bit = nt_mario_mouse_bit_from_event(e);"
+    },
+    {
+      "old": "        NSPoint p = [self convertPoint:e.locationInWindow fromView:nil]; NSSize b = self.bounds.size;\n        nt_mouse_point hit;\n        int inside = nt_mouse_view_point(p.x, p.y, b.width, b.height, g_picture_aspect, &hit);\n        if (!inside) { nt_mario_mouse_reset_local(); return; }",
+      "new": "        nt_mouse_point hit;\n        int inside = nt_front_panel_hit(self, e, &hit);\n        if (!inside) { nt_mario_mouse_reset_local(); return; }"
+    },
+    {
+      "old": "    NSPoint p = [self convertPoint:e.locationInWindow fromView:nil]; NSSize b = self.bounds.size;\n    nt_mouse_point hit;\n    if (!nt_mouse_view_point(p.x, p.y, b.width, b.height, g_picture_aspect, &hit)) return;\n    display_sleep_touch();\n    nt_mario_mouse_set_view(p.x, p.y, b.width, b.height, g_picture_aspect, g_mario_mouse_accepted_btns);\n",
+      "new": "    nt_mouse_point hit;\n    if (!nt_front_panel_hit(self, e, &hit)) return;\n    display_sleep_touch();\n    nt_mario_mouse_set_point(hit, g_mario_mouse_accepted_btns);\n"
+    },
+    {
+      "old": "    NSRect bounds = self.bounds;\n    NSPoint p = [self convertPoint:e.locationInWindow fromView:nil];\n    const double half = 0.5 * fmin(bounds.size.height, bounds.size.width / g_picture_aspect);\n    if (!(half > 0)) return NO;\n    const float x = (p.x - NSMidX(bounds)) / half;\n    const float y = (p.y - NSMidY(bounds)) / half;\n    const bool inside_picture = fabsf(x) <= g_picture_aspect && fabsf(y) <= 1.f;\n",
+      "new": "    double aspect = g_picture_aspect, u, v;\n    if (!nt_front_pointer_uv(self, e, aspect, &u, &v)) return YES;\n    const float x = (float)((2 * u - 1) * aspect), y = (float)(1 - 2 * v);\n    const bool inside_picture = u >= 0 && u <= 1 && v >= 0 && v <= 1;\n"
+    },
+    {
+      "old": "    NSPoint p = [self convertPoint:e.locationInWindow fromView:nil]; NSSize b = self.bounds.size;\n    double w = b.width, h = b.height;\n    if (w <= 0 || h <= 0) return;\n    double a = g_picture_aspect; if (w / h > a) w = h * a; else h = w / a;   // the centered picture the present fits into the view (16:9, or a taller one under DM_SCREEN_ASPECT)\n    double x0 = (b.width - w) / 2, y0 = (b.height - h) / 2;\n    dm_touch t = {0, (float)fmin(fmax((p.x - x0) / w, 0), 0.999), (float)fmin(fmax(1 - (p.y - y0) / h, 0), 0.999)};   // The AppKit view origin is at bottom left, the touchscreen origin is at top left\n",
+      "new": "    double u, v;\n    if (!nt_front_pointer_uv(self, e, g_picture_aspect, &u, &v)) return;\n    // A black bar cannot start a touch. Keep clamping a drag that began inside.\n    if (e.type == NSEventTypeLeftMouseDown) {\n        if (u < 0 || u > 1 || v < 0 || v > 1) return;\n    } else if (!g_mouse_down) return;\n    dm_touch t = {0, (float)fmin(fmax(u, 0), 0.999), (float)fmin(fmax(v, 0), 0.999)};\n"
+    }
+  ]
+}

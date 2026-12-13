@@ -13,6 +13,14 @@ static bool has_opaque_pixels(const uint8_t *rgba, uint32_t w, uint32_t h) {
 }
 
 int main(void) {
+    assert(nt_rdr_popup_confirm_hash(NT_RDR_POPUP_HASH_A, false) == NT_RDR_POPUP_HASH_A);
+    assert(nt_rdr_popup_confirm_hash(NT_RDR_POPUP_HASH_B, false) == NT_RDR_POPUP_HASH_B);
+    assert(nt_rdr_popup_match_hash(80, 80, nt_rdr_popup_confirm_hash(NT_RDR_POPUP_HASH_A, true),
+                                    NT_RDR_PROMPTS_PS4, false) == NT_RDR_POPUP_ICON_PS4_CROSS);
+    assert(nt_rdr_popup_match_hash(80, 80, nt_rdr_popup_confirm_hash(NT_RDR_POPUP_HASH_B, true),
+                                    NT_RDR_PROMPTS_PS4, false) == NT_RDR_POPUP_ICON_PS4_CIRCLE);
+    assert(nt_rdr_popup_confirm_hash(NT_RDR_POPUP_HASH_X, true) == NT_RDR_POPUP_HASH_X);
+
     /* FNV-1a-32 standard test vectors */
     assert(nt_rdr_popup_fnv1a((const uint8_t *)"", 0) == 0x811c9dc5u);
     assert(nt_rdr_popup_fnv1a((const uint8_t *)"foobar", 6) == 0xbf9cf968u);

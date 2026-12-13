@@ -1,0 +1,53 @@
+{
+  "file": "dm/host/loader.c",
+  "replacements": [
+    {
+      "old": "#include \"nt_lego_camera_host.inc\"\n",
+      "new": "#include \"nt_lego_camera_host.inc\"\n#include \"nt_lego_kbm_prompts_host.inc\"\n"
+    },
+    {
+      "old": "    nt_lego_camera_post_load();\n",
+      "new": "    nt_lego_camera_post_load();\n    nt_lego_kbm_prompts_post_load();\n"
+    }
+  ],
+  "copy_into": [
+    {"src": "headers/nt_lego_kbm_prompts.h", "dst": "dm/host/nt_lego_kbm_prompts.h"},
+    {"src": "headers/nt_lego_kbm_prompts_host.inc", "dst": "dm/host/nt_lego_kbm_prompts_host.inc"},
+    {"src": "tests/test_lego_kbm_prompts.c", "dst": "dm/host/tests/test_lego_kbm_prompts.c"}
+  ],
+  "additional_files": [
+    {
+      "file": "dm/host/front_mac.m",
+      "replacements": [
+        {
+          "old": "#include \"nt_lego_pc_keys.h\"\n",
+          "new": "#include \"nt_lego_pc_keys.h\"\nextern bool nt_lego_prompts_active(void);\nextern void nt_lego_prompts_input(bool keyboard);\nextern void nt_lego_prompts_keymap(const key_map *map);\n"
+        },
+        {
+          "old": "static void nt_rdr_prompts_keyboard(void) {\n",
+          "new": "static void nt_rdr_prompts_keyboard(void) {\n    if (nt_lego_prompts_active()) nt_lego_prompts_input(true);\n"
+        },
+        {
+          "old": "        if (p == 0 && ((nt_rdr_prompts_auto() && owner != g_rdr_prompt_owner) || (nt_naruto_is_title(DM_GAME_ID) && nt_naruto_prompts_is_auto()))) {\n",
+          "new": "        if (p == 0 && nt_lego_prompts_active()) nt_lego_prompts_input(false);\n        if (p == 0 && ((nt_rdr_prompts_auto() && owner != g_rdr_prompt_owner) || (nt_naruto_is_title(DM_GAME_ID) && nt_naruto_prompts_is_auto()))) {\n"
+        },
+        {
+          "old": "    if (!km || !*km) nt_lego_pc_context_map(&g_keys, DM_GAME_ID, getenv(\"DM_LEGO_PC_KEYS\"));\n",
+          "new": "    if (!km || !*km) nt_lego_pc_context_map(&g_keys, DM_GAME_ID, getenv(\"DM_LEGO_PC_KEYS\"));\n    nt_lego_prompts_keymap(&g_keys);\n"
+        },
+        {
+          "old": "- (void)mouseDown:(NSEvent *)e {\n",
+          "new": "- (void)mouseDown:(NSEvent *)e {\n    if (nt_lego_prompts_active()) nt_lego_prompts_input(true);\n"
+        },
+        {
+          "old": "        if ([self nt_lego_camera_accepts_event:e]) {\n            nt_lego_camera_mouse_delta(e.deltaX, e.deltaY);\n",
+          "new": "        if ([self nt_lego_camera_accepts_event:e]) {\n            if ((e.deltaX || e.deltaY) && nt_lego_prompts_active()) nt_lego_prompts_input(true);\n            nt_lego_camera_mouse_delta(e.deltaX, e.deltaY);\n"
+        },
+        {
+          "old": "    if ([self nt_lego_pda_scroll_event:e]) return;\n",
+          "new": "    if ([self nt_lego_pda_scroll_event:e]) {\n        if (nt_lego_prompts_active()) nt_lego_prompts_input(true);\n        return;\n    }\n"
+        }
+      ]
+    }
+  ]
+}

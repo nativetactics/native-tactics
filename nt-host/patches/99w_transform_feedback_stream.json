@@ -1,0 +1,28 @@
+{
+  "file": "dm/gfx/tests/t_transform_feedback.m",
+  "replacements": [
+    {
+      "old": "    mtl_sub_update(bytes,(uint64_t)upd,64);\n    bind(o2,60);state(0,NULL);dw.first=80;tf_draw(pr,&dw,NULL);state(1,NULL);",
+      "new": "    mtl_sub_update(bytes,(uint64_t)upd,64);\n    // Keep the updated stream bound for both draws. Only the second vertex shader consumes it.\n    state_bind_vattr(&(p_bind_vattr){.n=1,.st={NVN_FORMAT_R32UI}});\n    state_bind_vstream(&(p_bind_vstream){.n=1,.st={{.stride=4}}});\n    state_vbuf_range(0,(NVNbufferRange){(uint64_t)upd,64});\n    bind(o2,60);state(0,NULL);dw.first=80;tf_draw(pr,&dw,NULL);state(1,NULL);"
+    },
+    {
+      "old": "    S.vbuf[0].address=(uint64_t)upd;S.vbuf[0].size=64;   // a vertex stream the update wrote\n    bind(o3,60);state(0,NULL);dw.first=90;tf_draw(pr,&dw,NULL);state(1,NULL);",
+      "new": "    // 0x5a from the actual vertex fetch supplies the 90 in record(o3,90). A stale read gives zero.\n    NvProg *streamPr=[NvProg new];NvShader *streamVS=shader([@(argv[1]) stringByAppendingString:@\".stream\"]);\n    streamVS->rf.nv=1;streamVS->rf.v[0].nvn=streamVS->rf.v[0].loc=0;streamVS->rf.v[0].ct=NVN_CT_UINT;streamPr->sh[0]=streamVS;\n    bind(o3,60);state(0,NULL);dw.first=0;tf_draw(streamPr,&dw,NULL);state(1,NULL);"
+    },
+    {
+      "old": "    S.vbuf[0].address=0;S.vbuf[0].size=0;\n    mtl_sub_update(bytes,(uint64_t)o4,60);",
+      "new": "    state_vbuf_range(0,(NVNbufferRange){0});\n    state_bind_vattr(&(p_bind_vattr){0});state_bind_vstream(&(p_bind_vstream){0});\n    mtl_sub_update(bytes,(uint64_t)o4,60);"
+    }
+  ],
+  "additional_files": [
+    {
+      "file": "dm/gfx/tests/test_transform_feedback.py",
+      "replacements": [
+        {
+          "old": "            Path(str(source) + '.split').write_text(SOURCE + scope['vs_tf'](SOURCE, SPLIT_LAYOUT))",
+          "new": "            Path(str(source) + '.split').write_text(SOURCE + scope['vs_tf'](SOURCE, SPLIT_LAYOUT))\n            stream = SOURCE.replace('vertex main0_out main0(uint n [[vertex_id]]) {', '''struct Input { uint x [[attribute(0)]]; };\nvertex main0_out main0(Input input [[stage_in]], uint id [[vertex_id]]) {\n    uint n = id + (input.x & 255u);''')\n            Path(str(source) + '.stream').write_text(stream + scope['vs_tf'](stream, LAYOUT))"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,83 @@
+{
+  "description": "Order the known counter payload in mapped shared Metal memory. Publish only its timestamp at completion. Preserve CPU fallback for unmapped and sparse storage and unknown visibility results.",
+  "additional_files": [
+    {
+      "file": "dm/gfx/tests/t_render_counter_overlap.m",
+      "replacements": [
+        {
+          "old": "// unfinished. OPEN lines show the CPU-post report bytes: the host writes reports when the\n// submission completes, so a later GPU read can still see the bytes from before the report\n// (it did in 3 of 60 runs); the predicates, which the host's encode-time values decide, are checked.\n",
+          "new": "// unfinished. Check the command-ordered bytes seen by the GPU and by the CPU after\n// completion independently of the predicate, including partial overwrites and guards.\n"
+        },
+        {
+          "old": "\"UpdateUB high32\"};",
+          "new": "\"UpdateUB high32\", \"ReportValue then high32\", \"UpdateUB high32 zero\", \"UpdateUB low32\"};"
+        },
+        {
+          "old": "for(int k=0;k<6;k++)",
+          "new": "for(size_t k=0;k<sizeof names/sizeof names[0];k++)"
+        },
+        {
+          "old": "counts[0]=1;counts[2]=0;",
+          "new": "counts[-1]=0x1234567887654321ull; counts[0]=0xfeedface00000001ull;\n        counts[1]=0; counts[2]=0; counts[3]=0x8765432112345678ull;"
+        },
+        {
+          "old": "k==5?0x100000000ull:1;",
+          "new": "k==5?0x100000000ull:k==6?0x1abcdef12ull:k==7?0:1;"
+        },
+        {
+          "old": "P(nvnCommandBufferReportCounter)(&command,NVN_COUNTER_TYPE_TIMESTAMP,addr);",
+          "new": "if(k==6) P(nvnCommandBufferReportValue)(&command,0xabcdef12u,addr);\n        else P(nvnCommandBufferReportCounter)(&command,k==8?NVN_COUNTER_TYPE_TIMESTAMP_TOP:NVN_COUNTER_TYPE_TIMESTAMP,addr);"
+        },
+        {
+          "old": "if(k==5)P(nvnCommandBufferUpdateUniformBuffer)(&command,addr,16,4,4,&one);",
+          "new": "if(k==5 || k==6)P(nvnCommandBufferUpdateUniformBuffer)(&command,addr,16,4,4,&one);\n        if(k==7) { uint32_t zero=0; P(nvnCommandBufferUpdateUniformBuffer)(&command,addr,16,4,4,&zero); }\n        if(k==8)P(nvnCommandBufferUpdateUniformBuffer)(&command,addr,16,0,4,&one);"
+        },
+        {
+          "old": "        if(*gpu_value!=want) printf(\"OPEN %s GPU_A expected=%#llx actual=%#llx: counter reports are written on the CPU when the submission completes\\n\",names[k],(unsigned long long)want,(unsigned long long)*gpu_value);\n",
+          "new": "        CHECK(*gpu_value==want,\"GPU copy sees the ordered 64-bit counter\");\n        CHECK(counts[0]==want,\"CPU completion preserves later counter writes\");\n        CHECK(counts[1]!=0,\"counter timestamp published\");\n        CHECK(counts[-1]==0x1234567887654321ull && counts[2]==0 && counts[3]==0x8765432112345678ull,\"adjacent records preserved\");\n"
+        }
+      ]
+    },
+    {
+      "file": "dm/gfx/nvn/nvn_mtl.m",
+      "replacements": [
+        {
+          "old": "static void gw_commit(uint64_t fence) {",
+          "new": "enum { PEND_REPORT = 5 };  // 4 is transform feedback\nstatic void gw_commit(uint64_t fence) {"
+        },
+        {
+          "old": "        if (g_pend_kind[e] == 1 && g_pend_upd[e] && um_on()) {",
+          "new": "        // hw_note below tracks exactly these 16 bytes. Treating the payload as\n        // a generic in-flight page update would hide the next conditional operand.\n        if (g_pend_kind[e] == PEND_REPORT) continue;\n        if (g_pend_kind[e] == 1 && g_pend_upd[e] && um_on()) {"
+        },
+        {
+          "old": "void mtl_sub_update(const void *data, uint64_t dst, uint64_t n) {",
+          "new": "static void encode_inline_update(const void *data, uint64_t dst, uint64_t n, void *db, uint64_t dof, int pi);\nvoid mtl_sub_update(const void *data, uint64_t dst, uint64_t n) {"
+        },
+        {
+          "old": "    int defer = (enc_open() || (ubd_lazy() && !g_blit)) && g_nubd < UBD_MAX && ubd_on();",
+          "new": "    encode_inline_update(data, dst, n, db, dof, pi);\n}\nstatic void encode_inline_update(const void *data, uint64_t dst, uint64_t n, void *db, uint64_t dof, int pi) {\n    int defer = (enc_open() || (ubd_lazy() && !g_blit)) && g_nubd < UBD_MAX && ubd_on();"
+        },
+        {
+          "old": "    nvn_shadow_arm(addr, 16); sbw_note(addr, 16, SBW_REPORT); hw_note(addr);\n    post((post_op){2, NULL, 0, v, addr, ts_type, NULL, g_seg}); ts_clk();",
+          "new": "    int shadow = nvn_shadow_arm(addr, 16); sbw_note(addr, 16, SBW_REPORT); hw_note(addr);\n    // A timestamp's payload is already known. Order it with later GPU reads and writes,\n    // leaving only the release-store of the timestamp for CPU completion. Keep the CPU\n    // path for an unregistered destination or a mapping not shared with this address.\n    uint32_t queued = 0;\n    void *raw; uint64_t off;\n    if (!shadow && !(addr & 7) && (type == NVN_COUNTER_TYPE_TIMESTAMP || type == NVN_COUNTER_TYPE_TIMESTAMP_TOP)\n        && mtl_addr(addr, 16, &raw, &off)) {\n        id<MTLBuffer> buf = (__bridge id<MTLBuffer>)raw;\n        if (buf.storageMode == MTLStorageModeShared && (uintptr_t)buf.contents + off == addr) {\n            uint64_t value = v;\n            encode_inline_update(&value, addr, sizeof value, raw, off, pend_add(addr, sizeof value, PEND_REPORT));\n            queued = 1;\n        }\n    }\n    post((post_op){2, NULL, queued, v, addr, ts_type, NULL, g_seg}); ts_clk();"
+        },
+        {
+          "old": "static inline void post_counter_publish(uint64_t addr, uint64_t counter, uint64_t ts) {",
+          "new": "static inline void post_counter_publish(uint64_t addr, uint64_t counter, uint64_t ts, int queued) {"
+        },
+        {
+          "old": "        atomic_store_explicit(&dst[0], counter, memory_order_relaxed);",
+          "new": "        if (!queued) atomic_store_explicit(&dst[0], counter, memory_order_relaxed);"
+        },
+        {
+          "old": "post_counter_publish(ops[i].addr, g_vis_acc, gpu_ticks());",
+          "new": "post_counter_publish(ops[i].addr, g_vis_acc, gpu_ticks(), 0);"
+        },
+        {
+          "old": "post_counter_publish(ops[i].addr, (uint64_t)ops[i].v, t);",
+          "new": "post_counter_publish(ops[i].addr, (uint64_t)ops[i].v, t, ops[i].mode);"
+        }
+      ]
+    }
+  ]
+}

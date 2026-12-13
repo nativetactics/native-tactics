@@ -501,6 +501,9 @@ static void nt_xcom_viewport_tick(const uintptr_t *client, const void *viewport)
             nt_xcom_release_all(send_key, client, viewport, lmb, rmb, mmb);
             continue;
         }
+        /* An up received after cancellation cannot move the cursor or change input ownership. */
+        if (nt_xcom_unmatched_mouse_up(s.kind, g_xcom_lmb_down, g_xcom_rmb_down, g_xcom_mmb_down))
+            continue;
         if (g_xcom_pad_recent) {
             g_xcom_pad_recent = false;
             g_xcom_ui_next_ns = 0;
@@ -598,19 +601,19 @@ static void nt_xcom_mouse_post_load(void) {
             {"NTXCMXY0", (uintptr_t)nt_xcom_viewport_xy},
             {"NTXCABXY", (uintptr_t)nt_xcom_tactical_coords},
             {"NTXCAXMD", (uintptr_t)nt_xcom_on_gamepad_axis},
+            // Without the release guard, focus loss can deliver an unintended click.
+            {"NTXCFOC0", (uintptr_t)nt_xcom_focus_release_guard},
         };
-        uint8_t *slots[5] = {0};
-        if (!nt_rdr_bind(core, 5, slots)) {
-            LOG("xcom mouse: core slots unavailable, keeping gamepad-only mode");
+        uint8_t *slots[sizeof core / sizeof core[0]] = {0};
+        if (!nt_rdr_bind(core, sizeof slots / sizeof slots[0], slots)) {
+            LOG("xcom mouse: core or focus slot unavailable, keeping gamepad-only mode");
             g_xcom_spec = NULL;
             return;
         }
         const NtRdrHostHook ray_h = {"NTXCRAY0", (uintptr_t)nt_xcom_ray_guard};
         uint8_t *ray_slot = NULL;
         g_xcom_ray_bound = nt_rdr_bind(&ray_h, 1, &ray_slot);
-        const NtRdrHostHook foc_h = {"NTXCFOC0", (uintptr_t)nt_xcom_focus_release_guard};
-        uint8_t *foc_slot = NULL;
-        g_xcom_focus_bound = nt_rdr_bind(&foc_h, 1, &foc_slot);
+        g_xcom_focus_bound = true;
         atomic_store_explicit(&g_xcom_mouse_on, true, memory_order_release);
         LOG("xcom mouse: enabled for %016llx (ray=%d focus=%d pc-prompts=%d icons=%d)",
             (unsigned long long)spec->program_id, (int)g_xcom_ray_bound, (int)g_xcom_focus_bound,

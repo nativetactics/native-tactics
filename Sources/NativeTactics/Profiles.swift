@@ -63,7 +63,7 @@ struct GameProfile: Codable, Hashable {
         for (k, v) in o {
             switch v {
             case .string(let s): out[k] = s
-            case .number(let n): out[k] = n == n.rounded() ? String(Int(n)) : String(n)
+            case .number(let n): out[k] = Int(exactly: n).map { String($0) } ?? String(n)
             case .bool(let b): out[k] = b ? "1" : "0"
             default: break
             }

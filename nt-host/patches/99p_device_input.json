@@ -1,0 +1,116 @@
+{
+  "file": "dm/host/pad_hid_mac.h",
+  "replacements": [
+    {
+      "old": "    pad_hid_init(&d->st, getenv(\"DM_HID_MAP\"), layout);",
+      "new": "    // PowerA NSW wired controller. Keep Nintendo protocol and other IDs/transports unchanged.\n    int powera = layout == PAD_HID_DEFAULT && d->vid == 0x20d6 && d->pid == 0xa713 &&\n        has[PH_X] && has[PH_Y] && has[PH_Z] && has[PH_RZ] &&\n        [(__bridge NSString *)IOHIDDeviceGetProperty(hid, CFSTR(kIOHIDTransportKey)) isEqualToString:@\"USB\"];\n    if (powera) layout = PAD_HID_SWITCH_WIRED;\n    pad_hid_init(&d->st, getenv(\"DM_HID_MAP\"), layout);"
+    },
+    {
+      "old": "    if (!d->gc_hint) { hidpad_use(d); return; }",
+      "new": "    // Even when supportsHIDDevice says no, prefer a usable GC profile if it appears later.\n    if (!d->gc_hint && powera) {\n        d->gc_hint = 1;\n        if (!hidpad_gc_listed(d->name)) { hidpad_use(d); return; }\n    }\n    if (!d->gc_hint) { hidpad_use(d); return; }"
+    }
+  ],
+  "description": "Use verified wired PowerA layout, distinguish low native Pro stick readings, and retire stale Joy-Con sensor samples. Keep virtual pointer clicks local to the right sensor.",
+  "additional_files": [
+    {
+      "file": "dm/host/motion_pro_mac.h",
+      "replacements": [
+        {
+          "old": "enum { PRO_STICK_TRIG = DM_STICK_MAX / 2 };",
+          "new": "// Some receivers scale a full native deflection to 0.01. Residual motion\n// inside the configured dead zone cannot establish a working native stick.\n// The paired raw source must still exceed PRO_STICK_TRIG for PRO_STICK_HOLD_NS.\nstatic inline int nt_pro_native_live(int right, float x, float y) {\n    float dz = fminf(0.02f, stick_deadzone_for(right, STICK_DEADZONE_GC_DEFAULT));\n    return x*x + y*y > dz*dz;\n}\nenum { PRO_STICK_TRIG = DM_STICK_MAX / 2 };"
+        }
+      ]
+    },
+    {
+      "file": "dm/host/dm_input.h",
+      "replacements": [
+        {
+          "old": "enum { DM_JOYMOUSE_CONNECTED = 1u << 0, DM_JOYMOUSE_ON_SURFACE = 1u << 1 };",
+          "new": "enum { DM_JOYMOUSE_CONNECTED = 1u << 0, DM_JOYMOUSE_ON_SURFACE = 1u << 1,\n       DM_JOYMOUSE_WINDOW = 1u << 2, DM_JOYMOUSE_BUTTON_SHIFT = 3 };\n// The window maps left/right clicks to ZR/R for Npad. Preserve their original\n// order for Nmouse. Only the low two bits are guest JCMS attributes.\nstatic inline uint32_t nt_window_joy_state(uint64_t held, int active) {\n    unsigned buttons = ((held & DM_BTN_ZR) ? 1u : 0u) | ((held & DM_BTN_R) ? 2u : 0u);\n    return DM_JOYMOUSE_CONNECTED | DM_JOYMOUSE_WINDOW |\n        (active ? DM_JOYMOUSE_ON_SURFACE | (buttons << DM_JOYMOUSE_BUTTON_SHIFT) : 0);\n}"
+        }
+      ]
+    },
+    {
+      "file": "dm/host/hle_hid.c",
+      "replacements": [
+        {
+          "old": "void dm_joy_attach(int p, uint32_t sides) {",
+          "new": "static void nt_forget_mouse(int p, unsigned sides);\nvoid dm_joy_attach(int p, uint32_t sides) {"
+        },
+        {
+          "old": "    nt_joy_cancel(p, atomic_exchange(&g_joy_sides[p], sides) & ~sides);",
+          "new": "    unsigned detached = atomic_exchange(&g_joy_sides[p], sides) & ~sides;\n    nt_joy_cancel(p, detached);\n    if (detached) nt_forget_mouse(p, detached);"
+        },
+        {
+          "old": "static int g_nmouse_range[2];",
+          "new": "static int g_nmouse_range[2];\n// Keep sampling numbers monotonic across reconnects but discard stale history.\nstatic _Atomic unsigned g_jcms_valid[DM_PLAYERS][2];\nstatic void nt_forget_mouse(int p, unsigned sides) {\n    pthread_mutex_lock(&g_jcms_mu);\n    for (int s = 0; s < 2; ++s) {\n        if (!(sides & (1u << s)) || (g_nm_state[p][s] & DM_JOYMOUSE_WINDOW)) continue;\n        atomic_store(&g_jcms_valid[p][s], 0);\n        g_nm_state[p][s] = 0;\n        if (g_nm_last[p] == s) g_nm_last[p] = -1;\n    }\n    pthread_mutex_unlock(&g_jcms_mu);\n}\nstatic const char *nt_jcms_status(int p, int side) {\n    if (atomic_load(&g_jcms_valid[p][side])) return \"report\";\n    return (atomic_load(&g_joy_sides[p]) & (1u << side)) ? \"connected-no-report\" : \"absent\";\n}"
+        },
+        {
+          "old": "    int64_t n = ++g_jcms_n[p][side];",
+          "new": "    // A window capture owns only its own channel. Physical reports resume on release.\n    if (!(state & DM_JOYMOUSE_WINDOW) &&\n        (g_nm_state[p][side] & DM_JOYMOUSE_WINDOW) && (g_nm_state[p][side] & DM_JOYMOUSE_ON_SURFACE)) {\n        pthread_mutex_unlock(&g_jcms_mu);\n        return;\n    }\n    unsigned valid = atomic_load(&g_jcms_valid[p][side]);\n    int64_t n = ++g_jcms_n[p][side];"
+        },
+        {
+          "old": "if (n == 1) { g_nm_pos",
+          "new": "if (!valid) { g_nm_pos"
+        },
+        {
+          "old": "    if (state & DM_JOYMOUSE_ON_SURFACE) g_nm_last[p] = side;",
+          "new": "    if (state & DM_JOYMOUSE_ON_SURFACE) g_nm_last[p] = side;\n    if (valid < JCMS_RING) atomic_store(&g_jcms_valid[p][side], valid + 1);"
+        },
+        {
+          "old": "for (; k < n && k < JCMS_RING && have - k > 0; k++)",
+          "new": "int valid = (int)atomic_load(&g_jcms_valid[p][side]);\n    for (; k < n && k < valid; k++)"
+        },
+        {
+          "old": "player %d: %d states, newest #%lld d %d,%d attr %u\", h, p + 1, k,",
+          "new": "player %d: %s, %d states, newest #%lld d %d,%d attr %u\", h, p + 1, nt_jcms_status(p, side), k,"
+        },
+        {
+          "old": "p >= 0 && g_jcms_n[p][*side] ? p : -1;",
+          "new": "p >= 0 && atomic_load(&g_jcms_valid[p][*side]) ? p : -1;"
+        },
+        {
+          "old": "    st.sampling = g_jcms_n[p][side];",
+          "new": "    if (!atomic_load(&g_jcms_valid[p][side])) { pthread_mutex_unlock(&g_jcms_mu); return false; }\n    if (g_nm_state[p][side] & DM_JOYMOUSE_WINDOW)\n        st.buttons = (g_nm_state[p][side] >> DM_JOYMOUSE_BUTTON_SHIFT) & 3u;\n    st.sampling = g_jcms_n[p][side];"
+        }
+      ]
+    },
+    {
+      "file": "dm/host/front_mac.m",
+      "replacements": [
+        {
+          "old": "    if (d.xAxis.value != 0.f || d.yAxis.value != 0.f) return 1;",
+          "new": "    if (nt_pro_native_live(right, d.xAxis.value, d.yAxis.value)) return 1;"
+        },
+        {
+          "old": "    return u && (u.xAxis.value != 0.f || u.yAxis.value != 0.f);",
+          "new": "    return u && nt_pro_native_live(right, u.xAxis.value, u.yAxis.value);"
+        },
+        {
+          "old": "        int nz[2] = {g.leftThumbstick.xAxis.value != 0.f || g.leftThumbstick.yAxis.value != 0.f,\n                     g.rightThumbstick.xAxis.value != 0.f || g.rightThumbstick.yAxis.value != 0.f};",
+          "new": "        int nz[2] = {nt_pro_native_live(0, g.leftThumbstick.xAxis.value, g.leftThumbstick.yAxis.value),\n                     nt_pro_native_live(1, g.rightThumbstick.xAxis.value, g.rightThumbstick.yAxis.value)};"
+        },
+        {
+          "old": "dm_joy_mouse(0, 1, 0, 0, DM_JOYMOUSE_CONNECTED);",
+          "new": "dm_joy_mouse(0, 1, 0, 0, nt_window_joy_state(0, 0));"
+        },
+        {
+          "old": "dm_joy_mouse(0, 1, 0, 0, DM_JOYMOUSE_CONNECTED | DM_JOYMOUSE_ON_SURFACE);",
+          "new": "dm_joy_mouse(0, 1, 0, 0, nt_window_joy_state(0, 1));"
+        },
+        {
+          "old": "dm_joy_mouse(0, 1, dx, dy, DM_JOYMOUSE_CONNECTED | DM_JOYMOUSE_ON_SURFACE);",
+          "new": "dm_joy_mouse(0, 1, dx, dy, nt_window_joy_state(g_mouse_look_buttons, 1));"
+        },
+        {
+          "old": "        g_mouse_look_buttons |= (e.type == NSEventTypeRightMouseDown) ? DM_BTN_R : DM_BTN_ZR;\n        push();",
+          "new": "        const uint64_t trigger = (e.type == NSEventTypeRightMouseDown) ? DM_BTN_R : DM_BTN_ZR;\n        if (!(g_mouse_look_buttons & trigger)) {\n            g_mouse_look_buttons |= trigger;\n            dm_joy_mouse(0, 1, 0, 0, nt_window_joy_state(g_mouse_look_buttons, 1));\n            push();\n        }"
+        },
+        {
+          "old": "            const uint64_t trigger = (e.type == NSEventTypeRightMouseUp) ? DM_BTN_R : DM_BTN_ZR;\n            g_mouse_look_buttons &= ~trigger;\n            push();",
+          "new": "            const uint64_t trigger = (e.type == NSEventTypeRightMouseUp) ? DM_BTN_R : DM_BTN_ZR;\n            if (g_mouse_look_buttons & trigger) {\n                g_mouse_look_buttons &= ~trigger;\n                dm_joy_mouse(0, 1, 0, 0, nt_window_joy_state(g_mouse_look_buttons, 1));\n                push();\n            }"
+        }
+      ]
+    }
+  ]
+}

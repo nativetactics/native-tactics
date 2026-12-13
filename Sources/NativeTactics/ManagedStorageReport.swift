@@ -1,0 +1,259 @@
+import Darwin
+import Foundation
+import SwiftUI
+
+/// A read-only estimate of regular files under Builder.workDir's managed layout.
+/// APFS clones can share blocks even when their inodes differ.
+struct ManagedStorageReport: Sendable {
+    private(set) var allocatedBytes: Int64 = 0
+    private(set) var cacheBytes: Int64 = 0
+    private(set) var sharedBytes: Int64 = 0
+    var otherBytes: Int64 { allocatedBytes - sharedBytes - cacheBytes }
+    private(set) var workspaces = 0
+    private(set) var files = 0
+    private(set) var incomplete = false
+
+    private struct Identity: Hashable {
+        let device: dev_t
+        let inode: ino_t
+        init(_ info: stat) { device = info.st_dev; inode = info.st_ino }
+    }
+
+    private enum ScanError: Error { case invalidRoot }
+
+    /// Only for an explicitly selected bundle or its active save directory.
+    static func selectedDirectoryBytes(_ url: URL) throws -> Int64? {
+        guard url.isFileURL, url.path != "/", !url.pathComponents.contains("..") else { return nil }
+        let fd = open(url.path, O_RDONLY | O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW_ANY)
+        guard fd >= 0 else { return nil }
+        defer { close(fd) }
+        var st = stat()
+        guard fstat(fd, &st) == 0 else { return nil }
+        var scan = Scanner(device: st.st_dev)
+        // Enter the walker below its managed workspace path filters.
+        try scan.visit(parent: fd, name: ".", depth: 3)
+        return scan.report.incomplete ? nil : scan.report.allocatedBytes
+    }
+
+    static func scan(root: String) throws -> Self {
+        guard root.hasPrefix("/"), !root.contains("\0"), !root.split(separator: "/").isEmpty,
+              !root.split(separator: "/").contains("..") else { throw ScanError.invalidRoot }
+        let fd = open(root, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW_ANY)
+        if fd < 0 && errno == ENOENT { return Self() } // No builds yet.
+        guard fd >= 0 else { throw ScanError.invalidRoot }
+        defer { close(fd) }
+        var info = stat()
+        guard fstat(fd, &info) == 0 else { throw ScanError.invalidRoot }
+        var scan = Scanner(device: info.st_dev)
+        // The user can choose a shared parent. Never enumerate the parent itself.
+        for engine in ["nxnative", "macnativegames"] {
+            try scan.visit(parent: fd, name: engine, depth: 0)
+        }
+        return scan.report
+    }
+
+    private struct Scanner {
+        let device: dev_t
+        var report = ManagedStorageReport()
+        var visited = Set<Identity>()
+
+        // Only generated directories named by the nxnative build script.
+        // A profile may itself contain a cache or shader folder at any depth.
+        enum Area {
+            case other, nxnative, shader, pso, cache
+
+            func descending(into name: String, depth: Int) -> Area {
+                if self == .cache { return .cache }
+                switch depth {
+                case 0: return name == "nxnative" ? .nxnative : .other
+                case 1, 2: return self
+                case 3 where self == .nxnative:
+                    if name == "shader" { return .shader }
+                    if name == "pso" { return .pso }
+                case 4 where self == .shader:
+                    if ["cache", "ios", "partial"].contains(name) { return .cache }
+                case 4 where self == .pso:
+                    if name == "mac" || name == "mac-work" { return .cache }
+                default: break
+                }
+                return .other
+            }
+        }
+
+        mutating func visit(parent: Int32, name: String, depth: Int, area: Area = .other) throws {
+            try Task.checkCancellation()
+            // <engine>/<title or dump tag>_<version>/<profile SHA-256 or noprofile>
+            if depth == 1 && name.range(of: #"\A(?:[0-9A-F]{16}(?:-[0-9a-f]{16})?|unknown-[0-9a-f]{16})_(?:base|default|[0-9]+)\z"#, options: .regularExpression) == nil { return }
+            if depth == 2 && name != "noprofile" && name.range(of: #"\A[0-9a-f]{64}\z"#, options: .regularExpression) == nil { return }
+            var info = stat()
+            guard fstatat(parent, name, &info, AT_SYMLINK_NOFOLLOW) == 0 else {
+                if depth != 0 || errno != ENOENT { report.incomplete = true }
+                return
+            }
+            let type = info.st_mode & S_IFMT
+            if type == S_IFLNK { return }
+            guard info.st_dev == device else { report.incomplete = true; return }
+            let id = Identity(info)
+            if depth > 2 && type == S_IFREG {
+                if info.st_nlink > 1 && !visited.insert(id).inserted { return }
+                let blocks = Int64(info.st_blocks)
+                guard blocks >= 0, blocks <= (Int64.max - report.allocatedBytes) / 512 else {
+                    report.incomplete = true
+                    return
+                }
+                // Hard links always belong to a separate bucket, regardless
+                // of which workspace or cache was seen first.
+                let bytes = blocks * 512
+                report.allocatedBytes += bytes
+                if info.st_nlink > 1 { report.sharedBytes += bytes }
+                else if area == .cache { report.cacheBytes += bytes }
+                report.files += 1
+                return
+            }
+            guard type == S_IFDIR else {
+                if depth <= 2 { report.incomplete = true }
+                return
+            }
+            guard depth < 128, visited.insert(id).inserted else { report.incomplete = true; return }
+            let child = openat(parent, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+            guard child >= 0 else { report.incomplete = true; return }
+            // A concurrent replacement must not redirect traversal after fstatat.
+            guard fstat(child, &info) == 0, Identity(info) == id, let entries = fdopendir(child) else {
+                close(child)
+                report.incomplete = true
+                return
+            }
+            defer { closedir(entries) }
+            if depth == 2 { report.workspaces += 1 }
+            let childArea = area.descending(into: name, depth: depth)
+            while true {
+                errno = 0
+                guard let entry = readdir(entries) else {
+                    if errno != 0 { report.incomplete = true }
+                    return
+                }
+                let length = Int(entry.pointee.d_namlen)
+                let next = withUnsafePointer(to: &entry.pointee.d_name) {
+                    $0.withMemoryRebound(to: CChar.self, capacity: length + 1) { String(validatingUTF8: $0) }
+                }
+                guard let next else { report.incomplete = true; continue }
+                if next != "." && next != ".." {
+                    try visit(parent: child, name: next, depth: depth + 1, area: childArea)
+                }
+            }
+        }
+    }
+
+    static func selfTest() throws -> Bool {
+        let fm = FileManager.default
+        // Foundation may shorten /private/var to /var. Only canonicalize the fixture parent.
+        guard let parent = realpath(fm.temporaryDirectory.path, nil) else { return false }
+        defer { free(parent) }
+        let tmp = URL(fileURLWithPath: String(cString: parent), isDirectory: true).appendingPathComponent(UUID().uuidString)
+        try fm.createDirectory(at: tmp, withIntermediateDirectories: false)
+        defer { try? fm.removeItem(at: tmp) }
+        let root = tmp.appendingPathComponent("work")
+        guard try scan(root: root.path).workspaces == 0, !fm.fileExists(atPath: root.path) else { return false }
+        let title = root.appendingPathComponent("nxnative/0100000000000000_base")
+        let a = title.appendingPathComponent("noprofile")
+        let b = root.appendingPathComponent("macnativegames/unknown-0123456789abcdef_123/" + String(repeating: "a", count: 64))
+        let foreign = title.appendingPathComponent("unrelated")
+        for folder in [a, b, foreign] { try fm.createDirectory(at: folder, withIntermediateDirectories: true) }
+        let caches = ["shader/cache/b-123456789abc.img", "shader/partial/part", "shader/ios/i",
+                      "pso/mac/data", "pso/mac-work/tmp/a"].map { a.appendingPathComponent($0) }
+        let others = [a.appendingPathComponent("profile/shader/cache/keep"),
+                      a.appendingPathComponent("shader/notes"),
+                      b.appendingPathComponent("shader/cache/unknown")]
+        for file in caches + others {
+            try fm.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(repeating: 9, count: 4096).write(to: file)
+        }
+        let item = a.appendingPathComponent("shader/cache/.sample")
+        try Data(repeating: 7, count: 8192).write(to: item)
+        try fm.linkItem(at: item, to: b.appendingPathComponent("duplicate"))
+        try Data([1]).write(to: foreign.appendingPathComponent("ignored"))
+        try fm.createSymbolicLink(at: a.appendingPathComponent("outside"), withDestinationURL: foreign)
+        try fm.createSymbolicLink(at: b.appendingPathComponent("loop"), withDestinationURL: root)
+        let alias = tmp.appendingPathComponent("alias")
+        try fm.createSymbolicLink(at: alias, withDestinationURL: root)
+        guard (try? scan(root: alias.path)) == nil else { return false }
+        let report = try scan(root: root.path)
+        func bytes(_ files: [URL]) throws -> Int64 {
+            try files.reduce(0) { total, file in
+                var info = stat()
+                guard lstat(file.path, &info) == 0 else { throw ScanError.invalidRoot }
+                return total + Int64(info.st_blocks) * 512
+            }
+        }
+        let cache = try bytes(caches), other = try bytes(others), shared = try bytes([item])
+        guard report.workspaces == 2, report.files == caches.count + others.count + 1,
+              report.cacheBytes == cache, report.otherBytes == other, report.sharedBytes == shared,
+              report.allocatedBytes == cache + other + shared, !report.incomplete,
+              try bytes([b.appendingPathComponent("duplicate")]) == shared else { return false }
+        try Data([1]).write(to: title.appendingPathComponent(String(repeating: "b", count: 64)))
+        let partial = try scan(root: root.path)
+        return partial.incomplete && partial.files == report.files && partial.allocatedBytes == report.allocatedBytes
+    }
+}
+
+struct ManagedStorageView: View {
+    let root: String
+    var autoScan = false
+    @State private var request: UUID?
+    @State private var report: ManagedStorageReport?
+    @State private var failed = false
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 4) {
+            HStack {
+                if let report {
+                    let size = ByteCountFormatter.string(fromByteCount: report.allocatedBytes, countStyle: .file)
+                    Text(L.build("Build folders · \(report.workspaces) · ≈ \(size)", "Папки сборок · \(report.workspaces) · ≈ \(size)"))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                if request != nil { ProgressView().controlSize(.small) }
+                Button(L.build("Estimate disk usage", "Оценить занятое место")) {
+                    failed = false
+                    report = nil
+                    request = UUID()
+                }
+                .disabled(request != nil)
+                .controlSize(.small)
+            }
+            if failed {
+                Text(L.build("Choose a readable folder without symbolic links in its path.",
+                             "Выберите доступную папку без символических ссылок в пути."))
+                    .font(.caption).foregroundStyle(.orange)
+            } else if let report {
+                let cache = ByteCountFormatter.string(fromByteCount: report.cacheBytes, countStyle: .file)
+                let other = ByteCountFormatter.string(fromByteCount: report.otherBytes, countStyle: .file)
+                let shared = ByteCountFormatter.string(fromByteCount: report.sharedBytes, countStyle: .file)
+                Text(L.build("Rebuildable graphics cache \(cache) · Other data \(other) · Hard-linked files \(shared)",
+                             "Восстанавливаемый кэш графики \(cache) · Остальные данные \(other) · Общие файлы (жёсткие ссылки) \(shared)"))
+                    .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.trailing)
+                    .fixedSize(horizontal: false, vertical: true)
+                if report.incomplete {
+                    Text(L.build("Some items could not be counted.", "Часть данных не удалось учесть."))
+                        .font(.caption).foregroundStyle(.orange)
+                }
+                Text(L.build("Only Native Tactics build folders are counted. APFS copies can share space.",
+                             "Учтены только папки сборок Native Tactics. Копии APFS могут занимать общие блоки."))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .onAppear {
+            if autoScan && request == nil && report == nil { request = UUID() }
+        }
+        .task(id: request) {
+            guard let id = request else { return }
+            let job = Task.detached(priority: .utility) { [root] in try ManagedStorageReport.scan(root: root) }
+            let result = await withTaskCancellationHandler(operation: { await job.result }, onCancel: { job.cancel() })
+            guard !Task.isCancelled, id == request else { return }
+            switch result {
+            case .success(let value): report = value
+            case .failure: failed = true
+            }
+            request = nil
+        }
+    }
+}

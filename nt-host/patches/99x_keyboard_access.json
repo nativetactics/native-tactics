@@ -1,0 +1,21 @@
+{
+  "file": "dm/host/kbd_hid_mac.h",
+  "replacements": [
+    {
+      "old": "    if (IOHIDCheckAccess(kIOHIDRequestTypeListenEvent) != kIOHIDAccessTypeGranted) {\n        IOHIDRequestAccess(kIOHIDRequestTypeListenEvent);",
+      "new": "    IOHIDAccessType access = IOHIDCheckAccess(kIOHIDRequestTypeListenEvent);\n    if (access != kIOHIDAccessTypeGranted) {\n        // Respect an explicit denial. Only the initial undecided state can ask.\n        static int requested;\n        if (access == kIOHIDAccessTypeUnknown && !requested) {\n            requested = 1;\n            IOHIDRequestAccess(kIOHIDRequestTypeListenEvent);\n        }"
+    }
+  ],
+  "additional_files": [
+    {
+      "file": "dm/host/tests/t_kbd_hid_mac.m",
+      "replacements": [
+        {
+          "old": "        // Without Input Monitoring: requests access and declines cleanly (Separate fallback)\n        g_test_access = kIOHIDAccessTypeDenied;\n        assert(kbd_hid_start(&kf) == 0);\n        assert(g_test_access_requested == 1);",
+          "new": "        // A prior denial must not trigger another system request.\n        g_test_access = kIOHIDAccessTypeDenied;\n        assert(kbd_hid_start(&kf) == 0);\n        assert(kbd_hid_start(&kf) == 0);\n        assert(g_test_access_requested == 0 && !kbd_hid_active());\n        g_test_access = kIOHIDAccessTypeUnknown;\n        assert(kbd_hid_start(&kf) == 0);\n        assert(kbd_hid_start(&kf) == 0);\n        assert(g_test_access_requested == 1);\n        g_test_access = kIOHIDAccessTypeDenied;\n        assert(kbd_hid_start(&kf) == 0);\n        assert(g_test_access_requested == 1);"
+        }
+      ]
+    }
+  ],
+  "description": "Only the initial unknown state can request Input Monitoring. A refused keyboard stays on the existing per-run fallback."
+}

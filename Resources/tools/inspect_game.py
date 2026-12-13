@@ -31,13 +31,37 @@ def role_of(title_id, meta_type=None):
     return app, bit_role
 
 
-def nacp_info(data):
+def nacp_info(data, application_id=''):
+    import unicodedata
+
+    # Both the wizard and CLI use this title as the default bundle name.
+    # Leave room for .app, UUID staging, .partial and cross-volume publication.
+    max_bytes = 180
+    title_id = application_id if re.fullmatch('[0-9A-Fa-f]{16}', application_id) else ''
+
+    def title(field):
+        try:
+            text = field.split(b'\0', 1)[0].decode('utf-8')
+        except UnicodeDecodeError:
+            return ''  # prefer a valid localization over a string of replacement characters
+        text = unicodedata.normalize('NFC', text)
+        text = ''.join(' ' if unicodedata.category(c) in ('Cc', 'Zl', 'Zp') else c for c in text)
+        text = text.replace('/', '-').replace('\\', '-').strip().lstrip(' .-').rstrip(' .')
+        if not text.strip(' :.-'):
+            return ''
+        encoded = text.encode('utf-8')
+        if len(encoded) > max_bytes:
+            # Distinguish games with a common long prefix. Decode only complete scalars.
+            suffix = ' ' + title_id if title_id else ''
+            text = encoded[:max_bytes - len(suffix)].decode('utf-8', 'ignore').rstrip(' .-\u200d') + suffix
+        return text
+
     names = []
     for i in range(16):
-        n = data[i * 0x300:i * 0x300 + 0x200].split(b'\0', 1)[0].decode('utf-8', 'replace')
+        n = title(data[i * 0x300:i * 0x300 + 0x200])
         p = data[i * 0x300 + 0x200:i * 0x300 + 0x300].split(b'\0', 1)[0].decode('utf-8', 'replace')
         names.append((LANGS[i], n, p))
-    first = next(((n, p) for _, n, p in names if n), ('', ''))
+    first = next(((n, p) for _, n, p in names if n), (title_id, ''))
     ru = next((n for l, n, _ in names if l == 'Russian' and n), '')
     disp = data[0x3060:0x3070].split(b'\0', 1)[0].decode('ascii', 'replace')
     return dict(name=first[0], name_ru=ru, publisher=first[1], display_version=disp)
@@ -170,7 +194,7 @@ def cmd_game(a, keys):
             ents = {e['path']: e for e in index_romfs(image)}
             with image.open('rb') as f:
                 if 'control.nacp' in ents:
-                    e = ents['control.nacp']; out.update(nacp_info(read_at(f, e['offset'], e['size'])))
+                    e = ents['control.nacp']; out.update(nacp_info(read_at(f, e['offset'], e['size']), app))
                 icon = next((ents[f'icon_{l}.dat'] for l in LANGS if f'icon_{l}.dat' in ents), None)
                 if icon and a.icon_out:
                     Path(a.icon_out).parent.mkdir(parents=True, exist_ok=True)
@@ -223,20 +247,49 @@ def cmd_keys(a, keys):
     if not out['master_keys']: problems.append('no master_key_XX')
     if not out['titlekeks']: problems.append('no titlekek_XX (needed for NSP titles)')
     if not out['key_area_app']: problems.append('no key_area_key_application_XX')
-    if a.path:  # functional check: decrypt one NCA header with header_key
+    if a.path and not problems:
+        # A plain header is not evidence that the supplied keys work. Only
+        # validate the material against a readable encrypted sample. Package
+        # structure is checked separately by the game inspector.
         from extract_exefs import read_nca_header
         p = Path(a.path)
-        try:
+        def candidates():
             if p.is_dir():
-                n = next(x for x in p.iterdir() if x.suffix == '.nca')
-                with n.open('rb') as f: read_nca_header(f, 0, n.stat().st_size, keys)
+                for n in p.iterdir():
+                    if n.suffix.lower() == '.nca' and n.is_file():
+                        with n.open('rb') as f:
+                            yield f, 0, os.fstat(f.fileno()).st_size
             else:
-                from extract_exefs import container_entries, nca_inventory
+                from extract_exefs import container_entries
                 with p.open('rb') as f:
-                    _, entries = container_entries(f, p.stat().st_size); nca_inventory(f, entries[:1] if False else entries, keys)
-            out['nca_check'] = 'ok'
-        except Exception as e:
-            out['nca_check'] = f'failed: {e}'; problems.append(f'NCA header check failed: {e}')
+                    _, entries = container_entries(f, os.fstat(f.fileno()).st_size)
+                    for name, pos, size in entries:
+                        if name.lower().endswith('.nca'):
+                            yield f, pos, size
+
+        plain = False
+        out['nca_check'] = 'sample-invalid'
+        try:
+            for f, pos, size in candidates():
+                if pos < 0 or size < 0xc00 or pos + size > os.fstat(f.fileno()).st_size:
+                    break
+                f.seek(pos + 0x200)
+                if f.read(4) in (b'NCA2', b'NCA3'):
+                    plain = True
+                    continue
+                try:
+                    read_nca_header(f, pos, size, keys)
+                except ValueError:
+                    out['nca_check'] = 'failed'
+                    problems.append('NCA header check failed')
+                else:
+                    out['nca_check'] = 'ok'
+                break
+            else:
+                if plain:
+                    out['nca_check'] = 'sample-plain'
+        except (OSError, ValueError, RuntimeError, AssertionError, EOFError, struct.error):
+            out['nca_check'] = 'sample-invalid'
     out['problems'] = problems; out['ok'] = not problems
     return out
 

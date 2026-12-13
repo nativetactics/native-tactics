@@ -1,0 +1,23 @@
+{
+  "file": "dm/host/front_mac.m",
+  "copy_into": [
+    {
+      "src": "headers/nt_lego_pc_keys.h",
+      "dst": "dm/host/nt_lego_pc_keys.h"
+    },
+    {
+      "src": "tests/test_lego_pc_keys.c",
+      "dst": "dm/host/tests/test_lego_pc_keys.c"
+    }
+  ],
+  "replacements": [
+    {
+      "old": "#include \"input_map.h\"\n",
+      "new": "#include \"input_map.h\"\n#include \"nt_lego_pc_keys.h\"\n"
+    },
+    {
+      "old": "    const char *km = getenv(\"DM_KEYMAP\"), *pm = getenv(\"DM_PAD_MAP\");\n",
+      "new": "    nt_lego_pc_keys_apply(&g_keys, DM_GAME_ID, getenv(\"DM_LEGO_PC_KEYS\"));\n    const char *km = getenv(\"DM_KEYMAP\"), *pm = getenv(\"DM_PAD_MAP\");\n"
+    }
+  ]
+}

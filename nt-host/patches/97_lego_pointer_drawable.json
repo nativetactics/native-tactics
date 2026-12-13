@@ -1,0 +1,19 @@
+{
+  "file": "dm/host/front_mac.m",
+  "replacements": [
+    {
+      "old": "#include \"nt_mario_m5b.h\"",
+      "new": "#include \"nt_mario_m5b.h\"\n#include \"nt_lego_pointer_geometry.h\""
+    },
+    {
+      "old": "    return nt_mouse_view_point(p.x - b.origin.x, p.y - b.origin.y, b.size.width, b.size.height,\n                               g_picture_aspect, hit);\n}\n- (BOOL)nt_lego_camera_accepts_event:",
+      "new": "    if ([self.layer isKindOfClass:CAMetalLayer.class]) {\n        const CGSize px = ((CAMetalLayer *)self.layer).drawableSize;\n        if (px.width >= 1 && px.height >= 1)\n            return nt_lego_drawable_point(p.x - b.origin.x, p.y - b.origin.y,\n                                          b.size.width, b.size.height,\n                                          px.width, px.height, g_picture_aspect, hit);\n    }\n    return nt_mouse_view_point(p.x - b.origin.x, p.y - b.origin.y, b.size.width, b.size.height,\n                               g_picture_aspect, hit);\n}\n- (BOOL)nt_lego_camera_accepts_event:"
+    }
+  ],
+  "copy_into": [
+    {
+      "src": "headers/nt_lego_pointer_geometry.h",
+      "dst": "dm/host/nt_lego_pointer_geometry.h"
+    }
+  ]
+}

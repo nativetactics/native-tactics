@@ -1,11 +1,80 @@
 import Foundation
 
-/// LumaDock-style: turn a failed build log into one short, actionable hint (EN/RU via L.t).
+/// Build diagnostics for the launcher, including profile warnings on successful builds.
 enum BuildHints {
     struct Hit {
         let en: String
         let ru: String
         var text: String { L.t(en, ru) }
+    }
+
+    struct VersionWarning {
+        enum Relation { case older, newer, uncertain }
+        let current: String
+        let latest: String
+        let relation: Relation
+
+        var text: String {
+            switch relation {
+            case .older:
+                return L.t("Your game version \(current) predates the versions tested with this profile. If you have the \(latest) update, include it and rebuild.",
+                           "Ваша версия игры \(current) старше всех проверенных с этим профилем. Если у вас есть обновление до \(latest), добавьте его и пересоберите игру.")
+            case .newer:
+                return L.t("Your game version \(current) is newer than the latest tested version, \(latest). Some profile fixes may not apply.",
+                           "Ваша версия игры \(current) новее последней проверенной версии \(latest). Некоторые исправления профиля могут не сработать.")
+            case .uncertain:
+                return L.t("This profile has not been verified with your build of version \(current). Some fixes may not apply.",
+                           "Профиль не проверен с вашей сборкой игры версии \(current). Некоторые исправления могут не сработать.")
+            }
+        }
+    }
+
+    // report_profile_status emits the same message in plain output and in JSON progress events.
+    private static let profileWarning = try! NSRegularExpression(
+        pattern: #"^(?:\[\d\d:\d\d:\d\d\] )?\[RED\] this (?:Mac app|Mac build|Xcode project|IPA) uses (v?[0-9]+) \((.*?)\), which game profile [0-9a-fA-F]{16} was not brought up on \((.*?)\)(?::|$)"#)
+
+    static func versionWarning(in line: String) -> VersionWarning? {
+        guard line.contains("[RED] this ") else { return nil }
+        var message = line.trimmingCharacters(in: .whitespacesAndNewlines)
+        if message.hasPrefix("{") {
+            guard let obj = try? JSONSerialization.jsonObject(with: Data(message.utf8)) as? [String: Any],
+                  obj["ev"] as? String == "say", let msg = obj["msg"] as? String else { return nil }
+            message = msg
+        }
+        let source = message as NSString
+        guard let match = profileWarning.firstMatch(in: message, range: NSRange(location: 0, length: source.length)) else { return nil }
+        func field(_ i: Int) -> String { source.substring(with: match.range(at: i)) }
+        func number(_ s: String) -> UInt64? { UInt64(s.hasPrefix("v") ? String(s.dropFirst()) : s) }
+        guard let version = number(field(1)) else { return nil }
+        let current = field(2).isEmpty ? "v\(version)" : field(2)
+        // Compare package numbers. Display names can repeat, and even the same number can have different modules.
+        let rows = field(3).components(separatedBy: ",")
+        let builds = rows.compactMap { row -> (UInt64, String)? in
+            let parts = row.split(maxSplits: 1, whereSeparator: \.isWhitespace)
+            guard let id = parts.first, let n = number(String(id)) else { return nil }
+            return (n, parts.count == 2 ? String(parts[1]) : "v\(n)")
+        }
+        guard builds.count == rows.count, let latest = builds.max(by: { $0.0 < $1.0 }) else {
+            return VersionWarning(current: current, latest: "", relation: .uncertain)
+        }
+        let older = builds.allSatisfy { version < $0.0 }
+        return VersionWarning(current: current, latest: latest.1,
+                              relation: older ? .older : (version > latest.0 ? .newer : .uncertain))
+    }
+
+    static func selfTestVersionWarning() -> Bool {
+        let line = "[12:34:56] [RED] this Mac build uses v65536 (1.1), which game profile 010085500130A000 was not brought up on (v196608 1.3, 131072 1.2): its settings"
+        let json = #"{"ev":"say","msg":"\#(line)"}"#
+        guard let old = versionWarning(in: json), old.relation == .older, old.current == "1.1", old.latest == "1.3" else { return false }
+        func compare(_ number: String) -> VersionWarning.Relation? {
+            versionWarning(in: line.replacingOccurrences(of: "v65536", with: number))?.relation
+        }
+        return compare("65536") == .older && compare("v262144") == .newer
+            && compare("131072") == .uncertain && compare("150000") == .uncertain
+            && versionWarning(in: line.replacingOccurrences(of: "131072", with: "unknown"))?.relation == .uncertain
+            && versionWarning(in: line.replacingOccurrences(of: "[RED] ", with: "")) == nil
+            && versionWarning(in: json.replacingOccurrences(of: "say", with: "progress")) == nil
+            && versionWarning(in: "[RED] this Mac app was built from a provisional game profile") == nil
     }
 
     /// Scan the tail of the log (and the exit status) for the most useful next step.
@@ -22,12 +91,39 @@ enum BuildHints {
         let full = log.joined(separator: "\n").lowercased()
         let blob = tail.count >= 200 ? tail : full
 
+        // A path printed during setup is not a failure. Prefer the actual extraction diagnostic.
+        if blob.contains("holds a shader code archive") && blob.contains("unreal") {
+            return Hit(en: "Shader extraction failed. Unreal packages have no shader code archive. Check the game files, update and selected profile.",
+                       ru: "При извлечении шейдеров в пакетах Unreal не найден архив кода шейдеров. Проверьте комплект файлов игры, обновление и выбранный профиль.").text
+        }
+        if ["incomplete or invalid romfs image", "incomplete romfs image", "not a romfs image"].contains(where: blob.contains) {
+            return Hit(en: "The RomFS image is incomplete or damaged. Check the source files and rebuild the image.",
+                       ru: "Образ RomFS неполный или повреждён. Проверьте исходные файлы и пересоберите образ.").text
+        }
+        if blob.contains("romfs image mismatch;") {
+            if let range = blob.range(of: "romfs image mismatch; expected version "),
+               let v = blob[range.upperBound...].split(whereSeparator: { $0.isWhitespace }).first,
+               !v.isEmpty, v.count <= 39, v.allSatisfy({ $0.isNumber || $0.isLetter || "._-+".contains($0) }) {
+                return Hit(en: "This build expects game version \(v). Restore the matching RomFS image or rebuild the app.",
+                           ru: "Для этой сборки нужна версия игры \(v). Верните соответствующий образ RomFS или пересоберите приложение.").text
+            }
+            return Hit(en: "The RomFS image does not match this build. Use the original image or rebuild the app.",
+                       ru: "Образ RomFS не соответствует сборке. Верните исходный образ или пересоберите приложение.").text
+        }
+        if ["expected an xci or nsp", "expected one xci secure partition", "truncated partition header",
+            "truncated nca header", "invalid pfs0", "invalid hfs0"].contains(where: blob.contains) {
+            return Hit(en: "The NSP or XCI package is incomplete or has an invalid structure. Check the package and any repacked files.",
+                       ru: "Пакет NSP или XCI неполный либо имеет неверную структуру. Проверьте сам пакет и перепакованные файлы.").text
+        }
         if blob.contains("metal toolchain") || blob.contains("metalcompiler") || blob.contains("xcodebuild -downloadcomponent metaltoolchain")
             || blob.contains("macnative_no_metal") || blob.contains("metal did not keep") {
             return Hit(en: "Metal Toolchain is missing or incomplete. In Native Tactics → Library, install Metal Toolchain (or open Xcode once to accept the licence), then rebuild.",
                        ru: "Нет Metal Toolchain. В Native Tactics → Библиотека установите Metal Toolchain (или откройте Xcode и примите лицензию), затем соберите снова.").text
         }
-        if blob.contains("prod.keys") || blob.contains("title.keys") || blob.contains("missing keys")
+        if tail.split(separator: "\n").contains(where: { line in
+            (line.contains("prod.keys") || line.contains("title.keys")) &&
+            ["missing", "cannot read", "not found", "no such file", "unreadable", "invalid", "not readable", "permission denied"].contains(where: line.contains)
+        }) || blob.contains("missing keys")
             || blob.contains("no keys") || blob.contains("keys not found") || blob.contains("failed to load keys") {
             return Hit(en: "Keys are missing or unreadable. Use Library → set up keys (prod.keys), then rebuild.",
                        ru: "Нет ключей или они не читаются. Библиотека → указать keys (prod.keys), затем соберите снова.").text

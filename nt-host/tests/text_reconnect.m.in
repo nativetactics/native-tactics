@@ -1,0 +1,82 @@
+    // Keep the other player active and on a dedicated SDK snapshot. The writer
+    // pair never appears in localSnapshots, only the two receiving devices do.
+    int failures=0;
+    for(int replacement=0;replacement<2;replacement++)
+    for(int focus=0;focus<2;focus++)
+    for(int b=0;b<2;b++)@autoreleasepool{
+        key=b?'B':'A'; attempts=0; cycles=0;
+        int prior=stops,gains=original.gains,restores=g_win.retries;
+        assert(!sample_buttons(0) && !sample_buttons(1));
+        invoke();
+        assert(attempts==1 && g_win.retries==restores+1 && stops==prior+1);
+        assert(g_win.firstResponder==original && original.gains==gains+1 && simKey==g_win);
+        assert(!nt_text_window && g_in.pad_on && [nt_text_held containsObject:pad]);
+        uint64_t expected=dm_pad_face(pad.extendedGamepad);
+        assert(expected && !sample_buttons(0) && !sample_buttons(1));
+
+        if(focus){
+            g_win.focused=NO;simKey=nil;simActive=NO;
+            input_sync(0,0,0); assert(!g_in.pad_on);
+        }
+        // Both cases unplug P1. Only the identity of the returning controller
+        // changes. The first state of the replacement already contains A or B.
+        GCController *old=pad;
+        localSnapshots=@[peer];pads_changed(old);
+        assert(!g_held[0] && g_held[1]==peer && !old.extendedGamepad.valueChangedHandler);
+        if(replacement) {
+            pad=[GCController controllerWithExtendedGamepad];
+            assert(pad.isSnapshot && pad!=old && !pad.extendedGamepad.valueChangedHandler);
+            pad.handlerQueue=callbackQueue;
+            [pad.extendedGamepad setStateFromExtendedGamepad:old.extendedGamepad];
+            dispatch_sync(callbackQueue, ^{});
+        }
+        assert(dm_pad_face(pad.extendedGamepad)==expected);
+        localSnapshots=@[peer,pad];pads_changed(nil);
+        assert(g_held[1]==peer && g_held[0]==pad && pad.extendedGamepad.valueChangedHandler);
+        if(focus){
+            assert(!g_in.pad_on && !sample_buttons(0) && !sample_buttons(1));
+            simActive=YES;g_win.focused=YES;simKey=g_win;
+            input_sync(1,0,0);assert(g_in.pad_on);
+        }
+        uint64_t reconnect=sample_buttons(0);
+        assert(!reconnect || reconnect==expected);
+        // The same face button remains usable on P2 without releasing P1.
+        GCController *p1writer=writer;writer=peerWriter;
+        fire(peer,key,1);assert(sample_buttons(1)==expected);
+        fire(peer,key,0);assert(!sample_buttons(1));writer=p1writer;
+        assert(dm_pad_face(pad.extendedGamepad)==expected);
+        fire(pad,'Y',1);uint64_t callback=sample_buttons(0)&expected;
+        fire(pad,'Y',0);callback|=sample_buttons(0)&expected;
+        fire(pad,key,0);assert(!sample_buttons(0));
+        fire(pad,key,1);assert(sample_buttons(0)==expected);
+        fire(pad,key,0);assert(!sample_buttons(0) && !sample_buttons(1));
+        assert(stops==prior+1 && g_win.firstResponder==original && g_held[1]==peer);
+        checkSilent();
+        BOOL leak=reconnect || callback;
+        failures+=leak;
+        printf("%s button=%c replacement=%d focusLoss=%d reconnectHID=%llu callbackHID=%llu P2=ok freshP1=ok closes=1\n",
+               leak?"FAIL":"PASS",key,replacement,focus,(unsigned long long)reconnect,(unsigned long long)callback);
+    }
+    // A replacement may connect after the button was released offline.
+    // P2 is the same product and is holding the same button during the rescan.
+    for(int b=0;b<2;b++)@autoreleasepool{
+        key=b?'B':'A';attempts=0;cycles=0;
+        invoke();
+        uint64_t expected=dm_pad_face(pad.extendedGamepad);
+        assert(expected && !sample_buttons(0));
+        GCController *old=pad;
+        localSnapshots=@[peer];pads_changed(old);
+        writer=peerWriter;fire(peer,key,1);assert(sample_buttons(1)==expected);
+        writer=[GCController controllerWithExtendedGamepad];
+        pad=[GCController controllerWithExtendedGamepad];pad.handlerQueue=callbackQueue;
+        localSnapshots=@[peer,pad];pads_changed(nil);
+        assert(!sample_buttons(0) && sample_buttons(1)==expected);
+        fire(pad,key,1);assert(sample_buttons(0)==expected && sample_buttons(1)==expected);
+        fire(pad,key,0);assert(!sample_buttons(0));
+        GCController *p1writer=writer;writer=peerWriter;fire(peer,key,0);writer=p1writer;
+        assert(!sample_buttons(1));checkSilent();
+        printf("PASS neutral replacement=%c P2held=ok freshP1=ok\n",key);
+    }
+    printf("cases=8 leaks=%d active=%d\n",failures,NSApp.active);
+    return failures?1:0;
+}}

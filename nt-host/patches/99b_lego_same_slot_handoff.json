@@ -1,0 +1,37 @@
+{
+  "file": "dm/host/hle_hid.c",
+  "replacements": [
+    {
+      "old": "#endif\nvoid nt_rdr_clear_front_edges(void) {",
+      "new": "// On a GameController rescan a second device can take the same slot before\n// dm_pad_players sees a mask change. Retire the old input before that handoff.\nvoid nt_lego_mac_detach_pad(int slot) {\n    if (slot < 0 || slot >= DM_PLAYERS) return;\n    dm_pad_set_player(slot, 0, 0, 0, 0, 0);\n    if (!strcmp(DM_GAME_ID, \"010085500130A000\")) {\n        atomic_store(&g_pad_latch[slot], 0);\n        nt_lego_pc_clear_delivery(slot);\n    }\n}\n#endif\nvoid nt_rdr_clear_front_edges(void) {"
+    },
+    {
+      "old": "    if (!strcmp(DM_GAME_ID, \"010085500130A000\"))\n        for (int p = 0; p < DM_PLAYERS; ++p) if (((previous_front & ~mask) >> p) & 1u) {\n            // A disconnected device's unread presses belong to the old owner, not to the next player.\n            dm_pad_set_player(p, 0, 0, 0, 0, 0);\n            atomic_store(&g_pad_latch[p], 0);\n            nt_lego_pc_clear_delivery(p);\n        }",
+      "new": "    if (!strcmp(DM_GAME_ID, \"010085500130A000\"))\n        for (int p = 0; p < DM_PLAYERS; ++p)\n            if (((previous_front & ~mask) >> p) & 1u) nt_lego_mac_detach_pad(p);"
+    }
+  ],
+  "additional_files": [
+    {
+      "file": "dm/host/front_mac.m",
+      "replacements": [
+        {
+          "old": "extern void nt_lego_pc_clear_delivery(int slot);",
+          "new": "extern void nt_lego_pc_clear_delivery(int slot);\nextern void nt_lego_mac_detach_pad(int slot);"
+        },
+        {
+          "old": "        pad_slot_free(&g_slots, (__bridge const void *)g_held[p]); g_held[p] = nil;\n        dm_pad_set_player(p, 0, 0, 0, 0, 0);   // nothing stays pressed",
+          "new": "        pad_slot_free(&g_slots, (__bridge const void *)g_held[p]); g_held[p] = nil;\n        nt_lego_mac_detach_pad(p);   // retire old presses before the rescan can give this slot away"
+        }
+      ]
+    },
+    {
+      "file": "dm/host/tests/t_hid.c",
+      "replacements": [
+        {
+          "old": "        (void)buttons_of(0, STYLE_FULLKEY);\n    } else {\n       // Restore the existing harness baseline for titles not opting into this change.",
+          "new": "        (void)buttons_of(0, STYLE_FULLKEY);\n        dm_pad_players(0x3);\n        dm_pad_set_player(1, DM_BTN_A, 0, 0, 0, 0);\n        dm_pad_set_player(1, 0, 0, 0, 0, 0);\n        CHECK(atomic_load(&g_pad_latch[1]) & DM_BTN_A, \"LEGO same-mask handoff has an unread old confirm\");\n        nt_lego_mac_detach_pad(1);\n        dm_pad_set_player(1, DM_BTN_X, 0, 0, 0, 0);\n        dm_pad_players(0x3); // the old and new owner were reported in the same slot\n        CHECK(buttons_of(1, STYLE_FULLKEY) == DM_BTN_X,\n              \"LEGO same-mask handoff cannot replay old confirm\");\n        dm_pad_players(0x1);\n    } else {\n       // Restore the existing harness baseline for titles not opting into this change."
+        }
+      ]
+    }
+  ]
+}

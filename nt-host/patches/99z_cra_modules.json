@@ -1,0 +1,14 @@
+{
+  "file": "dm/gfx/tools/shader_split.py",
+  "description": "Identify captured NRO0 files for the CRA table lookup, prefer .nro, and report names actually tried. Leave raw shader scans unchanged.",
+  "replacements": [
+    {
+      "old": "def cra_jobs(files, parts=64):",
+      "new": "def cra_nros():\n    \"\"\"Only CRA lookup also accepts modules without a .nro suffix. Prefer the usual captures.\"\"\"\n    d = os.environ.get('DM_NRO_DIR')\n    if not d: return\n    paths = glob.glob(os.path.join(glob.escape(d), '*'))\n    for path in sorted(paths, key=lambda p: (not p.endswith('.nro'), p)):\n        if os.path.islink(path) or not os.path.isfile(path): continue\n        with open(path, 'rb') as f:\n            if f.read(20)[16:] != b'NRO0': continue\n            f.seek(0)\n            yield os.path.basename(path), f.read()\n\n\ndef cra_jobs(files, parts=64):"
+    },
+    {
+      "old": "        idx = None\n        for n in boot_nros():\n            try: idx = cra.index(open(n, 'rb').read()); break\n            except cra.Error: continue\n        if idx is None: red(f'/{r}: a CRA archive, and no NRO in DM_NRO_DIR ({os.environ.get(\"DM_NRO_DIR\")}) holds its file table')",
+      "new": "        idx, checked = None, []\n        for name, nro in cra_nros():\n            checked.append(name)\n            try: idx = cra.index(nro); break\n            except (cra.Error, struct.error, IndexError, ValueError): continue\n        if idx is None:\n            tried = ', '.join(checked) or '(none)'\n            red(f'/{r}: a CRA archive, and no NRO in DM_NRO_DIR ({os.environ.get(\"DM_NRO_DIR\")}) holds its file table. Checked NRO0 modules: {tried}')"
+    }
+  ]
+}

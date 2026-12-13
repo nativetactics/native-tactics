@@ -463,11 +463,76 @@ enum SelfTest {
         try out.write(to: url)
     }
 
+    static func testMetalBuildProbe(_ tmp: URL) throws -> Bool {
+        let root = tmp.appendingPathComponent("engine with spaces")
+        let mk = root.appendingPathComponent("dm/mac/min_os.mk")
+        try FileManager.default.createDirectory(at: mk.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let env = ["DEVELOPER_DIR":"/chosen/Xcode Test", "UNRELATED_BUILD_VALUE":"unused"]
+        var calls: [String] = [], sdk = "27.2", reject = false, stop = false, valid = true
+        var dirs: [URL] = []
+        func probe(_ vars: [String:String]) -> MetalBuildProbe.Outcome {
+            calls = []
+            return MetalBuildProbe.run(root: root.path, environment: vars, cancelled: { stop }, execute: { args, dir, toolEnv, _ in
+                valid = valid && toolEnv["DEVELOPER_DIR"] == env["DEVELOPER_DIR"] && toolEnv["UNRELATED_BUILD_VALUE"] == nil
+                valid = valid && Array(args.prefix(2)) == ["-sdk", "macosx"]
+                guard args.count > 2 else { throw CocoaError(.fileReadUnknown) }
+                dirs.append(dir)
+                calls.append(args[2])
+                if args[2] == "metal" {
+                    valid = valid && args.contains("-mmacosx-version-min=26.6") &&
+                        FileManager.default.fileExists(atPath: dir.appendingPathComponent("scene.metal").path)
+                }
+                return sdk
+            }, load: { file, version in
+                valid = valid && version == "26.6"
+                calls.append(file.lastPathComponent)
+                if reject { throw CocoaError(.fileReadCorruptFile) }
+            })
+        }
+        let disabled = ["MACNATIVE_NO_METAL":"1","DEVELOPER_DIR":"unused"]
+        // Builder reports EngineTarget and probe diagnostics in order. Never warn twice.
+        func unreadableTarget() -> Bool {
+            guard EngineTarget.warning(root.path) == nil,
+                  case .warning(let message) = probe(env) else { return false }
+            return message.contains("dm/mac/min_os.mk") && calls.isEmpty
+        }
+        guard probe([:]) == .skipped, calls.isEmpty,
+              probe(disabled) == .skipped, calls.isEmpty,
+              unreadableTarget() else { return false } // absent
+        // A directory cannot be read as a file, even by privileged test runners.
+        try FileManager.default.createDirectory(at: mk, withIntermediateDirectories: false)
+        guard unreadableTarget() else { return false }
+        try FileManager.default.removeItem(at: mk)
+        try Data([0xff]).write(to: mk)
+        guard unreadableTarget() else { return false }
+        for bad in ["MACOS_MIN := 26..6", "MACOS_MIN := 26.6\nMACOS_MIN := 27.1"] {
+            try bad.write(to: mk, atomically: true, encoding: .utf8)
+            guard EngineTarget.warning(root.path)?.contains("MACOS_MIN") == true,
+                  probe(env) == .skipped, calls.isEmpty,
+                  probe(disabled) == .skipped, calls.isEmpty else { return false }
+        }
+        try "# MACOS_MIN := 29.0\nMACOS_MIN := 26.6".write(to: mk, atomically: true, encoding: .utf8)
+        guard case .loaded(let msg) = probe(env), msg.contains("26.6"), msg.contains("27.2"),
+              calls == ["--show-sdk-version","metal","metallib","scene.metallib"] else { return false }
+        reject = true
+        guard case .warning(let fail) = probe(env), fail.contains("MTLDevice") else { return false }
+        for bad in ["26.5", "invalid"] {
+            sdk = bad
+            guard case .warning(let message) = probe(env), message.contains("SDK"), calls == ["--show-sdk-version"] else { return false }
+        }
+        stop = true
+        return probe(env) == .cancelled && calls.isEmpty && valid &&
+            dirs.allSatisfy { !FileManager.default.fileExists(atPath: $0.path) }
+    }
+
     static func run() -> Int32 {
         let fm = FileManager.default
         let tmp = fm.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent("nativetactics-selftest-\(getpid())")
         try? fm.createDirectory(at: tmp, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: tmp) }
+        let productionUploadStage = CloudAppStore.uploadStageBaseURL
+        CloudAppStore.uploadStageBaseURL = tmp.appendingPathComponent("upload-stage", isDirectory: true)
+        defer { CloudAppStore.uploadStageBaseURL = productionUploadStage }
         setenv("NATIVETACTICS_KEYCHAIN_SERVICE", "local.nativetactics.test-s4-\(getpid())", 1)
         defer { _ = SecureStore.deleteKey() }
         setenv("NATIVETACTICS_CLOUD_DIR", tmp.appendingPathComponent("cloud").path, 1)
@@ -494,6 +559,145 @@ enum SelfTest {
             while !condition() && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
             return condition()
         }
+        do {
+            do {
+                let root = tmp.appendingPathComponent("source filter")
+                let dst = root.appendingPathComponent("derived")
+                let excluded = ["private.KeYs","part.NsP","test.nSz","cart.XCI","a.xCz","b.NcA","c.NCZ","ticket.TiK","dump.nUP"]
+                let data = Data("fixture".utf8)
+                for layer in ["checkout", "profile"] {
+                    let source = root.appendingPathComponent(layer)
+                    let nested = source.appendingPathComponent("nested")
+                    try fm.createDirectory(at: nested, withIntermediateDirectories: true)
+                    for name in excluded { try data.write(to: nested.appendingPathComponent(name)) }
+                    try data.write(to: nested.appendingPathComponent(layer + ".keys.example"))
+                    try fm.createSymbolicLink(atPath: source.appendingPathComponent("alias.NuP").path,
+                                              withDestinationPath: "nested/dump.nUP")
+                    let cmd = ProfileOverlay.sourceCommand(from: source.path, to: dst, overlay: layer == "profile")
+                    check("source filter runs on \(layer)", Sh.run(cmd) == 0)
+                    let out = dst.appendingPathComponent("nested")
+                    let names = try fm.contentsOfDirectory(atPath: out.path)
+                    check("source filter rejects nested mixed-case data and keys on \(layer)", Set(excluded).isDisjoint(with: names))
+                    check("source filter rejects named link on \(layer)", (try? fm.destinationOfSymbolicLink(atPath: dst.appendingPathComponent("alias.NuP").path)) == nil)
+                    check("source filter retains code examples on \(layer)", try Data(contentsOf: out.appendingPathComponent(layer + ".keys.example")) == data)
+                    check("source filter leaves originals intact on \(layer)", try excluded.allSatisfy { try Data(contentsOf: nested.appendingPathComponent($0)) == data })
+                }
+                check("profile copy retains checkout files", fm.fileExists(atPath: dst.appendingPathComponent("nested/checkout.keys.example").path))
+            }
+            let fixture = tmp.appendingPathComponent("engine-checkout-retry")
+            let source = fixture.appendingPathComponent("source")
+            let checkout = fixture.appendingPathComponent("checkout")
+            let sourceFile = source.appendingPathComponent("engine.c")
+            let checkoutFile = checkout.appendingPathComponent("engine.c")
+            let sourceURL = source.absoluteString
+            let fm = FileManager.default
+            func git(_ dir: URL, _ args: [String]) throws -> String {
+                var lines: [String] = []
+                let result = Sh.run(["/usr/bin/git", "-C", dir.path, "-c", "user.name=Native Tactics Test",
+                                     "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false"] + args) {
+                    lines.append($0)
+                }
+                guard result == 0 else {
+                    throw NSError(domain: "EngineCheckoutFixture", code: Int(result),
+                                  userInfo: [NSLocalizedDescriptionKey: lines.joined(separator: "\n")])
+                }
+                return lines.joined(separator: "\n")
+            }
+
+            try fm.createDirectory(at: source, withIntermediateDirectories: true)
+            try fm.createDirectory(at: checkout, withIntermediateDirectories: true)
+            _ = try git(source, ["init", "-q"])
+            try Data("stock\n".utf8).write(to: sourceFile)
+            _ = try git(source, ["add", "engine.c"])
+            _ = try git(source, ["commit", "-qm", "base"])
+            let base = try git(source, ["rev-parse", "HEAD"])
+            try Data("changed upstream\n".utf8).write(to: sourceFile)
+            try Data("new upstream\n".utf8).write(to: source.appendingPathComponent("overlap"))
+            _ = try git(source, ["add", "."])
+            _ = try git(source, ["commit", "-qm", "next"])
+            let next = try git(source, ["rev-parse", "HEAD"])
+
+            _ = try git(checkout, ["init", "-q"])
+            try EngineSourceCheckout.update(at: checkout, pin: base, remoteURL: sourceURL,
+                                            onPhase: { _ in }, onLine: { _ in })
+            check("engine checkout recovers an interrupted git init",
+                  try git(checkout, ["rev-parse", "HEAD"]) == base &&
+                  git(checkout, ["remote", "get-url", "origin"]) == sourceURL)
+
+            try Data("staged\n".utf8).write(to: checkoutFile)
+            _ = try git(checkout, ["add", "engine.c"])
+            let unstaged = Data("unstaged\n".utf8)
+            try unstaged.write(to: checkoutFile)
+            var dirtyRejected = false
+            do {
+                try EngineSourceCheckout.update(at: checkout, pin: next, onPhase: { _ in }, onLine: { _ in })
+            } catch EngineSourceCheckout.Failure.localChanges { dirtyRejected = true }
+            check("engine update preserves both the index and uncommitted tracked edits",
+                  try dirtyRejected && git(checkout, ["rev-parse", "HEAD"]) == base &&
+                  git(checkout, ["show", ":engine.c"]) == "staged" &&
+                  Data(contentsOf: checkoutFile) == unstaged)
+            _ = try git(checkout, ["restore", "--source=HEAD", "--staged", "--worktree", "engine.c"])
+
+            let overlap = checkout.appendingPathComponent("overlap")
+            let exclude = checkout.appendingPathComponent(".git/info/exclude")
+            try Data("overlap\n".utf8).write(to: exclude)
+            try unstaged.write(to: overlap)
+            var overlapRejected = false
+            do {
+                try EngineSourceCheckout.update(at: checkout, pin: next, onPhase: { _ in }, onLine: { _ in })
+            } catch EngineSourceCheckout.Failure.checkout { overlapRejected = true }
+            check("engine checkout preserves an ignored file that overlaps an incoming file",
+                  try overlapRejected && git(checkout, ["rev-parse", "HEAD"]) == base &&
+                  Data(contentsOf: overlap) == unstaged)
+            try fm.removeItem(at: overlap)
+
+            try EngineSourceCheckout.update(at: checkout, pin: next, onPhase: { _ in }, onLine: { _ in })
+            check("engine update preserves a configured origin and checks out the pinned commit",
+                  try git(checkout, ["rev-parse", "HEAD"]) == next &&
+                  git(checkout, ["remote", "get-url", "origin"]) == sourceURL)
+        } catch { check("engine checkout retry fixture: \(error)", false) }
+        do {
+            let data = Data(#"{"title_id":"0100000000000001","name":"Fixture","engine":"hle-native","system":{"game_env":{"WHOLE":60,"LARGE":1e20,"FRACTION":0.25,"BOOL":true}}}"#.utf8)
+            let profile = try JSONDecoder().decode(GameProfile.self, from: data)
+            check("profile game_env keeps whole values and accepts numbers outside Int",
+                  profile.gameEnv == ["WHOLE": "60", "LARGE": String(1e20), "FRACTION": "0.25", "BOOL": "1"])
+        } catch { check("profile game_env decodes numeric fixture: \(error)", false) }
+        do {
+            check("managed storage report", try ManagedStorageReport.selfTest())
+            check("managed engine requires source update before repatching", NtHostBundle.selfTestEngineUpdate())
+            check("successful build retains version warning", BuildHints.selfTestVersionWarning())
+            let fixture = tmp.appendingPathComponent("engine-fingerprint")
+            let source = fixture.appendingPathComponent("nt-host")
+            let derived = fixture.appendingPathComponent("derived")
+            try fm.createDirectory(at: derived, withIntermediateDirectories: true)
+            let inputs = [
+                ("patch test.json", "patches/test.json", #"{"copy_into":[{"src":"headers/code.inc"}]}"#),
+                ("header include/test.h", "include/test.h", "test header"),
+                ("payload apply_nt_host.py", "apply_nt_host.py", "test script"),
+                ("payload headers/code.inc", "headers/code.inc", "test implementation"),
+            ]
+            let upstream = "0000000000000000000000000000000000000001"
+            var stamp = "upstream=\(upstream)\nlayer=nt-host-m6b\n"
+            for (key, path, text) in inputs {
+                let file = source.appendingPathComponent(path)
+                let data = Data(text.utf8)
+                try fm.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try data.write(to: file)
+                let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+                stamp += "\(key) sha256=\(digest)\n"
+            }
+            try Data(stamp.utf8).write(to: derived.appendingPathComponent(".nt-host-stamp"))
+            check("matching nt-host fingerprint is current",
+                  !NtHostBundle.needsRepatch(derivedDir: derived, upstreamHead: upstream, ntHostDir: source))
+            for path in ["include/test.h", "headers/code.inc"] {
+                let file = source.appendingPathComponent(path)
+                let original = try Data(contentsOf: file)
+                try Data("modified".utf8).write(to: file)
+                check("changed \(path) invalidates derived engine",
+                      NtHostBundle.needsRepatch(derivedDir: derived, upstreamHead: upstream, ntHostDir: source))
+                try original.write(to: file)
+            }
+        } catch { check("engine fingerprint fixture: \(error)", false) }
         do {
             for (index, name) in ["Games", "games"].enumerated() {
                 let support = tmp.appendingPathComponent("migration-\(index)")
@@ -549,6 +753,16 @@ enum SelfTest {
         check("stored copy is 0600", perm == 0o600)
         check("source file untouched", (try? Data(contentsOf: src)) == srcBefore)
         check("fingerprint saved, no key material in settings", Setup.load().keysFingerprint?.count == 16 && !((try? String(contentsOf: Setup.settingsURL, encoding: .utf8)) ?? "").contains(hex(16, 2)))
+        let unrelated = src.deletingLastPathComponent().appendingPathComponent("shader-cache.keys")
+        try? Data("fixture".utf8).write(to: unrelated)
+        for status in ["sample-plain", "sample-invalid"] {
+            var report = Keys.parse(src.path)
+            Keys.applyCheck(status, to: &report)
+            check("unusable sample leaves valid key status unverified", report.ok && report.ncaCheck != nil && report.ncaCheck != "OK")
+        }
+        var badHeader = Keys.parse(src.path)
+        Keys.applyCheck("failed", to: &badHeader)
+        check("failed encrypted header remains a failed check", !badHeader.ok)
         check("keysProblem nil after setup", Setup.keysProblem() == nil)
 
         // 2. Task 31 regression: passing the stored copy itself (as --keys did) must not delete it
@@ -836,8 +1050,21 @@ enum SelfTest {
         let stagingOK = staged.contains("/staging/Game.") && staged.hasSuffix(".building.app")
             && (staged.contains("NativeTactics") || staged.contains("SwitchToMac") || supportEnv)
         check("build staging path under Application Support", stagingOK)
+        let wrongImage = "check: FAIL RomFS image mismatch; expected version 1.2.3 for this build."
+        check("RomFS mismatch identifies expected version",
+              BuildHints.classify(log: [wrongImage], status: 1, cancelled: false)?.contains("1.2.3") == true)
+        let shortImage = BuildHints.classify(log: [wrongImage, "incomplete or invalid RomFS image"], status: 1, cancelled: false)
+        check("truncated RomFS takes priority over mismatch", shortImage?.contains("RomFS") == true && shortImage?.contains("1.2.3") == false)
         check("build hint metal", (BuildHints.classify(log: ["xcodebuild -downloadComponent MetalToolchain"], status: 1, cancelled: false) ?? "").lowercased().contains("metal"))
         check("build hint keys", (BuildHints.classify(log: ["failed to load keys from prod.keys"], status: 1, cancelled: false) ?? "").lowercased().contains("key"))
+        check("Unreal archive error wins over Metal setup",
+              BuildHints.classify(log: ["Metal Toolchain OK", "the RomFS has Unreal paks, but none under Content holds a shader code archive"],
+                                  status: 1, cancelled: false)?.contains("Unreal") == true)
+        check("invalid repacked input wins over a logged key path",
+              BuildHints.classify(log: ["read prod.keys", "Expected an XCI or NSP (PFS0) game file"],
+                                  status: 1, cancelled: false)?.contains("NSP") == true)
+        check("incomplete RomFS is identified as image failure",
+              BuildHints.classify(log: ["incomplete or invalid RomFS image: staging"], status: 1, cancelled: false)?.contains("RomFS") == true)
         let enospc = BuildHints.classify(log: ["OSError: [Errno 28] No space left on device"], status: 1, cancelled: false) ?? ""
         check("build hint enospc", enospc.lowercased().contains("disk") || enospc.contains("Диск") || enospc.contains("диск"))
         let canc = BuildHints.classify(log: [], status: 15, cancelled: true) ?? ""
@@ -857,6 +1084,28 @@ enum SelfTest {
             try? FileManager.default.removeItem(at: dir)
         } catch { check("build publish replaces working app", false) }
                 check("metal: download progress parsed", MetalToolchain.percent("Downloading Metal Toolchain: 42.5% (300 MB of 700 MB)") == 0.425 && MetalToolchain.percent("Done") == nil)
+        do {
+            var watch = MetalDownloadWatch()
+            let first = watch.begin(now: 10)
+            _ = watch.progress(first, percent: MetalToolchain.percent("Beginning asset download..."))
+            watch.check(first, now: 69.99)
+            check("metal: no early warning", !watch.showNotice)
+            watch.check(first, now: 70)
+            check("metal: silent download shows a hint at one minute", watch.showNotice)
+            _ = watch.progress(first, percent: 0)
+            watch.check(first, now: 120)
+            check("metal: explicit zero percent clears the hint", !watch.showNotice)
+            watch.end(first)
+            let second = watch.begin(now: 130)
+            watch.check(first, now: 200)
+            watch.end(first)
+            check("metal: previous callbacks cannot affect new download", !watch.showNotice && !watch.progress(first, percent: 1))
+            watch.check(second, now: 200)
+            check("metal: next download has its own timer", watch.showNotice)
+            watch.end(second)
+            watch.check(second, now: 300)
+            check("metal: completion clears a stale timer", !watch.showNotice)
+        }
         var ms = Setup.load(); ms.metalSkipped = true; Setup.save(ms)
         check("metal: 'continue without' remembered", Setup.load().metalSkipped == true)
         try? #"{"titleKeys": false, "firmwareFiles": {}}"#.write(to: Setup.settingsURL, atomically: true, encoding: .utf8)
@@ -973,6 +1222,13 @@ enum SelfTest {
             let hidden = try LibraryIndex.scan().first { $0.path == game.path }
             check("library remove hides, rescan cannot resurrect", hidden?.hidden == true && hidden?.lastPlayed == played?.lastPlayed)
             check("library removal keeps bundle untouched", (try Data(contentsOf: game.appendingPathComponent("Contents/Info.plist"))) == before)
+            let contents = game.appendingPathComponent("Contents", isDirectory: true)
+            let aliasToContents = tmp.appendingPathComponent("library-move-alias")
+            try fm.createSymbolicLink(at: aliasToContents, withDestinationURL: contents)
+            check("library rejects moving into the game", try !LibraryIndex.canMoveBundle(game, into: game))
+            check("library rejects moving into Contents", try !LibraryIndex.canMoveBundle(game, into: contents))
+            check("library resolves a destination alias", try !LibraryIndex.canMoveBundle(game, into: aliasToContents))
+            check("library accepts a separate folder", try LibraryIndex.canMoveBundle(game, into: tmp))
             var withActivity = try LibraryIndex.load()
             guard let gameIndex = withActivity.firstIndex(where: { $0.path == game.path }) else { throw LibraryError.notListed }
             withActivity[gameIndex].playTimeSeconds = 123.5
@@ -1137,6 +1393,30 @@ enum SelfTest {
             }
             Prefs.setEnginePath("macnativegames", fakeMacCheckout.path)
             Prefs.setEnginePath("nxnative", fakeCheckout.path)
+            if let mac {
+                let older = tmp.appendingPathComponent("legacy-any-game")
+                try fm.createDirectory(at: older, withIntermediateDirectories: true)
+                let script = older.appendingPathComponent("build_app.py")
+                try Data("parser.add_argument('--any-game')\n".utf8).write(to: script)
+                for tid in ["01002DA013484000", "010048900CF64000"] {
+                    let picked = EngineRegistry.shared.compat(applicationID: tid.lowercased(), preferredEngine: mac.id)
+                    check("removed title stops before build with chosen engine " + tid,
+                          picked == .missingRoute(mac) && !picked.buildable && picked.extraArgs.isEmpty && picked.engine?.id == mac.id)
+                    let legacy = EngineRegistry.shared.compat(applicationID: tid, preferredEngine: mac.id, enginePathOverride: older.path)
+                    check("legacy checkout still offers explicit route " + tid,
+                          legacy.buildable && legacy.engine?.id == mac.id && legacy.extraArgs.contains("--any-game"))
+                    let req = BuildRequest(keys: "", base: "input.nsp", outDir: tmp.path, appName: "DryRun",
+                                           compat: legacy, titleID: tid, enginePath: fakeMacCheckout.path)
+                    check("changed engine cannot bypass build preflight " + tid, {
+                        do { _ = try Builder.command(req); return false }
+                        catch BuildError.message(let text) { return text == picked.label }
+                        catch { return false }
+                    }())
+                }
+                try Data("# parser.add_argument('--any-game')\n".utf8).write(to: script)
+                check("historical flag in a comment cannot enable an absent route",
+                      mac.missingLegacyRoute(for: "010048900CF64000", at: older.path))
+            }
             let def = EngineRegistry.shared.compat(applicationID: mario)
             check("default Mario engine prefers nxnative", def.engine?.id == "nxnative")
             let forced = EngineRegistry.shared.compat(applicationID: mario, preferredEngine: "nxnative")
@@ -1175,6 +1455,88 @@ enum SelfTest {
                 do { try p.run(); p.waitUntilExit() } catch { return false }
                 return p.terminationStatus == 0
             }())
+            check("NACP title rejects malformed UTF-8 and fits staging names", {
+                let tool = Paths.resources.appendingPathComponent("tools/inspect_game.py").path
+                let py = PythonEnv.inspector() ?? "/usr/bin/python3"
+                let code = """
+                import runpy, sys
+                parse = runpy.run_path(sys.argv[1])['nacp_info']
+                tid = '010000000000AAAA'
+                assert parse(b'../' + bytes([255]) * 509, tid)['name'] == tid
+                data = bytearray(0x4000)
+                data[:512] = b'../' + bytes([255]) * 509
+                data[11*768:11*768+512] = 'Ю'.encode() * 256
+                meta = parse(data, tid)
+                assert meta['name'] == meta['name_ru'] and meta['name'].endswith(tid)
+                assert 0 < len(meta['name'].encode()) <= 180
+                assert parse(b'../../outside', tid)['name'] == 'outside'
+                assert parse(b'Safe Title: Part II', tid)['name'] == 'Safe Title: Part II'
+                """
+                let p = Process(); p.executableURL = URL(fileURLWithPath: py)
+                p.arguments = ["-B", "-c", code, tool]
+                do { try p.run(); p.waitUntilExit() } catch { return false }
+                return p.terminationStatus == 0
+            }())
+
+
+            // #117. Only test interpreters from the temporary fixture. No pip or user venv.
+            do {
+                let area = tmp.appendingPathComponent("Python и окружение e\u{301}")
+                let engine = area.appendingPathComponent("checkout")
+                let local = engine.appendingPathComponent(".venv/bin/python3")
+                let fallback = area.appendingPathComponent("venv/bin/python")
+                let work = area.appendingPathComponent("work")
+                let host = engine.appendingPathComponent("dm/mac/pack_app.py")
+                let marker = area.appendingPathComponent("installed.marker")
+                try fm.createDirectory(at: host.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try Data("unchanged".utf8).write(to: marker)
+                func fakeInterpreter(_ target: URL, _ body: String) throws {
+                    try fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    try ("#!/bin/sh\n" + body + "\n").write(to: target, atomically: true, encoding: .utf8)
+                    try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: target.path)
+                }
+                func resolve(_ compressed: Bool) throws -> String {
+                    try PythonEnv.requireNxNative(configured: "python3", enginePath: engine.path,
+                                                   work: work.path, env: [:], needsNSZ: compressed)
+                }
+                try fakeInterpreter(local, "exit 0")
+                check("Python probe requires confirmation, not just exit zero", (try? resolve(false)) == nil)
+                try fakeInterpreter(local, "echo NT_PY_MISSING=lz4.block\nexit 1")
+                var failure = ""
+                do { _ = try resolve(false) } catch { failure = String(describing: error) }
+                check("Python dependency error names the environment and lz4.block",
+                      failure.contains(local.path) && failure.contains("lz4.block"))
+                check("Python failure precedes work creation and leaves previous output intact",
+                      !fm.fileExists(atPath: work.path) && (try? Data(contentsOf: marker)) == Data("unchanged".utf8))
+                try fakeInterpreter(fallback, "echo NT_PY_OK")
+                check("Python selects a complete environment after an incomplete one", try resolve(false) == fallback.path)
+                check("NSZ alone does not bypass Python dependency checks", try resolve(true) == fallback.path)
+                try fakeInterpreter(local, "echo NT_PY_OK\n[ \"$3\" != 'import nsz' ]")
+                check("A repaired checkout takes priority without restarting", try resolve(false) == local.path)
+                check("Compressed inputs still require NSZ support", try resolve(true) == fallback.path)
+                let cleanEnv = ["PYTHONNOUSERSITE": "1", "PATH": "/usr/bin:/bin"]
+                try "import nt_missing_lz4_fixture\n".write(to: host, atomically: true, encoding: .utf8)
+                check("Fast update reports a missing staged launcher dependency",
+                      PythonEnv.hostUpdateIssue(in: engine, env: cleanEnv)?.contains("nt_missing_lz4_fixture") == true)
+                try "def build_launcher(*args): pass\n".write(to: host, atomically: true, encoding: .utf8)
+                check("Fast update accepts its own imports without a full extraction environment",
+                      PythonEnv.hostUpdateIssue(in: engine, env: cleanEnv) == nil)
+                // #24. A UTF-8 argument and the final line without a newline must reach the log intact.
+                let last = "Готово・完了・e\u{301}"
+                var lines: [String] = []
+                let rc = Sh.run(["/usr/bin/python3", "-B", "-c",
+                                 "import sys; print(sys.argv[1]); print(sys.argv[2], end='')", area.path, last],
+                                env: cleanEnv.merging(["PYTHONIOENCODING": "utf-8"]) { _, rhs in rhs },
+                                cwd: area.path) { lines.append($0) }
+                let log = area.appendingPathComponent("журнал сборки.log")
+                try Data(lines.joined(separator: "\n").utf8).write(to: log)
+                // /usr/bin/python3 can prefix its own diagnostics on stderr in a sandbox.
+                let expected = Data((area.path + "\n" + last).utf8)
+                let logged = try Data(contentsOf: log)
+                check("UTF-8 checkout path and final line survive pipe and log",
+                      rc == 0 && lines.suffix(2).elementsEqual([area.path, last])
+                          && logged.suffix(expected.count).elementsEqual(expected))
+            }
 
             let work = tmp.appendingPathComponent("nx-work")
             try fm.createDirectory(at: work, withIntermediateDirectories: true)
@@ -1188,6 +1550,24 @@ enum SelfTest {
             try fm.createSymbolicLink(at: packages.appendingPathComponent("7 DLCs/cycle"), withDestinationURL: packages)
             check("folder finds nested compressed DLC after top-level packages",
                   GameFolder.files(packages.path).map { ($0 as NSString).lastPathComponent } == [base, update, dlc].map(\.lastPathComponent))
+            do {
+                let folder = tmp.appendingPathComponent("DLC-двойники")
+                let hd = folder.appendingPathComponent("дубль.nsz")
+                let sl = folder.appendingPathComponent("ещё.nsz")
+                let other = folder.appendingPathComponent("pack.NSZ")
+                try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+                try fm.linkItem(at: dlc, to: hd)
+                try fm.createSymbolicLink(at: sl, withDestinationURL: dlc)
+                try Data([3]).write(to: other)
+                let batch = [hd.path, dlc.path, sl.path, other.path, other.path]
+                check("DLC hard links and symlinks keep first spelling, independent copy kept",
+                      PackageIdentity.unique(batch) == [hd.path, other.path])
+                check("DLC second selection skips aliases of existing input",
+                      PackageIdentity.unique(batch, excluding: [dlc.path]) == [other.path])
+                check("folder scan preserves separate packages with same data", GameFolder.files(folder.path).count == 2)
+                let missing = folder.appendingPathComponent("missing.nsp").path
+                check("unavailable package still reaches validation", PackageIdentity.unique([missing, missing]) == [missing])
+            }
             let linkScratch = BuildScratch(); defer { linkScratch.cleanup() }
             let links = try NxNativePackages.prepareLinks(base: base.path, update: update.path, dlc: [dlc.path], work: work.path, scratch: linkScratch)
             let linked = try fm.contentsOfDirectory(atPath: links)
@@ -1280,6 +1660,15 @@ enum SelfTest {
             try writeMinimalNPDM(to: dumpNPDM, titleID: 0x010067300059A000)
             try Data([0x4E, 0x53, 0x4F, 0x30]).write(to: dumpBase.appendingPathComponent("base/exefs/main"))
             check("dump NPDM programID readable", NxNativeInput.programID(fromNPDMPath: dumpNPDM.path) == "010067300059A000")
+            let header = try Data(contentsOf: dumpNPDM)
+            check("NPDM accepts ACI0 ending exactly at EOF",
+                  NxNativeInput.programID(fromNPDM: Data(header.prefix(0xa0))) == "010067300059A000")
+            check("NPDM rejects truncated ACI0 even with a readable ID",
+                  NxNativeInput.programID(fromNPDM: Data(header.prefix(0x9f))) == nil)
+            var oversized = header
+            oversized[0x77] = 0xff
+            check("NPDM rejects a declared ACI0 larger than the file",
+                  NxNativeInput.programID(fromNPDM: oversized) == nil)
             check("dump base/exefs layout detected", NxNativeInput.kind(dumpBase.path) == .dump)
             let dumpProbed = NxNativeInput.probe(dumpBase.path)
             check("dump probe reads NPDM title", dumpProbed.applicationID.uppercased() == "010067300059A000" && dumpProbed.error == nil)
@@ -1517,6 +1906,27 @@ enum SelfTest {
             let reqNSP = BuildRequest(keys: "", base: base.path, outDir: tmp.path, appName: "NSPTest", compat: forced, titleID: mario)
             check("BuildRequest not keysOptional for nsp", !reqNSP.keysOptional)
             let macCompat = EngineRegistry.shared.compat(applicationID: mario, preferredEngine: "macnativegames")
+            check("NUP and dumps only use nxnative even if keys are present",
+                  NxNativeInput.engineProblem(.nup, preferred: "macnativegames") != nil &&
+                  NxNativeInput.engineProblem(.dump, preferred: "macnativegames") != nil &&
+                  NxNativeInput.engineProblem(.switch1, preferred: "macnativegames") == nil &&
+                  NxNativeInput.engineProblem(.nup, preferred: "nxnative") == nil &&
+                  NxNativeInput.engineProblem(.dump, preferred: nil) == nil)
+            nupModel.preferredEngine = "macnativegames"
+            nupModel.refreshCompat()
+            check("GUI cannot change NUP to an incompatible engine", nupModel.request?.compat.engine?.id == "nxnative")
+            check("CLI refuses incompatible NUP before inspecting optional keys",
+                  CLI.run(["--base", nup.path, "--keys", tmp.appendingPathComponent("does-not-exist").path,
+                           "--engine", "macnativegames", "--out", tmp.path]) == 67)
+            let invalidNup = BuildRequest(keys: "fixture", base: nup.path, outDir: tmp.path,
+                                          appName: "WrongEngine", compat: macCompat, titleID: mario)
+            do {
+                _ = try Builder.command(invalidNup)
+                check("builder blocks incompatible engine", false)
+            } catch BuildError.message(let message) {
+                check("builder blocks incompatible engine before work setup",
+                      message == NxNativeInput.engineProblem(.nup, preferred: "macnativegames"))
+            }
             let w1 = Builder.workDir(BuildRequest(keys: "x", base: base.path, outDir: tmp.path, appName: "SameApp", compat: macCompat, titleID: mario))
             let w2 = Builder.workDir(BuildRequest(keys: "x", base: base.path, outDir: tmp.path, appName: "SameApp", compat: forced, titleID: mario))
             check("work caches split by engine id", w1 != w2 && w1.contains("macnativegames") && w2.contains("nxnative"))
@@ -1813,6 +2223,9 @@ enum SelfTest {
                         && LibraryIndex.preservedLegacyTitles().contains("010067300059A000")
                 } catch { return false }
             }())
+            check("launch verification rejects a different installed engine",
+                  LibraryIndex.verifiedEntry(for: nxApp.path, expectedBundleID: "org.nxnative.010067300059a000",
+                                             expectedEngine: "macnativegames", expectedTitleID: "010067300059A000") == nil)
             check("verifiedEntry rejects swapped DMTitleID after pull", {
                 let swapped = tmp.appendingPathComponent("NxSwappedTID.app")
                 try? fm.copyItem(at: nxApp, to: swapped)
@@ -1897,13 +2310,13 @@ enum SelfTest {
                 let scratch = BuildScratch(); defer { scratch.cleanup() }
                 let localPython = fakeCheckout.appendingPathComponent(".venv/bin/python3")
                 try fm.createDirectory(at: localPython.deletingLastPathComponent(), withIntermediateDirectories: true)
-                try "#!/bin/sh\n[ \"$3\" != 'import nsz' ]\n".write(to: localPython, atomically: true, encoding: .utf8)
+                try "#!/bin/sh\n[ \"$3\" = 'import nsz' ] && exit 1\necho NT_PY_OK\n".write(to: localPython, atomically: true, encoding: .utf8)
                 try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: localPython.path)
                 check("compressed build rejects a Python environment without nsz",
                       PythonEnv.nxNative(configured: "python3", enginePath: fakeCheckout.path, work: work.path, env: [:], needsNSZ: true) == nil)
                 let siblingPython = tmp.appendingPathComponent("venv/bin/python")
                 try fm.createDirectory(at: siblingPython.deletingLastPathComponent(), withIntermediateDirectories: true)
-                try "#!/bin/sh\n[ \"$3\" = 'import nsz' ]\n".write(to: siblingPython, atomically: true, encoding: .utf8)
+                try "#!/bin/sh\necho NT_PY_OK\n".write(to: siblingPython, atomically: true, encoding: .utf8)
                 try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: siblingPython.path)
                 let workRoot = tmp.appendingPathComponent("custom-work")
                 let dumpRequest = BuildRequest(keys: "", base: dumpBase.path, outDir: tmp.path, appName: "CmdTest",
@@ -1966,7 +2379,8 @@ enum SelfTest {
                 check("missing nt-host stamp keeps upstream", nxEngine.preferredBuildPath(from: upstream.path) == upstream.path)
                 try "upstream=\(head)\nlayer=nt-host-m6b\npatch overlay.json sha256=invalid\n".write(to: stamp, atomically: true, encoding: .utf8)
                 check("malformed nt-host stamp keeps upstream", nxEngine.preferredBuildPath(from: upstream.path) == upstream.path)
-                let layer = "layer=nt-host-m6b\npatch overlay.json sha256=\(String(repeating: "a", count: 64))\n"
+                let digest = String(repeating: "a", count: 64)
+                let layer = "layer=nt-host-m6b\npatch overlay.json sha256=\(digest)\npayload headers/fixture.inc sha256=\(digest)\n"
                 try ("upstream=\(String(repeating: "0", count: 40))\n" + layer).write(to: stamp, atomically: true, encoding: .utf8)
                 check("stale nt-host stamp keeps upstream", nxEngine.preferredBuildPath(from: upstream.path) == upstream.path)
                 try ("upstream=\(head)\n" + layer).write(to: stamp, atomically: true, encoding: .utf8)
@@ -2088,6 +2502,47 @@ enum SelfTest {
             store.play(demoPath, open: { _ in false })
             check("C33 play open failure reports launch error", waitUntil { store.message == LibraryError.launchFailed.localizedDescription })
             check("C33 pending empty after open failure", store.pendingCountForTest == 0)
+
+            var activatedPath: String?
+            var activationCompleted = false
+            var requestedLaunch = false
+            store.play(demoPath, open: { _ in requestedLaunch = true; return false },
+                       activateExisting: { activatedPath = $0.path; return true },
+                       completion: { activationCompleted = true })
+            check("library reactivates a running game without tracking a launch",
+                  waitUntil { activationCompleted } && activatedPath == LibraryIndex.normalized(demoPath) &&
+                  !requestedLaunch && store.pendingCountForTest == 0 && store.message == nil)
+
+            let launchServicesError = NSError(domain: NSOSStatusErrorDomain, code: -10810)
+            let permissionError = NSError(domain: NSOSStatusErrorDomain, code: -10826,
+                                          userInfo: [NSUnderlyingErrorKey: launchServicesError])
+            func checkLaunchRecovery(_ name: String, first: (Bool, Error?), registered: Bool = false,
+                                     second: (Bool, Error?) = (false, nil), expectedOpens: Int = 1,
+                                     expectedRegistrations: Int = 0, success: Bool = false) {
+                var opens = 0
+                var registrations = 0
+                var results: [Bool] = []
+                LibraryStore.openWithRegistrationRecovery(open: { complete in
+                    opens += 1
+                    let result = opens == 1 ? first : second
+                    complete(result.0, result.1)
+                }, register: { complete in
+                    registrations += 1
+                    complete(registered)
+                }, finish: { results.append($0) })
+                check(name, opens == expectedOpens && registrations == expectedRegistrations && results == [success])
+            }
+            checkLaunchRecovery("library launch success needs no registration", first: (true, nil), success: true)
+            checkLaunchRecovery("library launch without a status needs no registration", first: (false, nil))
+            checkLaunchRecovery("library launch ignores the same code in another domain",
+                                first: (false, NSError(domain: NSPOSIXErrorDomain, code: -10810)))
+            checkLaunchRecovery("library launch does not register after permission denial", first: (false, permissionError))
+            checkLaunchRecovery("library launch stops if registration fails", first: (false, launchServicesError),
+                                expectedRegistrations: 1)
+            checkLaunchRecovery("library launch retries once after successful registration", first: (false, launchServicesError),
+                                registered: true, second: (true, nil), expectedOpens: 2, expectedRegistrations: 1, success: true)
+            checkLaunchRecovery("library launch never retries a second failure", first: (false, launchServicesError),
+                                registered: true, second: (false, launchServicesError), expectedOpens: 2, expectedRegistrations: 1)
         } catch { check("C33 UI perf regressions", false) }
 
         // C34 / R76 blocker regressions (behavioral)
@@ -2523,6 +2978,30 @@ enum SelfTest {
             check("C39 library pull marks cloudSynced",
                   remoteRow?.cloudSynced == true && remoteRow?.missing == true)
 
+            // Exercise delete/retry independently of ZIP creation and app validation.
+            let deletionID = "01000000000000D1"
+            let deletionRoot = CloudSync.root.appendingPathComponent("Apps")
+            try fm.createDirectory(at: deletionRoot, withIntermediateDirectories: true)
+            let deletionManifest = deletionRoot.appendingPathComponent("\(deletionID).json")
+            let deletionArchive = deletionRoot.appendingPathComponent("\(deletionID).zip")
+            let deletionInfo: [String: Any] = ["schema": 1, "title": "Delete fixture",
+                "appFileName": "Fixture.app", "bundleID": "local.nativetactics.fixture",
+                "engine": "nxnative", "sha256": String(repeating: "0", count: 64),
+                "uploadedAt": "2026-01-01T00:00:00Z", "device": "fixture", "sizeBytes": 1]
+            try JSONSerialization.data(withJSONObject: deletionInfo).write(to: deletionManifest)
+            try fm.createDirectory(at: deletionArchive, withIntermediateDirectories: false)
+            let deletionRejected: Bool = {
+                do { try CloudAppStore.deleteApp(titleID: deletionID); return false }
+                catch { return true }
+            }()
+            check("CloudAppStore preserves the manifest when an archive cannot be removed",
+                  deletionRejected && fm.fileExists(atPath: deletionManifest.path))
+            try fm.removeItem(at: deletionArchive)
+            try Data([1]).write(to: deletionArchive)
+            try CloudAppStore.deleteApp(titleID: deletionID)
+            check("CloudAppStore delete succeeds on retry",
+                  !fm.fileExists(atPath: deletionArchive.path) && !fm.fileExists(atPath: deletionManifest.path))
+
             // 4) CloudAppStore round-trip (sibling NativeTacticsApps)
             let appRoot = tmp.appendingPathComponent("cloud-apps-src")
             let mockApp = appRoot.appendingPathComponent("DemoCloud.app")
@@ -2560,11 +3039,9 @@ enum SelfTest {
                 _ = sem.wait(timeout: .now() + 60)
                 return out
             }
-            let uploadOK: Bool
-            if case .success = awaitCloudApp({ CloudAppStore.uploadApp(entry: entry, completion: $0) }) {
-                uploadOK = true
-            } else { uploadOK = false }
-            check("C39 CloudAppStore upload", uploadOK)
+            let upload = awaitCloudApp { CloudAppStore.uploadApp(entry: entry, completion: $0) }
+            if case .failure(let error) = upload { print("C39 fixture upload: \(error.localizedDescription)") }
+            check("C39 CloudAppStore upload", (try? upload.get()) != nil)
             let appsSubdir = CloudSync.root.appendingPathComponent("Apps")
             let info = CloudAppStore.inspectApp(titleID: "0100AABBCCDDEEFF")
             let uploadedZip = appsSubdir.appendingPathComponent(info?.zipFileName ?? "0100AABBCCDDEEFF.zip")
@@ -2924,6 +3401,44 @@ enum SelfTest {
                   (try? failedManifest.get()) == nil && attempted != nil && attempted?.zipFileName != pendingInfo.zipFileName
                   && pendingInfo.parts.allSatisfy { fm.fileExists(atPath: appsSubdir.appendingPathComponent($0).path) })
 
+            // Resume the very same checkpoint twice. Size and mtime alone must never
+            // authorize a skip, even when the provider reports every part uploaded.
+            guard let attempt = attempted, attempt.parts.count > 1 else { throw CloudAppStore.StoreError.invalid }
+            let partFiles = attempt.parts.map { appsSubdir.appendingPathComponent($0) }
+            func partInodes() throws -> [UInt64] {
+                try partFiles.map {
+                    let attrs = try fm.attributesOfItem(atPath: $0.path)
+                    guard let node = attrs[.systemFileNumber] as? NSNumber else { throw CloudAppStore.StoreError.invalid }
+                    return node.uint64Value
+                }
+            }
+            let broken = partFiles[1]
+            let beforeBytes = try Data(contentsOf: broken)
+            guard !beforeBytes.isEmpty else { throw CloudAppStore.StoreError.invalid }
+            var badBytes = beforeBytes
+            badBytes[0] ^= 0x80
+            let fixedDate = Date(timeIntervalSince1970: 1700000000)
+            try fm.setAttributes([.modificationDate: fixedDate], ofItemAtPath: broken.path)
+            let beforeNodes = try partInodes()
+            try badBytes.write(to: broken)
+            try fm.setAttributes([.modificationDate: fixedDate], ofItemAtPath: broken.path)
+            let damagedNodes = try partInodes()
+            let brokenDate = try fm.attributesOfItem(atPath: broken.path)[.modificationDate] as? Date
+            let retryResult = Result {
+                try CloudAppStore.uploadAppSync(entry: entry, preferredProviders: [.googleDrive], chunkSizeBytes: chunkSize)
+            }
+            let repairedNodes = try partInodes()
+            check("CloudAppStore resume repairs only damaged .002 with unchanged size and mtime",
+                  beforeNodes == damagedNodes && brokenDate == fixedDate && (try? retryResult.get()) == nil
+                  && (try? Data(contentsOf: broken)) == beforeBytes
+                  && repairedNodes.indices.filter { repairedNodes[$0] != beforeNodes[$0] } == [1])
+            CloudAppStore.checkCloudUploadState = { _ in .uploaded }
+            let finalRetry = try CloudAppStore.uploadAppSync(entry: entry, preferredProviders: [.googleDrive], chunkSizeBytes: chunkSize)
+            let completedNodes = try partInodes()
+            check("CloudAppStore second resume confirms without rewriting healthy parts",
+                  finalRetry.confirmed && completedNodes == repairedNodes
+                  && CloudAppStore.inspectApp(titleID: tid)?.parts == attempt.parts)
+
             let checkpointFixture = appsSubdir.deletingLastPathComponent().appendingPathComponent("checkpoint-fixture.app")
             let checkpointResources = checkpointFixture.appendingPathComponent("Contents/Resources", isDirectory: true)
             try fm.createDirectory(at: checkpointResources, withIntermediateDirectories: true)
@@ -3056,6 +3571,11 @@ enum SelfTest {
                   && RcloneCloudBackend.validateRemote("gdrive:../escape") == nil
                   && RcloneCloudBackend.validateRemote("gdrive:ok;rm -rf /") == nil
                   && RcloneCloudBackend.validateRemote("no_colon") == nil)
+            check("rclone rejects all line separators before constructing transfer arguments",
+                  ["\r", "\n", "\r\n", "\u{85}", "\u{2028}", "\u{2029}", "\0"].allSatisfy { separator in
+                      RcloneCloudBackend.validateRemote("drive:ok" + separator + "--header X-Example: test") == nil
+                      && RcloneCloudBackend.validateRemote("drive:ok" + separator) == nil
+                  } && RcloneCloudBackend.validateRemote("drive:two words") == "drive:two words")
             let remotesOutput = "gdrive: drive\nya: yandex\nicloud: iclouddrive\nmybucket: s3\n"
             let remotesMap = RcloneCloudBackend.parseRemotesMap(from: remotesOutput)
             check("RcloneCloudBackend parses listremotes --long backend types",
@@ -3171,7 +3691,12 @@ enum SelfTest {
             let fakeGameLogsDir = diagTmp.appendingPathComponent("game-logs", isDirectory: true)
             try FileManager.default.createDirectory(at: fakeGameLogsDir, withIntermediateDirectories: true)
             let fakeGameLog = fakeGameLogsDir.appendingPathComponent("01007820196A6000.log")
-            try "launcher: DM_RDR_PC_KEYS=1\nload /Users/alice/prod.keys secret\n[dm] FATAL synthetic crash at /Users/alice/game\n".write(to: fakeGameLog, atomically: true, encoding: .utf8)
+            let syntheticHeaderMarker = "NT_SYNTHETIC_012345"
+            let headers = "ERROR X-Example: \(syntheticHeaderMarker) with spaces\r\nERROR proxy-Authorization: Basic \(syntheticHeaderMarker)\nERROR Cookie: name=\(syntheticHeaderMarker)"
+            check("diagnostics redact custom headers and keep adjacent lines",
+                  DiagnosticReport.scrub(headers + "\nnext line").hasSuffix("\nnext line")
+                  && !DiagnosticReport.scrub(headers).contains(syntheticHeaderMarker))
+            try "launcher: DM_RDR_PC_KEYS=1\nload /Users/alice/prod.keys secret\n\(headers)\n[dm] FATAL synthetic crash at /Users/alice/game\n".write(to: fakeGameLog, atomically: true, encoding: .utf8)
             let outZip = diagTmp.appendingPathComponent("report.zip")
             let res = try DiagnosticReport.collect(to: outZip, includeCrashLogs: true, crashDirOverride: fakeCrashDir, gameLogsDirOverride: fakeGameLogsDir)
             check("DiagnosticReport collects valid ZIP with scrubbed crash", res.sizeBytes > 100 && res.crashLogCount == 1 && FileManager.default.fileExists(atPath: outZip.path))
@@ -3191,6 +3716,9 @@ enum SelfTest {
             check("DiagnosticReport crash file scrubbed", !crashBody.contains("/Users/bob") && !crashBody.contains("bob@example.com") && crashBody.contains("/Users/<user>"))
             check("DiagnosticReport game log collected, scrubbed & prod.keys dropped", gameLogBody.contains("DM_RDR_PC_KEYS=1") && !gameLogBody.contains("prod.keys") && !gameLogBody.contains("/Users/alice") && gameLogBody.contains("/Users/<user>"))
             check("DiagnosticReport errors.txt captures FATAL", errorsBody.contains("FATAL synthetic crash"))
+            check("DiagnosticReport excludes custom header values from collected logs and error summaries",
+                  gameLogBody.contains("X-Example: <redacted>") && !gameLogBody.contains(syntheticHeaderMarker)
+                  && !errorsBody.contains(syntheticHeaderMarker) && !summaryBody.contains(syntheticHeaderMarker))
 
             // StringCatalogStore: extra language lookup without restart
             let catURL = diagTmp.appendingPathComponent("Localizable.xcstrings")
@@ -3501,18 +4029,20 @@ enum SelfTest {
             let parsedGit = EngineUpdateChecker.parseGitLog(rawGit)
             check("EngineUpdateChecker.parseGitLog parses 4 commits and file lists",
                   parsedGit.count == 4 && parsedGit[0].sha == "1111111" && parsedGit[0].files == ["games/01004A4010FEA000/profile.py"])
-            let clsBayo = EngineUpdateChecker.classify(commits: parsedGit, titleID: "01004A4010FEA000", gameTitle: "Bayonetta 3")
+            let clsBayo = EngineUpdateChecker.classify(commits: parsedGit, titleID: "01004A4010FEA000")
             check("EngineUpdateChecker.classify separates profile, host, shaders and ignores other games",
                   clsBayo.profile.map(\.sha) == ["1111111"] &&
                   clsBayo.host.map(\.sha) == ["2222222"] &&
                   clsBayo.shaders.map(\.sha) == ["3333333"])
-            let clsOther = EngineUpdateChecker.classify(commits: [parsedGit[1], parsedGit[3]], titleID: "010067300059A000", gameTitle: "Mario + Rabbids")
-            let repHost = EngineUpdateReport(gameTitle: "Mario + Rabbids", titleID: "010067300059A000", builtCommit: "8283d63", builtDate: nil, latestCommit: "f98b670", totalCommits: 2, profileCommits: clsOther.profile, hostCommits: clsOther.host, shaderCommits: clsOther.shaders, usedTimestampFallback: false)
+            let clsOther = EngineUpdateChecker.classify(commits: [parsedGit[1], parsedGit[3]], titleID: "010067300059A000")
+            let repHost = EngineUpdateReport(gameTitle: "Mario + Rabbids", titleID: "010067300059A000", builtCommit: "8283d63", builtDate: nil, latestCommit: "f98b670", totalCommits: 2, profileCommits: clsOther.profile, hostCommits: clsOther.host, shaderCommits: clsOther.shaders)
             check("EngineUpdateReport recommends hostOnly when only shared host changed",
                   repHost.recommendation == .hostOnly && repHost.hasUpdates && repHost.compactBadge != nil)
-            let repUpToDate = EngineUpdateReport(gameTitle: "Mario + Rabbids", titleID: "010067300059A000", builtCommit: "f98b670", builtDate: nil, latestCommit: "f98b670", totalCommits: 0, profileCommits: [], hostCommits: [], shaderCommits: [], usedTimestampFallback: false)
+            let repUpToDate = EngineUpdateReport(gameTitle: "Mario + Rabbids", titleID: "010067300059A000", builtCommit: "f98b670", builtDate: nil, latestCommit: "f98b670", totalCommits: 0, profileCommits: [], hostCommits: [], shaderCommits: [])
             check("EngineUpdateReport recommends upToDate when no relevant commits",
                   repUpToDate.recommendation == .upToDate && !repUpToDate.hasUpdates && repUpToDate.compactBadge == nil)
+
+            try checkFastHostCompatibility(in: tmp, check: { name, result in check(name, result) })
 
             // ShelfGridNav: keyboard & GameController 2D grid navigation
             let navIds = ["a", "b", "c", "d", "e"]
@@ -3539,6 +4069,112 @@ enum SelfTest {
                   LibraryEntry.formatPlayTime(5400) != nil)
             let extEntry = LibraryEntry(path: "/Volumes/My Passport for Mac/Games/XCOM2.app", title: "XCOM 2", bundleID: "b.x", titleID: "0100000000000099", playTimeSeconds: 7200, favorite: true)
             let localEntry = LibraryEntry(path: "/Users/test/Applications/Mario.app", title: "Mario", bundleID: "b.m", titleID: "0100000000000098", playTimeSeconds: 600, favorite: nil)
+            check("ZIP descriptors, names, profiles and receive collisions", try SaveArchiveChecks.selfTest(in: tmp))
+            check("save transfer preserves slot and adjacent data across symlinks", try SaveArchiveChecks.testStorageBoundaries(in: tmp))
+            check("game details separate NACP, launcher, engine and save", try ShelfGameDetails.testDetails(in: tmp))
+            check("shelf button maps honor labels and source-only rear buttons", {
+                let map = ShelfPadRoutes.parse("A=B,B=A,gl=none,gr=A,")
+                return map == ["A":"B","B":"A","GL":"NONE","GR":"A"] &&
+                    ShelfPadRoutes.parse("GL=A,GL=LEFT")["GL"] == "LEFT" &&
+                    ShelfPadRoutes.parse("A=B,B=GL").isEmpty &&
+                    ShelfPadRoutes.parse("GR=UP,,A=B").isEmpty &&
+                    ShelfPadRoutes.parse("GR=UP,X=1").isEmpty &&
+                    ShelfPadRoutes.parse("GL=A,B=NONE" + String(repeating: ",", count: 1024)).isEmpty
+            }())
+            check("local cover is cropped, isolated, reversible and survives an invalid replacement",
+                  try testShelfCover(entry: localEntry, root: tmp))
+            check("game deployment check reads selected minimum before compiling", {
+                guard let target = EngineTarget.minimum(in: "# MACOS_MIN := 29.1\nMACOS_MIN := 26.6  # engine") else { return false }
+                return EngineTarget.unsupported(.init(majorVersion: 26, minorVersion: 5, patchVersion: 9), target) &&
+                    !EngineTarget.unsupported(.init(majorVersion: 26, minorVersion: 6, patchVersion: 0), target) &&
+                    !EngineTarget.unsupported(.init(majorVersion: 27, minorVersion: 0, patchVersion: 0), target) &&
+                    EngineTarget.minimum(in: "MACOS_MIN := 26..6") == nil &&
+                    EngineTarget.minimum(in: "MACOS_MIN:=26.6")?.minorVersion == 6 &&
+                    EngineTarget.minimum(in: "MACOS_MIN := 26.6\nMACOS_MIN := 27.1") == nil
+            }())
+            check("deployment warning uses the selected SDK without changing Xcode", try {
+                let base = tmp.appendingPathComponent("minimum-check")
+                let mk = base.appendingPathComponent("dm/mac/min_os.mk")
+                let sdk = base.appendingPathComponent("Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/SDKSettings.plist")
+                for url in [mk, sdk] {
+                    try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                }
+                try "# MACOS_MIN := 99.1\nMACOS_MIN := 13.1".write(to: mk, atomically: true, encoding: .utf8)
+                for value in ["13.0", "13.1", "14.0"] {
+                    try PropertyListSerialization.data(fromPropertyList: ["Version": value], format: .binary, options: 0).write(to: sdk)
+                    let warning = EngineTarget.warning(base.path, developerDir: base.path)
+                    if (warning?.contains("SDK") == true) != (value == "13.0") { return false }
+                }
+                return true
+            }())
+            check("Metal preflight uses the selected engine and SDK, loads before building and cleans up",
+                  try testMetalBuildProbe(tmp))
+            check("stage progress, shader ETA, prewarm separation and cache changes", BuildProgress.selfTest())
+            do {
+                let name = "nt-test-update-" + UUID().uuidString
+                if let prefs = UserDefaults(suiteName: name), let fresh = UserDefaults(suiteName: name) {
+                    defer { prefs.removePersistentDomain(forName: name) }
+                    prefs.set("0.4.25", forKey: "dismissedUpdateVersion")
+                    check("update dismissal survives new preferences reader for that version only",
+                          !AppUpdater.shouldNotify("0.4.25", manual: false, preferences: fresh)
+                          && AppUpdater.shouldNotify("0.4.26", manual: false, preferences: fresh)
+                          && AppUpdater.shouldNotify("0.4.25", manual: true, preferences: fresh))
+                } else { check("isolated update preferences", false) }
+                var replacement = localEntry
+                replacement.titleID = "0400000000000098"
+                let pressed = ShelfSnapshot.Target(localEntry)
+                check("shelf release resolves current item after refresh",
+                      ShelfSnapshot.resolve(pressed, in: [extEntry,localEntry])?.path == localEntry.path &&
+                      ShelfSnapshot.resolve(pressed, in: [replacement]) == nil &&
+                      ShelfSnapshot.resolve(pressed, in: []) == nil)
+                let longIDs = (0..<70).map { String($0) }
+                var focus: String? = "0"
+                for _ in 0..<20 {
+                    focus = ShelfGridNav.nextSelection(current: focus, ids: longIDs, direction: .down, columns: 3)
+                }
+                let target = ShelfSnapshot.ScrollTarget(selected: focus, paths: longIDs, columns: 3)
+                check("shelf navigation and scroll target across viewport, order, resize and filter",
+                      focus == "60" && target?.index == 60 &&
+                      target != ShelfSnapshot.ScrollTarget(selected: focus, paths: longIDs, columns: 5) &&
+                      ShelfSnapshot.ScrollTarget(selected: focus, paths: Array(longIDs.reversed()), columns: 3)?.index == 9 &&
+                      ShelfSnapshot.ScrollTarget(selected: focus, paths: [], columns: 3) == nil &&
+                      ShelfGridNav.nextSelection(current: focus, ids: longIDs, direction: .up, columns: 3) == "57")
+                check("elapsed sessions do not follow wall clock jumps",
+                      ShelfSnapshot.elapsed(start: 30, end: 90) + ShelfSnapshot.elapsed(start: 500, end: 590) == 150 &&
+                      ShelfSnapshot.elapsed(start: 10, end: 10) == 0 &&
+                      ShelfSnapshot.elapsed(start: 30, end: 1) == 0 &&
+                      ShelfSnapshot.elapsed(start: 0, end: .nan) == 0)
+                var sessionEntry = localEntry
+                sessionEntry.playTimeSeconds = nil
+                let t1 = Date(timeIntervalSince1970: 3600)
+                let t2 = t1.addingTimeInterval(410 + 90)
+                sessionEntry.addSession(seconds: ShelfSnapshot.elapsed(start: 30, end: 90), endedAt: t1)
+                sessionEntry.addSession(seconds: 0, endedAt: t2)
+                check("paused clock leaves session duration and last exit unchanged",
+                      sessionEntry.playTimeSeconds == 60 && sessionEntry.lastPlayed == t1)
+                sessionEntry.addSession(seconds: ShelfSnapshot.elapsed(start: 500, end: 590), endedAt: t2)
+                sessionEntry.addSession(seconds: .infinity, endedAt: t1)
+                check("two recorded sessions exclude gap, keep actual last exit and survive reload", {
+                    guard let blob = try? JSONEncoder().encode(sessionEntry),
+                          let copy = try? JSONDecoder().decode(LibraryEntry.self, from: blob) else { return false }
+                    return copy.playTimeSeconds == 150 && copy.lastPlayed == t2 &&
+                        LibraryEntry.formatPlayTime(.infinity) == nil
+                }())
+                check("shelf target remains valid after reordering",
+                      ShelfSnapshot.validTarget(extEntry, in: [localEntry, extEntry]))
+                check("shelf rejects removed and replaced targets",
+                      !ShelfSnapshot.validTarget(localEntry, in: [extEntry]) &&
+                      !ShelfSnapshot.validTarget(localEntry, in: [replacement, extEntry]))
+                let pair = [extEntry, replacement]
+                for filter in [LibraryPlatformFilter.all, .switch1, .switch2, .all] {
+                    let shown = pair.filter { filter.matches($0) }
+                    let order: LibrarySortOrder = filter == .all ? .nameAsc : .lastPlayed
+                    let caption = ShelfSnapshot.caption(filter: filter, order: order, visible: shown.count, total: pair.count)
+                    check("shelf count reflects current platform and order \(filter.rawValue)",
+                          caption.contains(filter == .all ? "2/2" : "1/2") &&
+                          caption.contains(filter.label) && caption.contains(order.label))
+                }
+            }
             check("LibraryEntry.externalVolumeName extracts /Volumes/<name> and ignores local paths",
                   extEntry.externalVolumeName == "My Passport for Mac" && localEntry.externalVolumeName == nil)
             check("LibrarySortOrder.favoritesFirst and mostPlayed order entries properly",
@@ -3576,6 +4212,37 @@ enum SelfTest {
             _ = try SaveTransfer.importSave(from: nestedZip, into: nestedDst)
             check("SaveTransfer preserves game-internal subdirectory slot1/state.sav on round-trip",
                   (try? Data(contentsOf: nestedDst.appendingPathComponent("slot1/state.sav"))) == Data("slot1-data".utf8))
+            let payload = Data("nested-data".utf8)
+            for (index, folder) in ["save", "saves", "010067300059A000"].enumerated() {
+                let source = diagTmp.appendingPathComponent("save-layout-source-\(index)")
+                let destination = diagTmp.appendingPathComponent("save-layout-destination-\(index)")
+                let nestedFile = "\(folder)/state.sav"
+                try fm.createDirectory(at: source.appendingPathComponent(folder), withIntermediateDirectories: true)
+                try payload.write(to: source.appendingPathComponent(nestedFile))
+                let zip = diagTmp.appendingPathComponent("save-layout-\(index).zip")
+                _ = try SaveTransfer.exportSave(saveDir: source, to: zip)
+                let result = try SaveTransfer.importSave(from: zip, into: destination, byteLimit: Int64(payload.count))
+                check("SaveTransfer keeps its own \(folder) directory at exact byte budget",
+                      result.importedFiles == 1 &&
+                      (try? Data(contentsOf: destination.appendingPathComponent(nestedFile))) == payload &&
+                      !fm.fileExists(atPath: destination.appendingPathComponent("state.sav").path) &&
+                      !fm.fileExists(atPath: destination.appendingPathComponent(".native-tactics-save-v1").path))
+            }
+            let legacyRoot = diagTmp.appendingPathComponent("legacy-save-root")
+            try fm.createDirectory(at: legacyRoot.appendingPathComponent("backup/save"), withIntermediateDirectories: true)
+            try payload.write(to: legacyRoot.appendingPathComponent("backup/save/state.sav"))
+            let legacyZip = diagTmp.appendingPathComponent("legacy-save.zip")
+            let legacyDitto = Process()
+            legacyDitto.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+            legacyDitto.arguments = ["-c", "-k", "--norsrc", legacyRoot.path, legacyZip.path]
+            try legacyDitto.run()
+            legacyDitto.waitUntilExit()
+            let legacyImport = diagTmp.appendingPathComponent("legacy-save-import")
+            _ = try SaveTransfer.importSave(from: legacyZip, into: legacyImport)
+            check("SaveTransfer still removes one wrapper from an unmarked ZIP",
+                  legacyDitto.terminationStatus == 0 &&
+                  (try? Data(contentsOf: legacyImport.appendingPathComponent("save/state.sav"))) == payload &&
+                  !fm.fileExists(atPath: legacyImport.appendingPathComponent("backup").path))
             // 4) BuildHints.removeStaging cleans up .partial sibling left by failed codesign
             let partialBase = diagTmp.appendingPathComponent("Dummy.building.app")
             let partialSib = URL(fileURLWithPath: partialBase.path + ".partial")
@@ -3585,7 +4252,7 @@ enum SelfTest {
             check("BuildHints.removeStaging removes both staging and .partial sibling",
                   !fm.fileExists(atPath: partialBase.path) && !fm.fileExists(atPath: partialSib.path))
 
-            // 5) AppleDoubleCleaner, RomfsOverlayManager, FastHostUpdater.detectShaderChain
+            // 5) AppleDoubleCleaner, RomfsOverlayManager, ShaderBank
             let fakeApp = diagTmp.appendingPathComponent("FastHostUnit.app", isDirectory: true)
             let fakeMsl = fakeApp.appendingPathComponent("Contents/PlugIns/ShaderLibraries.bundle/Contents/Resources/msl", isDirectory: true)
             let fakeMods = fakeApp.appendingPathComponent("Contents/Resources/romfs-overlay/SB/Content/Paks", isDirectory: true)
@@ -3597,8 +4264,53 @@ enum SelfTest {
             let stripped = AppleDoubleCleaner.strip(in: fakeApp)
             check("AppleDoubleCleaner strips ._ sidecars recursively",
                   stripped == 1 && !fm.fileExists(atPath: fakeApp.appendingPathComponent("Contents/._CodeSignature").path))
-            check("FastHostUpdater.detectShaderChain extracts 12-hex chain from b-<hex>.img",
-                  FastHostUpdater.detectShaderChain(in: fakeApp) == "deadbeef1234")
+            let firstSidecar = fakeMsl.appendingPathComponent("._first")
+            let secondSidecar = fakeMods.appendingPathComponent("._second")
+            try Data().write(to: firstSidecar)
+            try Data().write(to: secondSidecar)
+            let removedBeforeCancel = AppleDoubleCleaner.strip(in: fakeApp) {
+                !fm.fileExists(atPath: firstSidecar.path) || !fm.fileExists(atPath: secondSidecar.path)
+            }
+            check("AppleDoubleCleaner stops walking when cancellation is requested", removedBeforeCancel == 1)
+            let external = diagTmp.appendingPathComponent("other-app-cache", isDirectory: true)
+            try fm.createDirectory(at: external, withIntermediateDirectories: true)
+            let externalSidecar = external.appendingPathComponent("._keep")
+            try Data().write(to: externalSidecar)
+            try fm.createSymbolicLink(at: fakeApp.appendingPathComponent("linked-cache"), withDestinationURL: external)
+            check("AppleDoubleCleaner keeps sidecars outside the app through a symlink",
+                  AppleDoubleCleaner.strip(in: fakeApp) == 1 && fm.fileExists(atPath: externalSidecar.path))
+            check("Matching shader filename alone is insufficient",
+                  !ShaderBank.valid(in: fakeApp, chain: "deadbeef1234"))
+            let installed = tmp.appendingPathComponent("FastHostFixture.app", isDirectory: true)
+            try fm.createDirectory(at: installed, withIntermediateDirectories: false)
+            let marker = "host-version"
+            let live = installed.appendingPathComponent(marker)
+            try Data("old".utf8).write(to: live)
+            let inode = (try fm.attributesOfItem(atPath: installed.path))[.systemFileNumber] as? NSNumber
+            do {
+                try FastHostUpdater.installVerifiedClone(at: installed, canReplace: { true }) { candidate in
+                    try Data("bad".utf8).write(to: candidate.appendingPathComponent(marker))
+                    throw CocoaError(.fileWriteUnknown)
+                }
+                check("FastHostUpdater rejects unverified staging", false)
+            } catch {
+                let liveInode = (try fm.attributesOfItem(atPath: installed.path))[.systemFileNumber] as? NSNumber
+                let liveData = try Data(contentsOf: live)
+                check("FastHostUpdater rejects unverified staging and preserves live inode and bytes",
+                      liveInode == inode && liveData == Data("old".utf8))
+            }
+            do {
+                try FastHostUpdater.installVerifiedClone(at: installed, canReplace: { false }) { candidate in
+                    try Data("busy".utf8).write(to: candidate.appendingPathComponent(marker))
+                }
+                check("FastHostUpdater refuses replacement during launch", false)
+            } catch CloudError.changed {
+                check("FastHostUpdater refuses replacement during launch", try Data(contentsOf: live) == Data("old".utf8))
+            }
+            try FastHostUpdater.installVerifiedClone(at: installed, canReplace: { true }) { candidate in
+                try Data("new".utf8).write(to: candidate.appendingPathComponent(marker))
+            }
+            check("FastHostUpdater publishes the verified clone", try Data(contentsOf: live) == Data("new".utf8))
             check("RomfsOverlayManager.state detects enabled overlay files",
                   RomfsOverlayManager.state(of: fakeApp) == .enabled(fileCount: 1))
         } catch {
@@ -3609,4 +4321,212 @@ enum SelfTest {
         print("self-test: \(passed) passed, \(failed) failed")
         return failed == 0 ? 0 : 1
     }
+
+    private static func checkFastHostCompatibility(in tmp: URL, check: (String, Bool) -> Void) throws {
+        let fm = FileManager.default
+        let fixture = tmp.appendingPathComponent("fast-host-compatibility")
+        let repo = fixture.appendingPathComponent("upstream-nxnative")
+        let app = fixture.appendingPathComponent("Fixture.app")
+        let title = "010067300059A000"
+        let entry = LibraryEntry(path: app.path, title: "Test", bundleID: "test.native", titleID: title, engine: "nxnative")
+        let info = app.appendingPathComponent("Contents/Info.plist")
+        let shaderHeader = "dm/gfx/nvn/dmsh_chain.h"
+        let hostFile = "dm/host/input.c"
+        let gameTSV = "dm/games/\(title)/game.tsv"
+        let chain = "deadbeef1234"
+        func write(_ value: String, to path: String, in root: URL) throws {
+            let url = root.appendingPathComponent(path)
+            try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(value.utf8).write(to: url)
+        }
+        func git(_ args: [String]) throws -> String {
+            let identity = ["-c", "user.name=Native Tactics Test", "-c", "user.email=fixture@example.invalid",
+                            "-c", "commit.gpgsign=false"]
+            guard let result = EngineBuildSource.git(repo, identity + args) else { throw CocoaError(.fileWriteUnknown) }
+            return result
+        }
+        func report() -> EngineUpdateReport? {
+            EngineUpdateChecker.inspect(entry: entry, buildRootOverride: repo)
+        }
+        func requireSource(_ dir: URL) throws -> EngineBuildSource {
+            guard let source = EngineBuildSource.capture(at: dir) else { throw CocoaError(.fileReadUnknown) }
+            return source
+        }
+        func writePlist(_ values: [String: Any]) throws {
+            try PropertyListSerialization.data(fromPropertyList: values, format: .xml, options: 0).write(to: info)
+        }
+        try fm.createDirectory(at: repo, withIntermediateDirectories: true)
+        try fm.createDirectory(at: info.deletingLastPathComponent(), withIntermediateDirectories: true)
+        _ = try git(["init", "-q"])
+        try write("#define DMSH_CHAIN \"\(chain)\"\n", to: shaderHeader, in: repo)
+        try write("baseline\n", to: hostFile, in: repo)
+        try write("profile\n", to: gameTSV, in: repo)
+        _ = try git(["add", "."])
+        _ = try git(["commit", "-qm", "base"])
+        let base = try requireSource(repo)
+        try writePlist(["DMChain": chain, "DMCommit": base.revision])
+        let profileHeader = "dm/host/gen/\(title)/game_profile.h"
+        try write("// source path comment\n#pragma once\n#define DM_FIXTURE 1\n", to: profileHeader, in: repo)
+        let profile = EngineBuildProvenance.generatedProfileDigest(at: repo, titleID: title)
+        check("NVN full-build table proof and fast-update eligibility", try ShaderTableProof.selfTest(in: tmp))
+        try write("pkg.bin\t0\tcompute\tabcd1234abcd1234\t/Src\n", to: "Contents/Resources/dm/shader_map.tsv", in: app)
+        try EngineBuildProvenance.record(base, in: app, fullBuild: true, profileDigest: profile)
+        let originalInfo = try Data(contentsOf: info)
+
+        try write("host only\n", to: hostFile, in: repo)
+        _ = try git(["add", hostFile])
+        _ = try git(["commit", "-qm", "host"])
+        let candidate = try requireSource(repo)
+        let msl = app.appendingPathComponent("Contents/Resources/msl")
+        try fm.createDirectory(at: msl, withIntermediateDirectories: true)
+        let img = msl.appendingPathComponent("b-\(chain).img")
+        func library(_ name: String = "x.metallib") -> Data {
+            var bytes = Data("DMROMFS1".utf8)
+            func append<T: FixedWidthInteger>(_ x: T) {
+                withUnsafeBytes(of: x.littleEndian) { bytes.append(contentsOf: $0) }
+            }
+            append(UInt64(36)); append(UInt64(48 + name.utf8.count)); append(UInt64(2))
+            bytes.append(contentsOf: "MTLB".utf8)
+            append(UInt64(1)); append(UInt64(1)); append(UInt64(0))
+            append(UInt64(32)); append(UInt64(4)); append(UInt32(0))
+            append(UInt16(name.utf8.count)); append(UInt8(1)); append(UInt8(0))
+            bytes.append(contentsOf: name.utf8)
+            return bytes
+        }
+        let good = library()
+        check("DMChain alone cannot enable host-only update", report()?.recommendation == .fullRebuild)
+        try good.dropLast().write(to: img)
+        check("truncated shader bank requires full build", report()?.fastSource == nil && report()?.recommendation == .fullRebuild)
+        for (byte, value) in [(0,0), (8,255), (24,255), (36,2), (60,31), (68,5), (76,255), (82,0), (83,1), (84,47)] {
+            var bad = good
+            bad[byte] = UInt8(value)
+            try bad.write(to: img)
+            check("shader bank rejects invalid byte \(byte)", !ShaderBank.valid(in: app, chain: chain))
+        }
+        try library("inputs.tsv").write(to: img)
+        check("index without Metal code rejected", !ShaderBank.valid(in: app, chain: chain))
+        try fm.removeItem(at: img)
+        let different = msl.appendingPathComponent("b-000000000000.img")
+        try good.write(to: different)
+        try fm.createSymbolicLink(at: img, withDestinationURL: different)
+        check("shader bank rejects linked image", !ShaderBank.valid(in: app, chain: chain))
+        try fm.removeItem(at: img)
+        let unpacked = msl.appendingPathComponent("b-\(chain)")
+        try fm.createDirectory(at: unpacked, withIntermediateDirectories: false)
+        try Data("MTLB".utf8).write(to: unpacked.appendingPathComponent("legacy.metallib"))
+        check("unpacked legacy bank still supported", ShaderBank.valid(in: app, chain: chain))
+        try fm.removeItem(at: unpacked)
+        try good.write(to: img)
+        check("without plist chooses engine chain among several banks",
+              FastHostUpdater.matchingShaderChain(nil, in: repo, app: app) == chain)
+        let nested = app.appendingPathComponent("Contents/PlugIns/ShaderLibraries.bundle/Contents/Resources/msl")
+        try fm.createDirectory(at: nested, withIntermediateDirectories: true)
+        check("nested bank takes priority over flat bank", !ShaderBank.valid(in: app, chain: chain))
+        try good.write(to: nested.appendingPathComponent(img.lastPathComponent))
+        check("valid nested bank", ShaderBank.valid(in: app, chain: chain))
+        try fm.removeItem(at: nested)
+        check("engine host-only update requires a compatible, recorded game build",
+              report()?.fastSource == candidate && report()?.recommendation == .hostOnly)
+
+        let table = app.appendingPathComponent("Contents/Resources/dm/shader_map.tsv")
+        let goodTable = try Data(contentsOf: table)
+        try fm.removeItem(at: table)
+        check("missing packaged NVN map blocks fast update despite valid shader bank",
+              report()?.fastSource == nil && report()?.recommendation == .fullRebuild)
+        try Data("alt.bin\t0\tcompute\tabcd1234abcd1234\t/Src\n".utf8).write(to: table)
+        check("replaced equal-length NVN map blocks fast update", report()?.recommendation == .fullRebuild)
+        try goodTable.write(to: table)
+        check("restored original NVN map permits matching update", report()?.fastSource == candidate)
+
+        let staging = fixture.appendingPathComponent("private")
+        try fm.createDirectory(at: staging, withIntermediateDirectories: false)
+        let snapshot = try FastHostUpdater.stageEngine(candidate, in: staging, onLine: { _ in })
+        let sourceHost = try Data(contentsOf: repo.appendingPathComponent(hostFile))
+        let stagedHost = try Data(contentsOf: snapshot.root.appendingPathComponent(hostFile))
+        check("fast update materializes the pinned source without copying generated build files",
+              snapshot.revision == candidate.revision && sourceHost == stagedHost &&
+              !fm.fileExists(atPath: snapshot.root.appendingPathComponent(profileHeader).path))
+
+        var noChain = try EngineBuildProvenance.read(from: app)
+        noChain["DMChain"] = "000000000000"
+        try writePlist(noChain)
+        check("fast update rejects a shader bank mismatch", report()?.fastSource == nil && report()?.recommendation == .fullRebuild)
+        noChain["DMChain"] = chain
+        noChain.removeValue(forKey: EngineBuildProvenance.hostProfileDigest)
+        try writePlist(noChain)
+        check("fast update requires the compiled profile fingerprint", report()?.fastSource == nil)
+        try originalInfo.write(to: info)
+
+        do {
+            try FastHostUpdater.installVerifiedClone(at: app, canReplace: { true }) { clone in
+                try EngineBuildProvenance.record(snapshot, in: clone, fullBuild: false)
+                throw CocoaError(.fileWriteUnknown)
+            }
+            check("failed staged update leaves the original host revision", false)
+        } catch {
+            let actual = try Data(contentsOf: info)
+            check("failed staged update leaves the original host revision", actual == originalInfo && report()?.fastSource == candidate)
+        }
+        try FastHostUpdater.installVerifiedClone(at: app, canReplace: { true }) { clone in
+            try EngineBuildProvenance.record(snapshot, in: clone, fullBuild: false)
+        }
+        let updated = try EngineBuildProvenance.read(from: app)
+        check("verified host replacement advances only the host revision",
+              updated[EngineBuildProvenance.hostCommit] as? String == candidate.revision &&
+              updated[EngineBuildProvenance.guestCommit] as? String == base.revision &&
+              report()?.recommendation == .upToDate && report()?.fastSource == nil)
+
+        try write("new profile\n", to: gameTSV, in: repo)
+        try write("#define DMSH_CHAIN \"111111111111\"\n", to: shaderHeader, in: repo)
+        try write("another host\n", to: hostFile, in: repo)
+        _ = try git(["add", hostFile, gameTSV, shaderHeader])
+        _ = try git(["commit", "-qm", "mixed profile, shader and host"])
+        let mixed = report()
+        check("mixed changes preserve all categories and require a full game rebuild",
+              mixed?.recommendation == .profileUpdated && mixed?.fastSource == nil &&
+              mixed?.profileCommits.count == 1 && mixed?.shaderCommits.count == 1 && mixed?.hostCommits.count == 1)
+
+        _ = try git(["checkout", "--detach", "--quiet", candidate.revision])
+        try write("unsupported compatibility change\n", to: "dm/rewriter/fixture.c", in: repo)
+        try write("host with new rewrite path\n", to: hostFile, in: repo)
+        _ = try git(["add", hostFile, "dm/rewriter/fixture.c"])
+        _ = try git(["commit", "-qm", "rewriter and host"])
+        check("unclassified guest build changes block an otherwise host-only update",
+              report()?.recommendation == .fullRebuild && report()?.fastSource == nil)
+    }
+}
+
+private func testShelfCover(entry: LibraryEntry, root: URL) throws -> Bool {
+    let source = root.appendingPathComponent("wide-cover.png")
+    guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 1024, pixelsHigh: 512,
+                                     bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                     colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+          let ctx = NSGraphicsContext(bitmapImageRep: rep)?.cgContext else { return false }
+    ctx.setFillColor(NSColor.red.cgColor)
+    ctx.fill(CGRect(x: 0, y: 0, width: 1024, height: 512))
+    ctx.setFillColor(NSColor.blue.cgColor)
+    ctx.fill(CGRect(x: 250, y: 0, width: 524, height: 512))
+    guard let png = rep.representation(using: .png, properties: [:]) else { return false }
+    try png.write(to: source)
+    let cover = ShelfCover(entry, root: root)
+    try cover.replace(with: source)
+    let saved = try Data(contentsOf: cover.file)
+    guard let tile = NSBitmapImageRep(data: saved),
+          tile.pixelsWide == 256, tile.pixelsHigh == 256,
+          let color = tile.colorAt(x: 1, y: 1)?.usingColorSpace(.deviceRGB), color.blueComponent > 0.9,
+          cover.read() != nil else { return false }
+    var other = entry
+    other.path += ".copy"
+    guard ShelfCover(other, root: root).read() == nil else { return false }
+    other = entry
+    other.titleID = "0400000000000098"
+    guard ShelfCover(other, root: root).read() == nil else { return false }
+    let bad = root.appendingPathComponent("invalid-cover.png")
+    try Data("bad".utf8).write(to: bad)
+    do { try cover.replace(with: bad); return false } catch CocoaError.fileReadCorruptFile {}
+    guard try Data(contentsOf: cover.file) == saved else { return false }
+    try cover.replace(with: nil)
+    try cover.replace(with: nil)
+    let original = try Data(contentsOf: source)
+    return cover.read() == nil && original == png
 }

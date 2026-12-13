@@ -1,0 +1,66 @@
+{
+  "file": "scripts/pack_nup.py",
+  "replacements": [
+    {
+      "old": "import argparse, hashlib, io, mmap, os, re, shutil, struct, sys",
+      "new": "import argparse, hashlib, io, mmap, os, re, shutil, struct, sys, tempfile\nfrom contextlib import contextmanager"
+    },
+    {
+      "old": "def exefs(n, k, dst):",
+      "new": "@contextmanager\ndef _pack_batch(folder):\n    \"\"\"Finish decoding and checking every member before replacing any installed file.\"\"\"\n    with tempfile.TemporaryDirectory(prefix='.nup-', dir=folder) as temp:\n        pending = []\n        yield Path(temp), pending\n        for publish in pending: publish()\n\n\ndef exefs(n, k, dst, *, batch=None):"
+    },
+    {
+      "old": "    tmp = dst.with_name(dst.name + '.partial')\n    shutil.rmtree(tmp, ignore_errors=True); tmp.mkdir(parents=True)\n    for name, i in files:\n        with open(tmp / os.fsdecode(name), 'wb') as f: n.copy(i, f)\n    shutil.rmtree(dst, ignore_errors=True); tmp.rename(dst)\n",
+      "new": "    if batch is None:\n        dst.parent.mkdir(parents=True, exist_ok=True)\n        with _pack_batch(dst.parent) as stage: return exefs(n, k, dst, batch=stage)\n    folder, pending = batch\n    tmp = folder / 'ExeFS'\n    tmp.mkdir()\n    for name, i in files:\n        with open(tmp / os.fsdecode(name), 'wb') as f: n.copy(i, f)\n    def publish():\n        previous = folder / 'previous'\n        if dst.exists() or dst.is_symlink(): dst.rename(previous)\n        try: tmp.rename(dst)\n        except BaseException:\n            if previous.exists() or previous.is_symlink(): previous.rename(dst)\n            raise\n    pending.append(publish)\n"
+    },
+    {
+      "old": "def pack(n, d, img, say=print, step=lambda s: None):",
+      "new": "def pack(n, d, img, say=print, step=lambda s: None, *, batch=None):"
+    },
+    {
+      "old": "    dst = os.fspath(img)\n    digest =",
+      "new": "    if batch is None:\n        with _pack_batch(img.parent) as stage: return pack(n, d, img, say, step, batch=stage)\n    folder, pending = batch\n    scratch = os.fspath(folder / img.name)\n    dst = os.fspath(img)\n    def stamp(identity):\n        romfs_image.stamp(scratch, digest, identity)\n        os.replace(scratch + '.inputs.json', dst + '.inputs.json')\n    digest ="
+    },
+    {
+      "old": "            romfs_image.stamp(dst, digest, identity)",
+      "new": "            stamp(identity)"
+    },
+    {
+      "old": "    part = dst + '.part'\n    try: romfs_image.publish(romfs_image.write(ents, dst, n.copy), dst, digest)\n    except BaseException:\n        Path(part).unlink(missing_ok=True); raise\n",
+      "new": "    n._packing_part = Path(scratch + '.part')\n    try: part = romfs_image.write(ents, scratch, n.copy)\n    finally: del n._packing_part\n    def publish():\n        os.replace(part, dst)\n        stamp(romfs_image.file_identity(dst))\n    pending.append(publish)\n"
+    },
+    {
+      "old": "{img.stat().st_size / 2**30:.2f} GB",
+      "new": "{os.stat(part).st_size / 2**30:.2f} GB"
+    },
+    {
+      "old": "    exefs(n, k, out / 'ExeFS')\n    how = pack(n, d, out / 'RomFS.img', say, step)\n    others = {f'{idx}.img': sd for idx, sd in sibling_romfs(n, k).items()}\n    progs = out / PROGRAMS\n    for name, sd in others.items():\n        say(f'program {name.removesuffix(\".img\")} of the application ({n.siblings[int(name.removesuffix(\".img\"))][0]:016X}): its RomFS → {PROGRAMS}/{name}')\n        pack(n, sd, progs / name, say, step)\n",
+      "new": "    with _pack_batch(out) as batch:\n        exefs(n, k, out / 'ExeFS', batch=batch)\n        how = pack(n, d, out / 'RomFS.img', say, step, batch=batch)\n        others = {f'{idx}.img': sd for idx, sd in sibling_romfs(n, k).items()}\n        progs = out / PROGRAMS\n        for name, sd in others.items():\n            say(f'program {name.removesuffix(\".img\")} of the application ({n.siblings[int(name.removesuffix(\".img\"))][0]:016X}): its RomFS → {PROGRAMS}/{name}')\n            pack(n, sd, progs / name, say, step, batch=batch)\n"
+    }
+  ],
+  "description": "Stage each NUP extraction in a private directory. Finish decoding all programs before replacing a previous image or ExeFS. Preserve progress and the existing retry contract. Candidates 35, 36, 89 and 197.",
+  "additional_files": [
+    {
+      "file": "scripts/build_ipa_from_nsp.py",
+      "replacements": [
+        {
+          "old": "def extract_nup(ex, name, k, base, app, n, total=None):   # one version of a NUP (k: its base or an update package) into the layout extract makes; the code modules and the image are kept while unchanged\n    dst = ex / name; part = dst / 'RomFS.img.part'\n    def poll():\n        try: return {'done': part.stat().st_size}\n        except OSError: return None\n",
+          "new": "def extract_nup(ex, name, k, base, app, n, total=None):   # one version of a NUP (k: its base or an update package) into the layout extract makes; the code modules and the image are kept while unchanged\n    dst = ex / name; part = dst / 'RomFS.img.part'\n    def poll():\n        try: return {'done': getattr(n, '_packing_part', part).stat().st_size}\n        except OSError: return None\n"
+        }
+      ]
+    },
+    {
+      "file": "dm/tools/tests/test_nsp_extraction_key.py",
+      "replacements": [
+        {
+          "old": "# NUP writer fails after updating ExeFS: same clean invalidation and retry.",
+          "new": "# A failed NUP read keeps the previous ExeFS, invalidates the extraction key and allows a clean retry."
+        },
+        {
+          "old": "        self.assertEqual((self.dst / 'ExeFS/main').read_bytes(), b'nup main')\n        self.assertEqual(self.program(), 'run 3')",
+          "new": "        self.assertEqual((self.dst / 'ExeFS/main').read_bytes(), b'run 2')\n        self.assertEqual(self.program(), 'run 3')"
+        }
+      ]
+    }
+  ]
+}

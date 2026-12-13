@@ -1,0 +1,390 @@
+#import <AppKit/AppKit.h>
+#include <assert.h>
+#include <unistd.h>
+static int stops,stopCode;
+@interface SilentPanel:NSPanel
+@end
+@implementation SilentPanel
+-(void)orderWindow:(NSWindowOrderingMode)m relativeTo:(NSInteger)n {if(m==NSWindowOut)[super orderWindow:m relativeTo:n];}
+-(void)orderFront:(id)sender {}
+-(void)orderFrontRegardless {}
+-(void)makeKeyAndOrderFront:(id)sender {}
+-(void)makeKeyWindow {}
+-(BOOL)canBecomeKeyWindow{return NO;}
+-(BOOL)canBecomeMainWindow{return NO;}
+-(void)setIgnoresMouseEvents:(BOOL)value{[super setIgnoresMouseEvents:YES];}
+-(void)setAlphaValue:(CGFloat)alpha{[super setAlphaValue:0];}
+-(void)setLevel:(NSWindowLevel)level{[super setLevel:kCGDesktopWindowLevel];}
+@end
+@interface SilentApp:NSApplication
+@end
+@implementation SilentApp
+-(void)activateIgnoringOtherApps:(BOOL)x {}
+-(void)activate {}
+-(void)stopModalWithCode:(NSModalResponse)code{stops++;stopCode=(int)code;[super stopModalWithCode:code];}
+@end
+static SilentPanel *newPanel(NSRect rect) {
+    SilentPanel *p=[[SilentPanel alloc] initWithContentRect:rect styleMask:NSWindowStyleMaskBorderless|NSWindowStyleMaskNonactivatingPanel backing:NSBackingStoreBuffered defer:YES];
+    p.alphaValue=0;p.ignoresMouseEvents=YES;p.level=kCGDesktopWindowLevel;p.animationBehavior=NSWindowAnimationBehaviorNone;p.hasShadow=NO;
+    assert(!p.visible && p.alphaValue==0 && p.ignoresMouseEvents && !p.canBecomeKeyWindow);
+    return p;
+}
+static void checkSilent(void){
+    assert(!NSApp.active);
+    for(NSWindow *w in NSApp.windows) if(w.visible){
+        printf("AppKit ordered %s alpha=%.1f ignoresMouse=%d key=%d\n",object_getClassName(w),w.alphaValue,w.ignoresMouseEvents,w.isKeyWindow);
+        assert(w.alphaValue==0 && w.ignoresMouseEvents && !w.keyWindow);
+    }
+}
+
+#import "pad_apple.h"
+#include "front_mac_input.h"
+#include "nt_rdr_prompts.h"
+#include "nt_rdr_pc_keys.h"
+#include "nt_naruto_prompts.h"
+#include "input_map.h"
+#include "pad_slots.h"
+#define LOG(...) ((void)0)
+extern void nt_lego_mac_detach_pad(int);
+extern void setup_hid(void);
+extern uint64_t sample_buttons(int);
+
+
+static NSArray<GCController*> *localSnapshots;
+static int localGCBackground, g_merge, g_press_to_join, g_naruto_in_pads_changed, g_s2_cap_held;
+static int g_kbd_sep,g_kbd_slot=-1;
+static const char g_kbd_owner;
+static GCController *g_held[DM_PLAYERS];
+static front_mac_input g_in;
+
+static pad_map g_padmap;
+static pad_slots g_slots;
+#define npad_name(p,buf,sz) ((void)(buf))
+#define pad_name(c) ((c).productCategory.UTF8String)
+#define pad_lights dm_pad_lights
+#define pad_gc_unread(c) 0
+#define jc1_gc_unread(c) 0
+#define pad_keep_system_buttons(c) ((void)c)
+#define hidpad_twins_eval(c)
+#define hidpad_twins_release()
+#define hidpad_twins_take(c)
+#define phys_forget(...)
+#define nt_phys_take(...) -1
+#define g_hidpads NULL
+#define g_gippads NULL
+#define g_jc1_pads NULL
+#define dm_switch2_pads() NULL
+#define merge_pads_left(x) 0
+#define pad_gc_connected(...)
+#define hq_poll()
+#define hq_blocks_input(x) 0
+#define cp_poll() ((void)0,0)
+#define dm_motion_attach(...)
+#define dm_motion_detach(...)
+#define pads_motion_changed(...)
+#define dm_haptics_apple_controller(...)
+#define merge_rumble_to(...)
+#define g_pro_sticks 0
+#define stick_deadzone_stick_f(x,y,z,a,b) (*(a)=*(b)=0)
+#define nt_pro_native_live(...) 0
+#define dm_pro_sticks(p,nz,st) ((void)(nz))
+#define nt_rdr_prompts_pads_changed(...)
+#define nt_rdr_prompts_keyboard()
+#define nt_rdr_prompts_pad(...)
+#define nt_naruto_prompts_pad_live(c) ((void)c)
+#define nt_naruto_prompts_is_auto() 0
+static const char *testTitle="generic";
+#define DM_GAME_ID testTitle
+#define nt_rdr_prompts_auto() 0
+#define g_rdr_prompt_owner NULL
+#define nt_lego_prompts_active() 0
+#define nt_lego_prompts_player_input(...)
+#define cursor_hide_for_input() ((void)0)
+#define display_sleep_touch_changed(...) ((void)0)
+#define kbd_release()
+#define dm_motion_pro_active(...)
+#define hidpad_motion_clear()
+#define dm_switch2_active(x)
+#define dm_jc1_active(x)
+#define nt_lego_pda_cancel()
+#define nt_lego_camera_abort_drag()
+#define hq_close()
+#define display_awake(x)
+#define dm_focus_set(x)
+#define dm_touch_set(...)
+static int g_focus_keep, g_text_box, g_swkbd_min_chars, g_layer=1;
+static void (^g_sync_hold)(void);
+
+static int g_kbd_own;
+#define pads_gc_motion_active(value) ((void)0)
+@interface PreviousWindow:SilentPanel
+@property BOOL focused;
+@property int retries;
+@end
+static PreviousWindow *g_win;
+static NSWindow *simKey;
+static BOOL simActive=YES,simVisible=YES;
+enum FocusChange { NORMAL, RESIGN, HIDE, MINIMIZE, SWITCH_WINDOW, REMOVE_VIEW, MOVE_VIEW };
+static enum FocusChange focusChange;
+static BOOL simulatedMini;
+static SilentPanel *alternate;
+@implementation PreviousWindow
+-(BOOL)isMiniaturized{return simulatedMini;}
+-(BOOL)isKeyWindow{return self.focused;}
+-(void)makeKeyWindow{self.focused=YES;simKey=self;self.retries++;}
+@end
+@interface Receiver:NSView
+@property int gains;
+@end
+@implementation Receiver
+-(BOOL)acceptsFirstResponder{return YES;}
+-(BOOL)becomeFirstResponder{self.gains++;return YES;}
+@end
+static NSWindow *shield(NSAlert *);
+static NSInteger present(NSAlert *);
+#include <stdatomic.h>
+static _Atomic unsigned offMainReads,edges;
+static void recordCallback(GCExtendedGamepad *g) {
+    assert(!NSThread.isMainThread && g.controller.isSnapshot);
+    atomic_fetch_add(&offMainReads, 1);
+    // Each SDK callback appends one nibble. A down/up is 0x10 and B down/up is 0x20.
+    unsigned mask=(g.buttonA.isPressed?1:0)|(g.buttonB.isPressed?2:0);
+    atomic_store(&edges,(atomic_load(&edges)<<4)|mask);
+}
+/*ROUTES*/
+static GCController *writer;
+static dispatch_queue_t callbackQueue;
+static void fire(GCController *c,char k,int down){
+    assert(c.isSnapshot&&writer.isSnapshot&&c!=writer);
+    GCControllerButtonInput *source=k=='A'?writer.extendedGamepad.buttonA:k=='B'?writer.extendedGamepad.buttonB:writer.extendedGamepad.buttonY;
+    GCControllerButtonInput *destination=k=='A'?c.extendedGamepad.buttonA:k=='B'?c.extendedGamepad.buttonB:c.extendedGamepad.buttonY;
+    BOOL changed=destination.isPressed!=down;
+    unsigned before=atomic_load(&offMainReads);
+    [source setValue:down?1.f:0.f];
+    [c.extendedGamepad setStateFromExtendedGamepad:writer.extendedGamepad];
+    dispatch_sync(callbackQueue, ^{});
+    assert(destination.isPressed==down);
+    if(changed)assert(atomic_load(&offMainReads)>before);
+    if (!NSThread.isMainThread) return;  // Queue both edges before AppKit can read them.
+    // Let NSApplication's own modal loop drain the closing callback.
+    if(nt_text_window && down && changed && k!='Y')return;
+    CFRunLoopRunInMode(nt_text_window?(__bridge CFStringRef)NSModalPanelRunLoopMode:kCFRunLoopDefaultMode,.004,false);
+}
+static GCController *pad;
+static Receiver *original,*other;
+static char key;
+static int cycles;
+static int attempts;
+static uint64_t firstGeneration;
+static void queuePair(char button, BOOL releaseFirst) {
+    assert(NSThread.isMainThread);
+    assert(nt_text_done==releaseFirst && nt_text_held.count==(unsigned)releaseFirst);
+    dispatch_semaphore_t done=dispatch_semaphore_create(0);
+    unsigned before=atomic_load(&offMainReads);
+    atomic_store(&edges,0);
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
+        @autoreleasepool {
+            assert(!NSThread.isMainThread);
+            fire(pad,button,!releaseFirst);
+            fire(pad,button,releaseFirst);
+            dispatch_semaphore_signal(done);
+        }
+    });
+    // The main thread waits only for local snapshot callbacks, never for a user event.
+    assert(!dispatch_semaphore_wait(done,dispatch_time(DISPATCH_TIME_NOW,2*NSEC_PER_SEC)));
+    unsigned count=atomic_load(&offMainReads)-before, mask=atomic_load(&edges);
+    assert(count==2 && mask==((button=='A'?1:2)<<(releaseFirst?0:4)));
+    assert(nt_text_done==releaseFirst && nt_text_held.count==(unsigned)releaseFirst && !sample_buttons(0));
+    printf("SENT button=%c mode=%s offMain=%u edges=0x%x beforeMainDrain=1\n",button,releaseFirst?"oldReleasePress":"tap",count,mask);
+}
+static void submitEdges(void) {
+    queuePair(key,NO);
+}
+static NSWindow *shield(NSAlert *a) {
+    [a layout];
+    SilentPanel *p=newPanel(a.window.contentView.bounds);
+    p.contentView=a.window.contentView;
+    p.initialFirstResponder=(NSTextField *)a.accessoryView;
+    assert(a.accessoryView.window==p && !a.window.visible);
+    checkSilent();
+    return p;
+}
+static NSInteger present(NSAlert *a) {
+    assert(NSThread.isMainThread && !nt_text_done && !g_in.pad_on && g_in.modal && g_text_box);
+    assert([a.accessoryView isKindOfClass:NSTextField.class] && a.buttons.count==2);
+    assert(nt_text_window==a.accessoryView.window);
+    BOOL retry=cycles>=8;
+    BOOL second=(++attempts==2);
+    assert(attempts<=(retry?2:1));
+    NSTextField *field=(NSTextField *)a.accessoryView;
+    if(retry) {
+        assert([field.stringValue isEqualToString:@"x"]);
+        if(!second) firstGeneration=atomic_load(&nt_text_generation);
+        else {
+            assert(atomic_load(&nt_text_generation)==firstGeneration+2);
+            assert([a.informativeText containsString:@"At least 3 characters"]);
+            assert(!simKey && g_win.firstResponder==other && [nt_text_held containsObject:pad]);
+        }
+    }
+    simKey=nil;g_win.focused=NO;
+    assert([g_win makeFirstResponder:other] && g_win.firstResponder==other);
+    int prior=stops;stopCode=0;
+    __block BOOL sentFresh=NO;
+    NSTimer *t=[NSTimer timerWithTimeInterval:.01 repeats:NO block:^(NSTimer *timer){
+        checkSilent();
+        assert(NSApp.modalWindow==nt_text_window && nt_text_window.alphaValue==0 && nt_text_window.ignoresMouseEvents);
+        assert(!NSApp.active && !nt_text_window.keyWindow && !sample_buttons(0));
+        if(retry) {
+            if(second) {
+                // Both queued edges belong to the previous panel. Holding A,
+                // or changing a different button, cannot submit the next one.
+                assert(pad.extendedGamepad.buttonA.isPressed && [nt_text_held containsObject:pad]);
+                fire(pad,'Y',1);fire(pad,'Y',0);
+                assert(!nt_text_done && stops==prior && !sample_buttons(0));
+                fire(pad,'A',0);
+                assert(!nt_text_held.count && !nt_text_done && stops==prior && !sample_buttons(0));
+                field.stringValue=@"valid";
+            }
+            sentFresh=YES;
+            fire(pad,second?key:'A',1);
+            return;
+        }
+        if (cycles >= 4) {
+            if (cycles >= 6) {
+                // Model a delayed queued tap that belongs to a previous attempt.
+                submitEdges();
+                atomic_fetch_add(&nt_text_generation,2);
+                CFRunLoopRunInMode((__bridge CFStringRef)NSModalPanelRunLoopMode,.01,false);
+                assert(!nt_text_done && !nt_text_held.count && stops==prior);
+            }
+            submitEdges();
+            return;
+        }
+        if(cycles>=2){
+            assert([nt_text_held containsObject:pad]);fire(pad,key,1);assert(!nt_text_done);
+            fire(pad,key,0);
+        }
+        fire(pad,key,1);
+        assert(!sample_buttons(0));
+    }];
+    [NSRunLoop.mainRunLoop addTimer:t forMode:NSModalPanelRunLoopMode];
+    NSTimer *timeout=[NSTimer timerWithTimeInterval:1 repeats:NO block:^(NSTimer *timer) {
+        [NSApp abortModal]; // The result assertion below rejects timeouts for either button.
+    }];
+    [NSRunLoop.mainRunLoop addTimer:timeout forMode:NSModalPanelRunLoopMode];
+    NSInteger r=[NSApp runModalForWindow:nt_text_window];
+    [timeout invalidate];[t invalidate];
+    assert(r==stopCode && !NSApp.modalWindow && stops==prior+1 && nt_text_done && (cycles>=4 || nt_text_held.count==1));
+    if(retry) assert(sentFresh && [nt_text_held containsObject:pad] && !sample_buttons(0));
+    assert(r==((retry && !second) || key=='A'?NSAlertFirstButtonReturn:NSAlertSecondButtonReturn));
+    [nt_text_window orderOut:nil];checkSilent();
+    switch(focusChange) {
+        case NORMAL:break;
+        case RESIGN:simActive=NO;break;
+        case HIDE:simVisible=NO;break;
+        case MINIMIZE:simulatedMini=YES;break;
+        case SWITCH_WINDOW:simKey=alternate;break;
+        case REMOVE_VIEW:[original removeFromSuperview];break;
+        case MOVE_VIEW:[alternate.contentView addSubview:original];break;
+    }
+    // In the gap between the first modal stop and the production retry loop,
+    // queue a release and another A. Only the host changes the attempt number.
+    if(retry && !second) queuePair('A',YES);
+    return r;
+}
+static void invoke(void){
+    __block BOOL returned=NO;
+    __block int answer=-1;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_DEFAULT,0),^{
+        @autoreleasepool {
+            char buf[64]="unset";
+            answer=front_text_input("Fixture","Tiny","Name",cycles>=8?"x":"valid",32,buf,sizeof buf);
+            assert(!strcmp(buf,answer?"valid":"unset"));
+            dispatch_async(dispatch_get_main_queue(),^{returned=YES;});
+        }
+    });
+    for(int k=0;k<200&&!returned;k++)CFRunLoopRunInMode(kCFRunLoopDefaultMode,.02,true);
+    assert(returned && answer==(key=='A') && !g_text_box && !g_in.modal && (focusChange!=NORMAL || g_in.pad_on));
+}
+int main(void){@autoreleasepool{
+    setbuf(stdout,NULL);alarm(10);
+    [SilentApp.sharedApplication setActivationPolicy:NSApplicationActivationPolicyProhibited];
+    assert([NSApp isKindOfClass:SilentApp.class]&&!NSApp.active);
+    setup_hid();dm_pad_letters_reset();front_mac_input_init(&g_in,0,1,0);pad_map_default(&g_padmap);
+    pad=[GCController controllerWithExtendedGamepad];writer=[GCController controllerWithExtendedGamepad];
+    assert(pad.isSnapshot && writer.isSnapshot && pad.extendedGamepad && writer.extendedGamepad);
+    callbackQueue=dispatch_queue_create("fixture.snapshot.callbacks",DISPATCH_QUEUE_SERIAL);
+    pad.handlerQueue=callbackQueue;
+    localSnapshots=@[pad];pads_changed(nil);
+    assert(pad.extendedGamepad.valueChangedHandler);
+    printf("system snapshots=%d class=%s profile=%s category=%s\n",2,object_getClassName(pad),object_getClassName(pad.extendedGamepad),pad.productCategory.UTF8String);
+    g_win=[[PreviousWindow alloc] initWithContentRect:NSMakeRect(0,0,400,200) styleMask:NSWindowStyleMaskBorderless|NSWindowStyleMaskNonactivatingPanel backing:NSBackingStoreBuffered defer:YES];
+    g_win.alphaValue=0;g_win.ignoresMouseEvents=YES;
+    original=[Receiver new];other=[Receiver new];
+    [g_win.contentView addSubview:original];[g_win.contentView addSubview:other];
+    simKey=g_win;g_win.focused=YES;
+    assert([g_win makeFirstResponder:original] && g_win.firstResponder==original);
+    checkSilent();
+    for(cycles=0;cycles<10;cycles++)@autoreleasepool{
+        BOOL retry=cycles>=8,tap=cycles>=4 && !retry;
+        key=cycles%2?'B':'A';g_swkbd_min_chars=retry?3:0;attempts=0;
+        front_mac_input_init(&g_in,(cycles/2)%2,1,0);
+        if(cycles>=2 && cycles<4)fire(pad,key,1);
+        int prior=stops,gains=original.gains,restores=g_win.retries;
+        invoke();
+        assert(attempts==(retry?2:1) && g_win.retries==restores+1);
+        assert(stops==prior+attempts && g_win.firstResponder==original && original.gains==gains+1 && simKey==g_win);
+        if (cycles>=4) CFRunLoopRunInMode(kCFRunLoopDefaultMode,.02,false);
+        assert(!nt_text_window && nt_text_held.count==!tap && g_in.pad_on);
+        uint64_t leaked = sample_buttons(0);
+        if (NEGATIVE) {
+            assert(leaked && leaked == dm_pad_face(pad.extendedGamepad));
+            printf("PASS negative control removed hold guard, HID leaked mask=%llu\n", (unsigned long long)leaked);
+            return 0;
+        }
+        assert(!leaked);
+        if(!tap) {
+            fire(pad,key,1);assert(!sample_buttons(0));
+            fire(pad,'Y',1);fire(pad,'Y',0);assert(nt_text_held.count==1 && !sample_buttons(0));
+            fire(pad,key,0);assert(!nt_text_held.count&&!sample_buttons(0));
+        }
+        fire(pad,key,1);uint64_t expected=dm_pad_face(pad.extendedGamepad);assert(expected && sample_buttons(0)==expected);
+        fire(pad,key,0);assert(!sample_buttons(0));
+        checkSilent();
+        if(retry) {
+            assert(g_win.firstResponder==original && original.gains==gains+1 && g_win.retries==restores+1);
+            printf("PASS retry=%c minChars=3 panels=2 stops=2 staleIgnored=1 focusRestored=1 heldLeak=0 afterRelease=1 inactive=1\n",key);
+            continue;
+        }
+        printf("PASS button=%c previouslyHeld=%d tap=%d queuedStale=%d systemModalResult=%d stops=1 firstResponder=restored holdLeak=0 afterRelease=1 inactive=1\n",key,cycles>=2 && cycles<4,cycles>=4,cycles>=6,stopCode);
+    }
+    alternate=newPanel(NSMakeRect(0,0,400,200));
+    for(focusChange=RESIGN;focusChange<=MOVE_VIEW;focusChange++) {
+        for(cycles=0;cycles<2;cycles++)@autoreleasepool {
+            simActive=simVisible=g_win.focused=YES;simulatedMini=NO;simKey=g_win;
+            [g_win.contentView addSubview:original];
+            assert([g_win makeFirstResponder:original] && g_win.firstResponder==original);
+            key=cycles?'B':'A';g_swkbd_min_chars=0;attempts=0;
+            front_mac_input_init(&g_in,0,1,0);
+            int prior=stops,gains=original.gains,restores=g_win.retries;
+            invoke();
+            BOOL restoreWindow=focusChange==REMOVE_VIEW || focusChange==MOVE_VIEW;
+            assert(attempts==1 && stops==prior+1 && nt_text_held.count==1 && !sample_buttons(0));
+            printf("focusCase=%d key=%c windowRestores=%d responderGains=%d oldReceiver=%d padOn=%d\n",
+                   focusChange,key,g_win.retries-restores,original.gains-gains,g_win.firstResponder==original,g_in.pad_on);
+            assert(g_win.retries==restores+restoreWindow && g_in.pad_on==restoreWindow);
+            assert(simKey==(restoreWindow?g_win:(focusChange==SWITCH_WINDOW?alternate:nil)));
+            assert(g_win.firstResponder==other && original.gains==gains);
+            assert(original.window==(restoreWindow?(focusChange==REMOVE_VIEW?nil:alternate):g_win));
+            fire(pad,key,0);assert(!nt_text_held.count&&!sample_buttons(0));
+            simActive=simVisible=g_win.focused=YES;simulatedMini=NO;simKey=g_win;
+            input_sync(1,0,0);assert(g_in.pad_on && !sample_buttons(0));
+            fire(pad,key,1);assert(sample_buttons(0)==dm_pad_face(pad.extendedGamepad) && sample_buttons(0));
+            fire(pad,key,0);assert(!sample_buttons(0));checkSilent();
+        }
+    }
+    focusChange=NORMAL;
+    printf("PASS modal focus A/B: inactive, hidden, minimized, different window, detached and moved responder. Fresh input OK.\n");
+    assert(atomic_load(&offMainReads)>0);
+    printf("SDK callbacks off main=%u manual invocations=0\n",atomic_load(&offMainReads));
+}return 0;}

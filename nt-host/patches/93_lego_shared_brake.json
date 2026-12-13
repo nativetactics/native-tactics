@@ -1,0 +1,55 @@
+{
+  "description": "Route Right Control to the registered LEGO player 2 in shared-keyboard mode.",
+  "additional_files": [
+    {
+      "file": "dm/host/front_mac.m",
+      "replacements": [
+        {
+          "old": "static const char g_lego_shared_owner;\n",
+          "new": "static const char g_lego_shared_owner;\nstatic bool g_lego_shared_braking;\n\nstatic bool nt_lego_shared_brake_bound(void) {\n    return g_lego_shared_keyboard && g_slots.owner[1] == &g_lego_shared_owner &&\n           key_map_fn(&g_lego_player2_keys, 62) == IM_LEGO_CTRL;\n}\n\nstatic void nt_lego_shared_publish(void) {\n    int32_t lx, ly, rx, ry;\n    key_state_sticks(g_lego_shared_keys.held, &lx, &ly, &rx, &ry);\n    nt_clamp_stick_circle(&lx, &ly);\n    nt_clamp_stick_circle(&rx, &ry);\n    uint64_t buttons = nt_lego_pc_keyboard_buttons(&g_lego_shared_keys, false);\n    if (g_lego_shared_braking) buttons |= NT_LEGO_PC_BRAKE;\n    dm_pad_set_player(1, buttons, lx, ly, rx, ry);\n}\n\nstatic bool nt_lego_shared_brake_flags(unsigned code, NSEventModifierFlags flags, bool eligible) {\n    const bool owner = nt_lego_shared_brake_bound();\n    const bool right_event = owner && code == 62;\n    const bool shortcut = (flags & (NSEventModifierFlagCommand | NSEventModifierFlagOption |\n                                   NSEventModifierFlagShift | NSEventModifierFlagFunction)) != 0;\n    if (!right_event && owner && eligible && !shortcut) return false;\n\n    const bool braking = right_event && eligible && !shortcut && (flags & NX_DEVICERCTLKEYMASK) &&\n                         nt_lego_pc_brake_context(1);\n    if (g_lego_shared_braking != braking) {\n        g_lego_shared_braking = braking;\n        if (owner && eligible) nt_lego_shared_publish();\n        else nt_lego_pc_end_brake(1);\n    }\n    return right_event && eligible;\n}\n\nstatic bool nt_lego_appkit_brake_chord(unsigned code, NSEventModifierFlags flags) {\n    if (kbd_hid_active() || (flags & (NSEventModifierFlagCommand | NSEventModifierFlagOption))) return false;\n    const bool right = (flags & NX_DEVICERCTLKEYMASK) != 0;\n    const bool left = !right || (flags & NX_DEVICELCTLKEYMASK);\n    const int primary = g_kbd_sep ? g_kbd_slot : 0;\n    const bool shared = nt_lego_shared_brake_bound();\n    if ((left && (!g_lego_ctrl.braking || !nt_lego_pc_brake_context(primary))) ||\n        (right && (!shared || !g_lego_shared_braking || !nt_lego_pc_brake_context(1)))) return false;\n\n    if (shared && code < IM_KEYS && !g_key_state.fn[code]) {\n        const int fn = key_map_fn(&g_lego_player2_keys, code);\n        if (fn >= 0) return fn >= IM_LUP && fn <= IM_LRIGHT;\n    }\n    return nt_lego_pc_brake_chord(code);\n}\n"
+        },
+        {
+          "old": "static void nt_lego_shared_reset(void) {\n    key_state_clear(&g_lego_shared_keys);\n",
+          "new": "static void nt_lego_shared_reset(void) {\n    g_lego_shared_braking = false;\n    key_state_clear(&g_lego_shared_keys);\n"
+        },
+        {
+          "old": "    int32_t lx, ly, rx, ry;\n    key_state_sticks(g_lego_shared_keys.held, &lx, &ly, &rx, &ry);\n    nt_clamp_stick_circle(&lx, &ly);\n    nt_clamp_stick_circle(&rx, &ry);\n    dm_pad_set_player(1, nt_lego_pc_keyboard_buttons(&g_lego_shared_keys, false), lx, ly, rx, ry);\n",
+          "new": "    nt_lego_shared_publish();\n"
+        },
+        {
+          "old": "    pad_slots_reset(&g_slots);\n    if (g_lego_shared_keyboard) nt_lego_prompts_primary_communicator_keymap(&g_keys, NULL);\n",
+          "new": "    g_lego_shared_braking = false;\n    pad_slots_reset(&g_slots);\n    if (g_lego_shared_keyboard) nt_lego_prompts_primary_communicator_keymap(&g_keys, NULL);\n"
+        },
+        {
+          "old": "                kbd_hid_cancel_lego_ctrl();\n                nt_lego_pc_end_brake(0);\n                nt_lego_pc_end_brake(1);\n",
+          "new": "                kbd_hid_cancel_lego_ctrl();\n                g_lego_shared_braking = false;\n                nt_lego_pc_end_brake(0);\n                nt_lego_pc_end_brake(1);\n"
+        },
+        {
+          "old": "                    if (e.keyCode != 59 || !input_eligible) {\n",
+          "new": "                    const bool second_control = nt_lego_shared_brake_flags(e.keyCode, e.modifierFlags, input_eligible);\n                    if (second_control) {\n                        g_lego_ctrl.armed = false;\n                    } else if (e.keyCode != 59 || !input_eligible) {\n"
+        },
+        {
+          "old": "                        const NSUInteger other = flags & (NX_DEVICERCTLKEYMASK | NSEventModifierFlagCommand |\n                            NSEventModifierFlagOption | NSEventModifierFlagShift | NSEventModifierFlagFunction);\n",
+          "new": "                        const NSUInteger other = flags & ((g_lego_shared_braking ? 0 : NX_DEVICERCTLKEYMASK) |\n                            NSEventModifierFlagCommand | NSEventModifierFlagOption |\n                            NSEventModifierFlagShift | NSEventModifierFlagFunction);\n"
+        },
+        {
+          "old": "                if (flags & NSEventModifierFlagControl) {\n                    const int player = g_kbd_sep ? g_kbd_slot : 0;\n                    if (kbd_hid_active() || !g_lego_ctrl.braking || !nt_lego_pc_brake_context(player) ||\n                        !nt_lego_pc_brake_chord(e.keyCode) || (flags & (NX_DEVICERCTLKEYMASK |\n                            NSEventModifierFlagCommand | NSEventModifierFlagOption))) return e;\n                }\n",
+          "new": "                if ((flags & NSEventModifierFlagControl) && !nt_lego_appkit_brake_chord(e.keyCode, flags)) return e;\n"
+        }
+      ]
+    },
+    {
+      "file": "dm/games/settings.py",
+      "replacements": [
+        {
+          "old": "    for n, (var, kind, values, default, cond, section, label, note, extra) in rows():\n",
+          "new": "    lego_pc_keyboard = False\n    for n, (var, kind, values, default, cond, section, label, note, extra) in rows():\n"
+        },
+        {
+          "old": "            elif lego_main not in profile['MAC_PC_SETTINGS_DIGESTS']:\n                continue\n",
+          "new": "            elif lego_main in profile['MAC_PC_SETTINGS_DIGESTS']:\n                lego_pc_keyboard = True\n            else:\n                continue\n        if var == 'DM_KBD_PLAYER' and lego_pc_keyboard:\n            values += ',split=Two players on one keyboard'\n            note += ' In LEGO City Keyboard and Mouse mode, keypad Enter joins player 2. Right Control brakes for player 2.'\n"
+        }
+      ]
+    }
+  ]
+}

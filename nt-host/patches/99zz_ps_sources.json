@@ -1,0 +1,47 @@
+{
+  "file": "dm/host/front_mac.m",
+  "description": "Keep per-player PlayStation confirm with rear or unrelated remaps. Explicit A or B sources, letter mode and custom title profiles retain precedence.",
+  "replacements": [
+    {
+      "old": "// positional. An explicit global map (including an identity map) always wins.",
+      "new": "// positional. A binding FROM A or B (including an identity map) takes\n// priority as a pair. Extra inputs such as GR=A do not rebind the face buttons."
+    },
+    {
+      "old": "    nt_gc_ps_confirm = mode && !strcmp(mode, \"1\") && (!map || !*map) && !dm_pad_letters() &&",
+      "new": "    bool manual_ab = false;\n    if (map && *map) {\n        // Use the host parser. -1 already means an explicit NONE binding.\n        pad_map explicit_map;\n        for (int i = 0; i < IM_PAD_N; ++i) explicit_map.to[i] = -2;\n        int bad = im_parse(map, im_pad_source, im_pad_one, &explicit_map, 0);\n        manual_ab = bad || explicit_map.to[0] != -2 || explicit_map.to[1] != -2;\n    }\n    nt_gc_ps_confirm = mode && !strcmp(mode, \"1\") && !manual_ab && !dm_pad_letters() &&"
+    }
+  ],
+  "additional_files": [
+    {
+      "file": "dm/games/settings.tsv",
+      "replacements": [
+        {
+          "old": "A manual controller layout takes priority.",
+          "new": "Manual A or B bindings override this option. GL and GR assignments keep it active."
+        }
+      ]
+    },
+    {
+      "file": "dm/mac/Launcher.swift",
+      "replacements": [
+        {
+          "old": "A manual controller layout takes priority.",
+          "new": "Manual A or B bindings override this option. GL and GR assignments keep it active."
+        },
+        {
+          "old": "Ручная раскладка геймпада имеет приоритет.",
+          "new": "Если вручную переназначить A или B, этот режим отключится. Назначения GL и GR его не отключают."
+        }
+      ]
+    },
+    {
+      "file": "docs/env_switches.tsv",
+      "replacements": [
+        {
+          "old": "without a manual layout or letter mapping.",
+          "new": "unless the layout remaps A or B, or letter mapping is enabled. GL and GR assignments alone do not disable it."
+        }
+      ]
+    }
+  ]
+}

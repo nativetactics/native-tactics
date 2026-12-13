@@ -39,6 +39,25 @@ struct EngineManifest: Codable, Hashable, Identifiable {
         return FileManager.default.fileExists(atPath: (root as NSString).appendingPathComponent(check_file ?? ""))
     }
     var available: Bool { available(at: nil) }
+
+    // These ports were removed from the MacNativeGames launcher. Our generic
+    // route requires the legacy --any-game option. Keep explicit profiles and
+    // custom engines independent, and respect the checkout selected by the CLI.
+    func missingLegacyRoute(for title: String, at override: String?) -> Bool {
+        guard id == "macnativegames", check_file == "build_app.py",
+              command.contains("{engine}/build_app.py"),
+              any_game?.extra_args.contains("--any-game") == true,
+              ["01002DA013484000", "010048900CF64000"].contains(title.uppercased()),
+              !titles.contains(where: { $0.title_id.uppercased() == title.uppercased() }) else { return false }
+        let root = ((override ?? path) as NSString).expandingTildeInPath
+        let script = URL(fileURLWithPath: root, isDirectory: true).appendingPathComponent("build_app.py")
+        guard (try? script.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true,
+              let contents = try? String(contentsOf: script, encoding: .utf8) else { return true }
+        return !contents.split(separator: "\n").contains { line in
+            !line.drop(while: { $0.isWhitespace }).starts(with: "#") &&
+                (line.contains("'--any-game'") || line.contains("\"--any-game\""))
+        }
+    }
     var usesJSONProgress: Bool { (progress_mode ?? "").lowercased() == "json" }
 
     /// Prefer the prepared nt-host sibling only while its stamp matches the configured upstream checkout.
@@ -59,7 +78,7 @@ struct EngineManifest: Codable, Hashable, Identifiable {
               lines[1].range(of: #"^layer=nt-host(-[a-z0-9]+)*$"#, options: .regularExpression) != nil,
               lines.dropFirst(2).contains(where: { $0.hasPrefix("patch ") }),
               lines.dropFirst(2).allSatisfy({
-                  $0.range(of: #"^(patch|header) \S+ sha256=[0-9a-f]{64}$"#, options: .regularExpression) != nil
+                  $0.range(of: #"^(patch|header|payload) \S+ sha256=[0-9a-f]{64}$"#, options: .regularExpression) != nil
               }) else { return configuredPath }
         var head = ""
         guard Sh.run(["/usr/bin/git", "-C", upstream.path, "rev-parse", "--verify", "HEAD"], onLine: { head = $0 }) == 0,
@@ -108,6 +127,7 @@ enum Compat: Equatable {
     case manual(EngineManifest, TitleProfile)
     case verifiedExperimental(EngineManifest, TitleProfile)
     case experimental(EngineManifest)
+    case missingRoute(EngineManifest)
     case none
 
     var label: String {
@@ -117,16 +137,17 @@ enum Compat: Equatable {
         case .manual: return L.t("Supported upstream (manual build, not in this builder yet)", "Поддерживается в апстриме (ручная сборка, в сборщике пока нет)")
         case .verifiedExperimental: return L.t("Experimental any-game — verified", "Экспериментально (any-game) — проверено")
         case .experimental: return L.t("Experimental any-game — not verified, may not boot", "Экспериментально (any-game) — не проверено, может не запуститься")
+        case .missingRoute: return L.t("This MacNativeGames version cannot build this game. Choose another engine.", "Эта версия MacNativeGames не собирает эту игру. Выберите другой движок.")
         case .none: return L.t("No engine for this title", "Нет движка для этой игры")
         }
     }
     var engine: EngineManifest? {
         switch self {
-        case .supported(let e, _), .profileAvailable(let e, _), .manual(let e, _), .verifiedExperimental(let e, _), .experimental(let e): return e
+        case .supported(let e, _), .profileAvailable(let e, _), .manual(let e, _), .verifiedExperimental(let e, _), .experimental(let e), .missingRoute(let e): return e
         case .none: return nil
         }
     }
-    var buildable: Bool { if case .manual = self { return false }; if case .none = self { return false }; return true }
+    var buildable: Bool { if case .missingRoute = self { return false }; if case .manual = self { return false }; if case .none = self { return false }; return true }
     var extraArgs: [String] {
         switch self {
         case .supported(_, let p), .profileAvailable(_, let p): return p.extra_args ?? []
@@ -171,7 +192,7 @@ final class EngineRegistry {
         if let pref = preferred, !pref.isEmpty {
             guard let e = engine(id: pref) else { return .none }
             guard e.available(at: enginePathOverride) else { return .none }
-            return match(e, applicationID: id) ?? .none
+            return match(e, applicationID: id, checkout: enginePathOverride) ?? .none
         }
         // Prefer nxnative as the default build path for Switch 1 and Switch 2 titles.
         let ordered = engines.sorted { a, b in
@@ -187,13 +208,16 @@ final class EngineRegistry {
             if manual == nil { manual = profile }
         }
         if let manual { return manual }
+        var unavailable: Compat?
         for e in available {
-            if let fallback = match(e, applicationID: id) { return fallback }
+            guard let fallback = match(e, applicationID: id, checkout: enginePathOverride) else { continue }
+            if fallback.buildable { return fallback }
+            if unavailable == nil { unavailable = fallback }
         }
-        return .none
+        return unavailable ?? .none
     }
 
-    private func match(_ e: EngineManifest, applicationID id: String, includeAnyGame: Bool = true) -> Compat? {
+    private func match(_ e: EngineManifest, applicationID id: String, includeAnyGame: Bool = true, checkout: String? = nil) -> Compat? {
         if let p = e.titles.first(where: { $0.title_id.uppercased() == id }) {
             switch p.status {
             case "profile_available": return .profileAvailable(e, p)
@@ -202,6 +226,7 @@ final class EngineRegistry {
             }
         }
         if includeAnyGame, let a = e.any_game {
+            if e.missingLegacyRoute(for: id, at: checkout) { return .missingRoute(e) }
             if let v = a.verified?.first(where: { $0.title_id.uppercased() == id }) { return .verifiedExperimental(e, v) }
             return .experimental(e)
         }

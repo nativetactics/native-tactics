@@ -253,6 +253,11 @@ static void test_achievements_async_commit_r71(void) {
 }
 
 static void test_remote_wire(void) {
+    const uint8_t legacyName[] = { 'G', 'u', 'e', 's', 't' };
+    const uint8_t audioName[] = { 0x1e, 0x1f, 0x1b, 0x1e, 'G' };
+    CHECK(sr_guest_audio_prefix_size(legacyName, sizeof legacyName) == 0, "legacy guest has no audio");
+    CHECK(sr_guest_audio_prefix_size(audioName, sizeof audioName) == 4, "audio guest supplies explicit capability");
+    CHECK(sr_guest_audio_prefix_size(audioName, 3) == 0, "incomplete audio capability rejected");
     uint8_t keys[128];
     memset(keys, 0x5a, sizeof keys);
     uint8_t plain[16];

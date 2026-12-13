@@ -1,0 +1,41 @@
+{
+  "file": "dm/host/front_mac.m",
+  "replacements": [
+    {
+      "old": "extern void nt_lego_camera_mouse_delta(double dx, double dy);",
+      "new": "extern bool nt_lego_camera_mouse_begin(float x, float y);\nextern void nt_lego_camera_mouse_drag(double dx, double dy);\nextern void nt_lego_camera_mouse_end(void);"
+    },
+    {
+      "old": "extern bool nt_lego_scanner_scroll(double notches);",
+      "new": "extern bool nt_lego_scanner_scroll_at(float x, float y, double notches);"
+    },
+    {
+      "old": "- (BOOL)nt_lego_camera_accepts_event:(NSEvent *)e {\n    if (!g_in.kbd_on || e.window != self.window || !self.window.isKeyWindow || !NSApp.isActive ||\n        s2pad_blocked() || nt_overlay_input_blocked()) return NO;\n    const NSRect b = self.bounds;\n    const NSPoint p = [self convertPoint:e.locationInWindow fromView:nil];\n    nt_mouse_point hit;\n    return nt_mouse_view_point(p.x - b.origin.x, p.y - b.origin.y, b.size.width, b.size.height,\n                               g_picture_aspect, &hit);\n}",
+      "new": "- (BOOL)nt_lego_pointer_event_point:(NSEvent *)e point:(nt_mouse_point *)hit {\n    if (!g_in.kbd_on || e.window != self.window || !self.window.isKeyWindow || !NSApp.isActive ||\n        s2pad_blocked() || nt_overlay_input_blocked()) return NO;\n    const NSRect b = self.bounds;\n    const NSPoint p = [self convertPoint:e.locationInWindow fromView:nil];\n    return nt_mouse_view_point(p.x - b.origin.x, p.y - b.origin.y, b.size.width, b.size.height,\n                               g_picture_aspect, hit);\n}\n- (BOOL)nt_lego_camera_accepts_event:(NSEvent *)e {\n    nt_mouse_point hit;\n    return [self nt_lego_pointer_event_point:e point:&hit];\n}\n- (BOOL)nt_lego_pda_touch_event:(NSEvent *)e {\n    if (!nt_lego_pda_enabled()) return NO;\n    const NSEventType type = e.type;\n    if (type != NSEventTypeLeftMouseDown &&\n        (!g_mouse_down || (type != NSEventTypeLeftMouseDragged && type != NSEventTypeLeftMouseUp))) return YES;\n    nt_mouse_point hit;\n    if (![self nt_lego_pointer_event_point:e point:&hit]) {\n        nt_lego_pda_cancel();\n        if (g_mouse_down) { g_mouse_down = 0; dm_touch_set(NULL, 0); }\n        return YES;\n    }\n    const dm_touch touch = {0, hit.x / NT_MOUSE_PANEL_W, hit.y / NT_MOUSE_PANEL_H};\n    display_sleep_touch();\n    dm_touch_set(&touch, 1);\n    g_mouse_down = 1;\n    return YES;\n}"
+    },
+    {
+      "old": "    if ((!nt_lego_camera_mouse_enabled() && !nt_lego_pda_enabled()) || e.momentumPhase != NSEventPhaseNone ||\n        ![self nt_lego_camera_accepts_event:e]) return NO;\n    const double units = e.scrollingDeltaY / (e.hasPreciseScrollingDeltas ? 12.0 : 1.0);\n    return nt_lego_map_scroll(units) || nt_lego_scanner_scroll(units);",
+      "new": "    nt_mouse_point hit;\n    const bool camera = nt_lego_camera_mouse_enabled();\n    if ((!camera && !nt_lego_pda_enabled()) || e.momentumPhase != NSEventPhaseNone ||\n        ![self nt_lego_pointer_event_point:e point:&hit]) return NO;\n    const double units = e.scrollingDeltaY / (e.hasPreciseScrollingDeltas ? 12.0 : 1.0);\n    return (camera && nt_lego_scanner_scroll_at(hit.x / NT_MOUSE_PANEL_W, hit.y / NT_MOUSE_PANEL_H, units)) ||\n           nt_lego_map_scroll_at(hit.x / NT_MOUSE_PANEL_W, hit.y / NT_MOUSE_PANEL_H, units);"
+    },
+    {
+      "old": "        g_lego_camera_drag = [self nt_lego_camera_accepts_event:e];",
+      "new": "        nt_mouse_point hit;\n        g_lego_camera_drag = [self nt_lego_pointer_event_point:e point:&hit] &&\n            nt_lego_camera_mouse_begin(hit.x / NT_MOUSE_PANEL_W, hit.y / NT_MOUSE_PANEL_H);"
+    },
+    {
+      "old": "- (void)rightMouseUp:(NSEvent *)e {\n    if (nt_lego_camera_mouse_enabled()) {\n        g_lego_camera_drag = false;",
+      "new": "- (void)rightMouseUp:(NSEvent *)e {\n    if (nt_lego_camera_mouse_enabled()) {\n        if (g_lego_camera_drag) nt_lego_camera_mouse_end();\n        g_lego_camera_drag = false;"
+    },
+    {
+      "old": "            nt_lego_camera_mouse_delta(e.deltaX, e.deltaY);",
+      "new": "            nt_lego_camera_mouse_drag(e.deltaX, e.deltaY);"
+    },
+    {
+      "old": "@interface DmGameView : NSView\n",
+      "new": "@interface DmGameView : NSView\n- (BOOL)nt_lego_pda_touch_event:(NSEvent *)e;\n"
+    },
+    {
+      "old": "    if (!g_in.kbd_on) return;\n    NSPoint p = [self convertPoint:e.locationInWindow fromView:nil]; NSSize b = self.bounds.size;\n    double w = b.width, h = b.height;\n    if (w <= 0 || h <= 0) return;\n    double a = g_picture_aspect; if (w / h > a) w = h * a; else h = w / a;   // the centered picture the present fits into the view (16:9, or a taller one under DM_SCREEN_ASPECT)\n    double x0 = (b.width - w) / 2, y0 = (b.height - h) / 2;\n    if (nt_lego_pda_enabled()) {\n        if (e.type != NSEventTypeLeftMouseDown && !g_mouse_down) return;\n        if (!(p.x >= x0 && p.x < x0 + w && p.y >= y0 && p.y < y0 + h)) {\n            nt_lego_pda_cancel();\n            if (g_mouse_down) { g_mouse_down = 0; dm_touch_set(NULL, 0); }\n            return;\n        }\n    }",
+      "new": "    if ([self nt_lego_pda_touch_event:e]) return;\n    if (!g_in.kbd_on) return;\n    NSPoint p = [self convertPoint:e.locationInWindow fromView:nil]; NSSize b = self.bounds.size;\n    double w = b.width, h = b.height;\n    if (w <= 0 || h <= 0) return;\n    double a = g_picture_aspect; if (w / h > a) w = h * a; else h = w / a;   // the centered picture the present fits into the view (16:9, or a taller one under DM_SCREEN_ASPECT)\n    double x0 = (b.width - w) / 2, y0 = (b.height - h) / 2;"
+    }
+  ]
+}

@@ -1,0 +1,41 @@
+{
+  "file": "dm/gfx/tools/dmsh_mtlcache.py",
+  "replacements": [
+    {
+      "old": "            try: j = json.loads(romfs.open(os.path.join(d, stem + '.json'), 'rb').read())",
+      "new": "            try:\n                with romfs.open(os.path.join(d, stem + '.json'), 'rb') as f: j = json.load(f)"
+    },
+    {
+      "old": "            same = open(tmp, 'rb').read() == romfs.open(os.path.join(d, stem + '.metallib'), 'rb').read(); os.unlink(tmp)",
+      "new": "            try:\n                with open(tmp, 'rb') as compiled, romfs.open(os.path.join(d, stem + '.metallib'), 'rb') as saved:\n                    same = compiled.read() == saved.read()\n            finally:\n                os.unlink(tmp)"
+    },
+    {
+      "old": "            src = romfs.open(os.path.join(mac_dir, stem + '.metal'), 'rb').read()",
+      "new": "            with romfs.open(os.path.join(mac_dir, stem + '.metal'), 'rb') as f: src = f.read()"
+    },
+    {
+      "old": "                self.store.put(p, romfs.open(os.path.join(todo[t][0], stem + '.metallib'), 'rb').read()); added[t] += 1",
+      "new": "                with romfs.open(os.path.join(todo[t][0], stem + '.metallib'), 'rb') as f: data = f.read()\n                self.store.put(p, data)\n                added[t] += 1"
+    }
+  ],
+  "additional_files": [
+    {
+      "file": "dm/gfx/tools/dmsh_build.py",
+      "replacements": [
+        {
+          "old": "    return ('lock\\0' + open(dmsh_chain.LOCK).read() +",
+          "new": "    with open(dmsh_chain.LOCK) as f: lock = f.read()\n    return ('lock\\0' + lock +"
+        },
+        {
+          "old": "                    value = json.load(open(src))",
+          "new": "                    with open(src) as f: value = json.load(f)"
+        },
+        {
+          "old": "    path = os.path.join(w, f'{vk}_{gk}_m3.metal'); open(path, 'w').write(msl)",
+          "new": "    path = os.path.join(w, f'{vk}_{gk}_m3.metal')\n    with open(path, 'w') as f: f.write(msl)"
+        }
+      ]
+    }
+  ],
+  "description": "Close compiler lock, reflection, mesh source and old library handles before cache publication or cleanup."
+}

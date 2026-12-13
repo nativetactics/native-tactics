@@ -1,0 +1,111 @@
+{
+  "file": "dm/host/hle_hid.c",
+  "replacements": [
+    {
+      "old": "static _Atomic uint64_t g_peek_latch;   // presses since the last dm_input_peek (the applet's reader)",
+      "new": "static _Atomic uint64_t g_peek_latch;   // script only: held separately from the physical sources below"
+    },
+    {
+      "old": "    atomic_fetch_or(&g_peek_latch, edges & ~NT_LEGO_PC_MASK);\n    if (edges & NT_LEGO_PC_MASK)\n        atomic_fetch_or(&g_lego_pc_peek[source], edges & NT_LEGO_PC_MASK);",
+      "new": "    // Retire one controller's queued taps without erasing a simultaneous tap on a different one.\n    if (edges) atomic_fetch_or(&g_lego_pc_peek[source], edges);"
+    },
+    {
+      "old": "            atomic_store(&g_lego_pc_peek[p], 0);",
+      "new": "            atomic_fetch_and(&g_lego_pc_peek[p], ~NT_LEGO_PC_MASK);"
+    },
+    {
+      "old": "        atomic_store(&g_lego_pc_peek[slot + 1], 0);",
+      "new": "        atomic_fetch_and(&g_lego_pc_peek[slot + 1], ~NT_LEGO_PC_MASK);"
+    },
+    {
+      "old": "void nt_lego_mac_detach_pad(int slot) {",
+      "new": "static void nt_joy_cancel(int p, unsigned sides);\nvoid nt_lego_mac_detach_pad(int slot) {"
+    },
+    {
+      "old": "    if (!strcmp(DM_GAME_ID, \"010085500130A000\")) {\n        atomic_store(&g_pad_latch[slot], 0);\n        nt_lego_pc_clear_delivery(slot);\n    }",
+      "new": "    // A real release between two reads must still count as a tap. Losing the source cancels it.\n    atomic_store(&g_pad_latch[slot], 0);\n    atomic_store(&g_lego_pc_peek[slot + 1], 0);\n    nt_joy_cancel(slot, 3);\n    if (!strcmp(DM_GAME_ID, \"010085500130A000\")) nt_lego_pc_clear_delivery(slot);"
+    },
+    {
+      "old": "    atomic_store(&g_latch, 0);  // Cancel unconsumed keyboard/mouse presses from the old Mac focus.",
+      "new": "    atomic_store(&g_lego_pc_peek[0], 0);\n    atomic_store(&g_latch, 0);  // Cancel unconsumed keyboard/mouse presses from the old Mac focus."
+    },
+    {
+      "old": "        keys_parse(text); free(text);",
+      "new": "        keys_parse(text); free(text);\n        // File recordings can be padded with neutral samples. The last real\n        // hold already has an end frame. Leave interior gaps and timed routes alone.\n        if (keys_framed()) while (g_nsteps) {\n            const key_step *last = &g_steps[g_nsteps - 1];\n            if (last->btn || last->lx || last->ly || last->rx || last->ry || last->tap) break;\n            --g_nsteps;\n        }"
+    },
+    {
+      "old": "    pthread_mutex_lock(&g_sync_mu);\n    uint64_t f = dm_guest_frame();",
+      "new": "    pthread_mutex_lock(&g_sync_mu);\n    // Another reader may have finished the recording while this one waited.\n    if (!atomic_load(&g_sync_on)) { pthread_mutex_unlock(&g_sync_mu); return; }\n    uint64_t f = dm_guest_frame();"
+    },
+    {
+      "old": "void dm_joy_attach(int p, uint32_t sides) {",
+      "new": "static void nt_joy_cancel(int p, unsigned sides) {\n    for (int s = 0; s < 2; ++s) if (sides & (1u << s)) {\n        atomic_store(&g_joy_btn[p][s], 0);\n        atomic_store(&g_joy_axes[p][s], 0);\n        atomic_store(&g_joy_latch[p][s], 0);\n    }\n    if (sides) atomic_store(&g_joy_rejoin[p], 0);\n}\nvoid dm_joy_attach(int p, uint32_t sides) {"
+    },
+    {
+      "old": "    if (atomic_exchange(&g_joy_sides[p], sides) != sides && !sides) for (int s = 0; s < 2; s++) { atomic_store(&g_joy_btn[p][s], 0); atomic_store(&g_joy_axes[p][s], 0); }",
+      "new": "    nt_joy_cancel(p, atomic_exchange(&g_joy_sides[p], sides) & ~sides);"
+    },
+    {
+      "old": "    if (!strcmp(DM_GAME_ID, \"010085500130A000\"))\n        for (int p = 0; p < DM_PLAYERS; ++p)\n            if (((previous_front & ~mask) >> p) & 1u) nt_lego_mac_detach_pad(p);",
+      "new": "    for (int p = 0; p < DM_PLAYERS; ++p)\n        if (((previous_front & ~mask) >> p) & 1u) nt_lego_mac_detach_pad(p);"
+    }
+  ],
+  "description": "Keep unread physical presses with their source. Retire stale taps on focus loss or handoff. Bound recorded input playback through its final release.",
+  "additional_files": [
+    {
+      "file": "dm/host/front_mac.m",
+      "replacements": [
+        {
+          "old": "static void pads_release(void) {\n    if (g_merge) { if (merge_pads_left(nil)) dm_pad_set(0, 0, 0, 0, 0); return; }\n    for (int p = 0; p < DM_PLAYERS; p++) if (g_held[p]) dm_pad_set_player(p, 0, 0, 0, 0, 0);\n    for (hid_pad *d = g_hidpads; d; d = d->next) { int p = pad_slot_of(&g_slots, d); if (p >= 0) dm_pad_set_player(p, 0, 0, 0, 0, 0); }\n    for (gip_pad *d = g_gippads; d; d = d->next) { int p = pad_slot_of(&g_slots, d); if (p >= 0) dm_pad_set_player(p, 0, 0, 0, 0, 0); }\n    for (s2_pad *d = dm_switch2_pads(); d; d = d->next) { int p = s2pad_player(d); if (p >= 0) { dm_pad_set_player(p, 0, 0, 0, 0, 0); dm_joy_set(p, 0, 0, 0, 0); dm_joy_set(p, 1, 0, 0, 0); } }\n    for (jc1_pad *d = g_jc1_pads; d; d = d->next) { int p = jc1pad_player(d); if (p >= 0) { dm_pad_set_player(p, 0, 0, 0, 0, 0); dm_joy_set(p, 0, 0, 0, 0); dm_joy_set(p, 1, 0, 0, 0); } }",
+          "new": "static void pads_release(void) {\n    if (g_merge) { if (merge_pads_left(nil)) nt_lego_mac_detach_pad(0); return; }\n    for (int p = 0; p < DM_PLAYERS; p++) if (g_held[p]) nt_lego_mac_detach_pad(p);\n    for (hid_pad *d = g_hidpads; d; d = d->next) { int p = pad_slot_of(&g_slots, d); if (p >= 0) nt_lego_mac_detach_pad(p); }\n    for (gip_pad *d = g_gippads; d; d = d->next) { int p = pad_slot_of(&g_slots, d); if (p >= 0) nt_lego_mac_detach_pad(p); }\n    for (s2_pad *d = dm_switch2_pads(); d; d = d->next) { int p = s2pad_player(d); if (p >= 0) nt_lego_mac_detach_pad(p); }\n    for (jc1_pad *d = g_jc1_pads; d; d = d->next) { int p = jc1pad_player(d); if (p >= 0) nt_lego_mac_detach_pad(p); }"
+        },
+        {
+          "old": "        dm_joy_attach(p, 0);\n        dm_pad_set_player(p, 0, 0, 0, 0, 0);",
+          "new": "        dm_joy_attach(p, 0);\n        nt_lego_mac_detach_pad(p);"
+        }
+      ]
+    },
+    {
+      "file": "scripts/bench.py",
+      "replacements": [
+        {
+          "old": "class Stopped(BaseException):",
+          "new": "class ReplayTail:\n    \"\"\"Only a host-confirmed, frame-based DM_KEYS=@file recording can extend a run.\n\n    Read complete lines incrementally. The host knows when it has published the\n    final release, even if FPS changed, frames stalled or the file had blank lines.\n    Never change the measurement window, launch deadline or hang watchdog.\n    \"\"\"\n    MAX_EXTRA = 30.0\n    def __init__(self, env, log):\n        self.log = log if env.get('DM_KEYS', '').startswith('@') else None\n        self.pos = 0\n        self.pending = False\n\n    def wait(self, overtime):\n        if self.log is None or overtime < 0:\n            return False\n        with self.log.open('rb') as stream:\n            stream.seek(self.pos)\n            for line in stream:\n                if not line.endswith(b'\\n'):\n                    break\n                self.pos += len(line)\n                if b'DM_KEYS:' not in line:\n                    continue\n                if re.search(rb'DM_KEYS: [1-9]\\d* steps, all in frames:', line):\n                    self.pending = True\n                elif re.search(rb'DM_KEYS: the \\d+ frame steps were played, the last let go at frame \\d+', line):\n                    self.pending = False\n        return self.pending and overtime < self.MAX_EXTRA\n\n\nclass Stopped(BaseException):"
+        },
+        {
+          "old": "            while time.monotonic() - t0 < end and p.poll() is None:",
+          "new": "            replay = ReplayTail(env, out / 'log.txt')\n            while p.poll() is None:\n                overtime = time.monotonic() - t0 - end\n                if overtime >= 0 and not replay.wait(overtime): break"
+        },
+        {
+          "old": "    s['red_lines'] = sum(1 for ln in log_text.splitlines() if '[RED]' in ln)",
+          "new": "    s['red_lines'] = sum(1 for ln in log_text.splitlines() if '[RED]' in ln)\n    if replay.pending: s['replay_incomplete'] = True"
+        },
+        {
+          "old": "    return bool(r.get('frames')) and r.get('host_exit') is None",
+          "new": "    return bool(r.get('frames')) and r.get('host_exit') is None and not r.get('replay_incomplete')"
+        }
+      ]
+    },
+    {
+      "file": "scripts/regress.py",
+      "replacements": [
+        {
+          "old": "        start_cap = limit if start_limit is None else start_limit",
+          "new": "        start_cap = limit if start_limit is None else start_limit\n        replay = bench.ReplayTail(env, log)"
+        },
+        {
+          "old": "            elif el - st['first'] >= limit:",
+          "new": "            elif el - st['first'] >= limit and not replay.wait(el - st['first'] - limit):"
+        },
+        {
+          "old": "            'until': st['until'], 'hang_sample': st['sample']}",
+          "new": "            'until': st['until'], 'hang_sample': st['sample'], 'replay_incomplete': replay.pending}"
+        },
+        {
+          "old": "    else: res['reached'] = r['max_frame'] > 0",
+          "new": "    else: res['reached'] = r['max_frame'] > 0\n    if r.get('replay_incomplete'):\n        res.update(reached=False, replay_incomplete=True)"
+        }
+      ]
+    }
+  ]
+}

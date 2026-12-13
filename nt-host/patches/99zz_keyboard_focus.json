@@ -1,0 +1,10 @@
+{
+  "file": "dm/host/front_mac.m",
+  "description": "Cancel unread taps from keyboard-owned player slots on Mac focus loss.",
+  "replacements": [
+    {
+      "old": "    kbd_hid_release();\n    nt_rdr_clear_front_edges();",
+      "new": "    kbd_hid_release();\n    // A keyboard in a player slot latches taps like a controller. Losing focus\n    // cancels unread presses, without dropping the assignment or affecting other players.\n    if (g_slots.owner[1] == &g_lego_shared_owner) nt_lego_mac_detach_pad(1);\n    if (g_kbd_sep && g_kbd_slot >= 0 && g_slots.owner[g_kbd_slot] == &g_kbd_owner)\n        nt_lego_mac_detach_pad(g_kbd_slot);\n    for (kbd_hid_dev *d = g_kbd_hid_devs; d; d = d->next) {\n        int p = pad_slot_of(&g_slots, d);\n        if (p >= 0) nt_lego_mac_detach_pad(p);\n    }\n    nt_rdr_clear_front_edges();"
+    }
+  ]
+}

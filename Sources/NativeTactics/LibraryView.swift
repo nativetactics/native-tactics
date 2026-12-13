@@ -1,9 +1,11 @@
 import SwiftUI
 import AppKit
+import UniformTypeIdentifiers
 
 struct LibraryShelf: View {
     @ObservedObject var store: LibraryStore
     @ObservedObject private var updater = AppUpdater.shared
+    @State private var detailsEntry: LibraryEntry?
     var build: () -> Void
     private var visible: [LibraryEntry] {
         store.visibleEntries()
@@ -12,8 +14,9 @@ struct LibraryShelf: View {
         let counts = store.platformCounts()
         let localCount = visible.filter { store.cardCache[$0.path]?.isCloudOnly != true }.count
         let cloudOnlyCount = visible.count - localCount
-        let hasHiddenOnly = counts.all == 0 && !store.entries.isEmpty && !store.showHidden && store.entries.contains(where: \.hidden)
-        let isFilteredEmpty = visible.isEmpty && counts.all > 0 && store.platformFilter != .all
+        let searching = !store.shelfSearch.isEmpty
+        let hasHiddenOnly = !searching && counts.all == 0 && !store.entries.isEmpty && !store.showHidden && store.entries.contains(where: \.hidden)
+        let isFilteredEmpty = visible.isEmpty && (searching || (counts.all > 0 && store.platformFilter != .all))
         VStack(alignment: .leading, spacing: 14) {
             if let upd = updater.availableUpdate {
                 HStack(spacing: 10) {
@@ -92,19 +95,36 @@ struct LibraryShelf: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 HStack(spacing: 10) {
-                    Picker("", selection: $store.platformFilter) {
-                        Text("\(LibraryPlatformFilter.all.label) (\(counts.all))").tag(LibraryPlatformFilter.all)
-                        Text("\(LibraryPlatformFilter.switch1.label) (\(counts.switch1))").tag(LibraryPlatformFilter.switch1)
-                        Text("\(LibraryPlatformFilter.switch2.label) (\(counts.switch2))").tag(LibraryPlatformFilter.switch2)
+                    ViewThatFits(in: .horizontal) {
+                        Picker("", selection: $store.platformFilter) {
+                            Text("\(LibraryPlatformFilter.all.label) (\(counts.all))").tag(LibraryPlatformFilter.all)
+                            Text("\(LibraryPlatformFilter.switch1.label) (\(counts.switch1))").tag(LibraryPlatformFilter.switch1)
+                            Text("\(LibraryPlatformFilter.switch2.label) (\(counts.switch2))").tag(LibraryPlatformFilter.switch2)
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .fixedSize()
+                        Picker("", selection: $store.platformFilter) {
+                            Text("\(LibraryPlatformFilter.all.label) (\(counts.all))").tag(LibraryPlatformFilter.all)
+                            Text("\(LibraryPlatformFilter.switch1.label) (\(counts.switch1))").tag(LibraryPlatformFilter.switch1)
+                            Text("\(LibraryPlatformFilter.switch2.label) (\(counts.switch2))").tag(LibraryPlatformFilter.switch2)
+                        }
+                        .pickerStyle(.menu)
+                        .labelsHidden()
+                        .fixedSize()
                     }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .fixedSize()
-                    if !isFilteredEmpty {
+                    VStack(alignment: .leading, spacing: 2) {
                         Text(countSubtitle(local: localCount, cloudOnly: cloudOnlyCount))
-                            .font(.callout).foregroundStyle(.secondary)
+                        Text(ShelfSnapshot.caption(filter: store.platformFilter, order: store.sortOrder,
+                                                   visible: visible.count, total: counts.all))
+                            .font(.caption)
                     }
-                    Spacer()
+                    .lineLimit(1).foregroundStyle(.secondary)
+                    .fixedSize()
+                    Spacer(minLength: 0)
+                    TextField(L.t("Search games", "Поиск игр"), text: $store.shelfSearch)
+                        .textFieldStyle(.roundedBorder)
+                        .frame(minWidth: 100, idealWidth: 164, maxWidth: 220)
                     Menu {
                         ForEach(LibrarySortOrder.allCases) { order in
                             Button {
@@ -118,14 +138,21 @@ struct LibraryShelf: View {
                             }
                         }
                     } label: {
-                        Label(store.sortOrder.label, systemImage: "arrow.up.arrow.down")
+                        Label(store.sortOrder.label, systemImage: "arrow.up.arrow.down").labelStyle(.iconOnly)
                             .font(.callout)
                     }
                     .menuStyle(.borderlessButton)
                     .fixedSize()
                     .help(L.t("Sort games on the shelf", "Сортировка игр на полке"))
                 }
-                if isFilteredEmpty {
+                if isFilteredEmpty && searching {
+                    ContentUnavailableView {
+                        Label(L.t("No matching games", "Нет подходящих игр"), systemImage: "magnifyingglass")
+                    } actions: {
+                        Button(L.t("Clear search", "Очистить поиск")) { store.shelfSearch = "" }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if isFilteredEmpty {
                     ContentUnavailableView {
                         Label(
                             L.t("No \(store.platformFilter.label) games", "Нет игр \(store.platformFilter.label)"),
@@ -147,7 +174,6 @@ struct LibraryShelf: View {
                                 card(entry).id(entry.path)
                             }
                         }
-                        .padding(4)
                         .background(
                             GeometryReader { geo in
                                 Color.clear
@@ -155,12 +181,12 @@ struct LibraryShelf: View {
                                     .onChange(of: geo.size.width) { _, w in store.gridWidth = w }
                             }
                         )
+                        .padding(4)
                     }
-                    .onChange(of: store.selection) { _, sel in
-                        if let sel {
-                            withAnimation(.easeInOut(duration: 0.16)) {
-                                proxy.scrollTo(sel, anchor: .center)
-                            }
+                    .onChange(of: ShelfSnapshot.ScrollTarget(selected: store.selection, paths: visible.map(\.path),
+                                                              columns: ShelfGridNav.columnsCount(forWidth: store.gridWidth))) { _, target in
+                        if let sel = target?.path {
+                            proxy.scrollTo(sel, anchor: .center)
                         }
                     }
                 }
@@ -173,16 +199,24 @@ struct LibraryShelf: View {
             s.shelfInput.onMove = { [weak s] dir in s?.moveSelection(dir) }
             s.shelfInput.onActivate = { [weak s] in s?.activateSelection() }
             s.shelfInput.start()
+            s.watchSelectedFolders()
         }
+        .onChange(of: store.shelfSearch) { _, _ in store.reconcileSelection() }
+        .onChange(of: store.platformFilter) { _, _ in store.reconcileSelection() }
+        .onChange(of: store.showHidden) { _, _ in store.reconcileSelection() }
         .onDisappear {
             store.shelfInput.stop()
+            store.stopWatchingFolders()
+        }
+        .sheet(item: $detailsEntry) { entry in
+            GameDetailsSheet(entry: entry)
         }
         .sheet(isPresented: Binding(get: { store.achievementsTitle != nil }, set: { if !$0 { store.achievementsTitle = nil } })) {
             if let title = store.achievementsTitle { AchievementList(title: title).id(title) }
         }
         .sheet(isPresented: Binding(get: { store.engineUpdateEntry != nil }, set: { if !$0 { store.engineUpdateEntry = nil } })) {
             if let entry = store.engineUpdateEntry {
-                EngineUpdateSheet(store: store, entry: entry, report: store.cardCache[entry.path]?.engineUpdate)
+                EngineUpdateSheet(store: store, entry: entry, report: store.cardCache[entry.path]?.engineUpdate, openBuilder: build)
                     .id(entry.path)
             }
         }
@@ -295,7 +329,7 @@ struct LibraryShelf: View {
         let detailsTooltip: String = {
             var parts: [String] = []
             if let pt = LibraryEntry.formatPlayTime(entry.playTimeSeconds) {
-                parts.append(L.t("Play time: \(pt)", "Время в игре: \(pt)"))
+                parts.append(L.t("Session time", "Время сеансов") + " · " + pt)
             }
             if let d = entry.lastPlayed {
                 parts.append(L.t("Last played: ", "Последний запуск: ") + d.formatted(date: .abbreviated, time: .shortened))
@@ -317,6 +351,7 @@ struct LibraryShelf: View {
         return VStack(spacing: 10) {
             // Primary action directly on the game icon (Apple HIG media grid pattern: hover reveals Play / Download).
             Button {
+                guard let entry = ShelfSnapshot.resolve(ShelfSnapshot.Target(entry), in: store.visibleEntries()) else { return }
                 store.selection = entry.path
                 if canPlay {
                     store.play(entry)
@@ -349,14 +384,14 @@ struct LibraryShelf: View {
                             .frame(width: 120, height: 120)
                     } else if showOverlay {
                         RoundedRectangle(cornerRadius: 26, style: .continuous)
-                            .fill(Color.black.opacity(0.32))
+                            .fill(Color.black.opacity(0.52))
                             .frame(width: 120, height: 120)
                         Image(systemName: canPlay ? "play.fill" : (hasCloudArchive ? "icloud.and.arrow.down" : "arrow.clockwise"))
                             .font(.system(size: 24, weight: .semibold))
                             .foregroundStyle(.white)
                             .opacity(canPlay || canDownload || !hasCloudArchive ? 1.0 : 0.45)
                             .frame(width: 50, height: 50)
-                            .background(.ultraThinMaterial, in: Circle())
+                            .background(Color.black.opacity(0.62), in: Circle())
                             .shadow(color: .black.opacity(0.35), radius: 8, y: 2)
                         if isUploading {
                             CloudTransferCardOverlay(transfer: store.cloudTransfer, compactBadge: true)
@@ -413,6 +448,7 @@ struct LibraryShelf: View {
                 .animation(.easeOut(duration: 0.14), value: isHovered)
             }
             .buttonStyle(.plain)
+            .id(ShelfSnapshot.Target(entry))
             .disabled(!canPlay && !canDownload && !isCloudOnly)
             .accessibilityLabel(canPlay ? L.t("Play \(entry.title)", "Играть в «\(entry.title)»")
                                 : (canDownload ? L.t("Download \(entry.title) from cloud", "Загрузить «\(entry.title)» из облака")
@@ -542,6 +578,7 @@ struct LibraryShelf: View {
                                   : L.t("Add to Favorites", "Добавить в избранное"),
                                   systemImage: entry.isFavorite ? "star.slash" : "star")
                         }
+                        coverItems(entry)
                         if !missing {
                             Button {
                                 NSWorkspace.shared.activateFileViewerSelecting([entry.url])
@@ -663,8 +700,13 @@ struct LibraryShelf: View {
             if hovering { store.hoveredPath = entry.path }
             else if store.hoveredPath == entry.path { store.hoveredPath = nil }
         }
-        .onTapGesture { store.selection = entry.path }
+        .onTapGesture {
+            if ShelfSnapshot.validTarget(entry, in: store.visibleEntries()) { store.selection = entry.path }
+        }
         .contextMenu {
+            Button(L.t("Game details…", "Сведения об игре…")) { detailsEntry = entry }
+            coverItems(entry)
+            Divider()
             if let title = entry.titleID, cache?.hasAchievements == true {
                 Button(L.t("Achievements", "Достижения")) { store.achievementsTitle = title }
             }
@@ -817,6 +859,29 @@ struct LibraryShelf: View {
             }
         }
     }
+    @ViewBuilder private func coverItems(_ entry: LibraryEntry) -> some View {
+        Button {
+            let panel = NSOpenPanel()
+            panel.title = L.t("Choose a local cover", "Выберите локальную обложку")
+            panel.message = L.t("Only on this Mac. The center square will be used.",
+                                "Только на этом Mac. Будет использован квадрат в центре изображения.")
+            panel.allowedContentTypes = [.png, .jpeg, .heic]
+            panel.canChooseDirectories = false
+            panel.allowsMultipleSelection = false
+            panel.begin { result in
+                guard result == .OK, let url = panel.url else { return }
+                store.setShelfCover(entry, from: url)
+            }
+        } label: {
+            Label(L.t("Change cover…", "Изменить обложку…"), systemImage: "photo")
+        }
+        if store.cardCache[entry.path]?.hasCustomCover == true {
+            Button { store.setShelfCover(entry, from: nil) } label: {
+                Label(L.t("Restore original cover", "Вернуть исходную обложку"), systemImage: "arrow.uturn.backward")
+            }
+        }
+    }
+
     @ViewBuilder private func shortcutItems(_ entry: LibraryEntry) -> some View {
         Button(L.t("Add to Dock…", "Добавить в Dock…")) { store.dockEntry = entry; store.confirmDock = true }
         Button(L.t("Alias on Desktop", "Псевдоним на Рабочем столе")) { shortcut(.desktop, entry) }

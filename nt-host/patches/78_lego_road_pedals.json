@@ -1,0 +1,80 @@
+{
+  "file": "dm/host/input_map.h",
+  "replacements": [
+    {
+      "old": "#define NT_LEGO_PC_MASK (NT_LEGO_PC_J | NT_LEGO_PC_K | NT_LEGO_PC_SPACE | NT_LEGO_PC_CTRL)\n",
+      "new": "#define NT_LEGO_PC_PEDAL_FORWARD (UINT64_C(1) << 56)\n#define NT_LEGO_PC_PEDAL_BACK (UINT64_C(1) << 57)\n#define NT_LEGO_PC_PEDAL_MASK (NT_LEGO_PC_PEDAL_FORWARD | NT_LEGO_PC_PEDAL_BACK)\n#define NT_LEGO_PC_MASK (NT_LEGO_PC_J | NT_LEGO_PC_K | NT_LEGO_PC_SPACE | NT_LEGO_PC_CTRL | NT_LEGO_PC_PEDAL_MASK)\n"
+    }
+  ],
+  "additional_files": [
+    {
+      "file": "dm/host/front_mac.m",
+      "replacements": [
+        {
+          "old": "    uint64_t btn = key_state_buttons(g_key_state.held);\n",
+          "new": "    const bool pedals = nt_lego_vehicle_hints_active() && nt_lego_pc_default_pedals(getenv(\"DM_KEYMAP\"));\n    uint64_t btn = nt_lego_pc_keyboard_buttons(&g_key_state, pedals);\n"
+        }
+      ]
+    },
+    {
+      "file": "dm/host/kbd_hid_mac.h",
+      "replacements": [
+        {
+          "old": "    g_kbd_front.publish(p, key_state_buttons(d->st.held), lx, ly, rx, ry);\n",
+          "new": "    const bool pedals = nt_lego_vehicle_hints_active() && nt_lego_pc_default_pedals(getenv(\"DM_KEYMAP\"));\n    g_kbd_front.publish(p, nt_lego_pc_keyboard_buttons(&d->st, pedals), lx, ly, rx, ry);\n"
+        }
+      ]
+    },
+    {
+      "file": "dm/host/hle_hid.c",
+      "replacements": [
+        {
+          "old": "static uint64_t nt_lego_pc_finish(int player, uint32_t sources, unsigned sample_epoch, uint64_t held, uint64_t edges) {\n",
+          "new": "static uint64_t nt_lego_pc_finish(int player, uint32_t sources, unsigned sample_epoch,\n                                  uint64_t held, uint64_t edges, bool *road) {\n"
+        },
+        {
+          "old": "    return nt_lego_pc_route(route, mode, held, edges);\n",
+          "new": "    const uint64_t buttons = nt_lego_pc_route(route, mode, held, edges);\n    *road = route->mode == NT_LEGO_PC_ROAD;\n    return buttons;\n"
+        },
+        {
+          "old": "#if TARGET_OS_OSX\n    const unsigned lego_epoch = pl < NT_LEGO_LOCAL_PLAYERS ? atomic_load(&g_lego_pc_delivery_epoch[pl]) : 0;\n#endif\n",
+          "new": "#if TARGET_OS_OSX\n    const unsigned lego_epoch = pl < NT_LEGO_LOCAL_PLAYERS ? atomic_load(&g_lego_pc_delivery_epoch[pl]) : 0;\n    int32_t pad_y_without_pedals = 0;\n#endif\n"
+        },
+        {
+          "old": "        uint64_t v = atomic_load(&g_pad_axes[p]); for (int i = 0; i < 4; i++) pad_a[i] = pick(pad_a[i], ax(v, i));\n",
+          "new": "        uint64_t v = atomic_load(&g_pad_axes[p]); for (int i = 0; i < 4; i++) pad_a[i] = pick(pad_a[i], ax(v, i));\n#if TARGET_OS_OSX\n        if (!(held & NT_LEGO_PC_PEDAL_MASK))\n            pad_y_without_pedals = pick(pad_y_without_pedals, ax(v, 1));\n#endif\n"
+        },
+        {
+          "old": "        uint64_t mapped = nt_lego_pc_finish(pl, src, lego_epoch, lego_held & NT_LEGO_PC_MASK, lego_edges & NT_LEGO_PC_MASK);\n",
+          "new": "        bool road = false;\n        uint64_t mapped = nt_lego_pc_finish(pl, src, lego_epoch, lego_held & NT_LEGO_PC_MASK,\n                                            lego_edges & NT_LEGO_PC_MASK, &road);\n        // Use the same confirmed mode as the button router, including the additional Start poll.\n        if (road) {\n            if (kbd_b & NT_LEGO_PC_PEDAL_MASK) kbd_a[1] = 0;\n            pad_a[1] = pad_y_without_pedals;\n        }\n"
+        }
+      ]
+    },
+    {
+      "file": "dm/host/tests/t_hid.c",
+      "replacements": [
+        {
+          "old": "    CHECK(buttons_of(1, STYLE_FULLKEY) == 0, \"LEGO releasing the second keyboard's slot cancels a stale action\");\n",
+          "new": "    CHECK(buttons_of(1, STYLE_FULLKEY) == 0, \"LEGO releasing the second keyboard's slot cancels a stale action\");\n    test_lego_mode = NT_LEGO_PC_ROAD;\n    dm_pad_set_player(0, DM_BTN_X, 0, -400, 0, 0);\n    dm_input_set(NT_LEGO_PC_PEDAL_FORWARD, 1200, DM_STICK_MAX, 0, 0);\n    NpadState road = npad_of(0, STYLE_FULLKEY);\n    CHECK((road.buttons & 0xffff) == (DM_BTN_ZR | DM_BTN_X) && !(road.buttons & NT_LEGO_PC_MASK) &&\n          road.lx == 1200 && road.ly == -400, \"LEGO car accelerator suppresses keyboard Y and preserves steering and the gamepad\");\n    test_lego_mode = NT_LEGO_PC_REPEAT;\n    NpadState road_repeat = npad_of(0, STYLE_FULLKEY);\n    CHECK((road_repeat.buttons & 0xffff) == (DM_BTN_ZR | DM_BTN_X) &&\n          !(road_repeat.buttons & NT_LEGO_PC_MASK) && road_repeat.lx == 1200 && road_repeat.ly == -400,\n          \"LEGO repeated Start poll preserves the resolved road pedals and the controller axis\");\n    test_lego_mode = NT_LEGO_PC_ROAD;\n    dm_input_set(0, 0, 0, 0, 0);\n    buttons_of(0, STYLE_FULLKEY);\n    test_lego_mode = NT_LEGO_PC_DRIVE;\n    dm_input_set(NT_LEGO_PC_PEDAL_BACK, 0, -DM_STICK_MAX, 0, 0);\n    NpadState other_vehicle = npad_of(0, STYLE_FULLKEY);\n    CHECK((other_vehicle.buttons & 0xffff) == DM_BTN_X && !(other_vehicle.buttons & NT_LEGO_PC_MASK) &&\n          other_vehicle.ly == -DM_STICK_MAX, \"LEGO non-car vehicle keeps the keyboard Y axis without a pedal\");\n    dm_input_set(0, 0, 0, 0, 0);\n    dm_pad_set_player(0, DM_BTN_X, 0, 0, 0, 0);\n    buttons_of(0, STYLE_FULLKEY);\n    test_lego_mode = NT_LEGO_PC_WALK;\n"
+        },
+        {
+          "old": "    CHECK(nt_lego_pc_finish(1, 2, old_epoch, 0, NT_LEGO_PC_K) == 0,\n",
+          "new": "    bool stale_road = false;\n    CHECK(nt_lego_pc_finish(1, 2, old_epoch, 0, NT_LEGO_PC_K, &stale_road) == 0 && !stale_road,\n"
+        }
+      ]
+    },
+    {
+      "file": "dm/host/tests/t_kbd_hid_mac.m",
+      "replacements": [
+        {
+          "old": "#define IOHIDElementGetUsage test_el_usage\n#include \"../kbd_hid_mac.h\"\n\nstatic pad_slots g_tslots;\nstatic key_map g_tkeys;\nstatic ctrl_prompt g_tcp;\n",
+          "new": "#define IOHIDElementGetUsage test_el_usage\n#include \"../kbd_hid_mac.h\"\n\nstatic bool g_test_lego_vehicle_hints;\nbool nt_lego_vehicle_hints_active(void) { return g_test_lego_vehicle_hints; }\n\nstatic pad_slots g_tslots;\nstatic key_map g_tkeys;\nstatic ctrl_prompt g_tcp;\n"
+        },
+        {
+          "old": "        assert(g_tbtn[0] == 0);\n        key_map_default(&g_tkeys);\n\n        // Only a new mapped press owns the prompts. A repeat, unmapped key, and release do not.\n        unsigned p1_presses = g_t_game_presses[0];\n        send_key(kb2, 0x1A, 1);   // W -> LUp\n",
+          "new": "        assert(g_tbtn[0] == 0);\n        key_map_default(&g_tkeys);\n\n        g_test_lego_vehicle_hints = true;\n        send_key(kb2, 0x1A, 1);   // W with a supported guest: tag for the HID router\n        assert(g_tbtn[0] == NT_LEGO_PC_PEDAL_FORWARD && g_tax[0][1] == DM_STICK_MAX);\n        send_key(kb2, 0x1A, 0);\n        send_key(kb2, 0x16, 1);   // S\n        assert(g_tbtn[0] == NT_LEGO_PC_PEDAL_BACK && g_tax[0][1] == -DM_STICK_MAX);\n        send_key(kb2, 0x16, 0);\n        assert(g_tbtn[0] == 0 && g_tax[0][1] == 0);\n        g_test_lego_vehicle_hints = false;\n\n        // Only a new mapped press owns the prompts. A repeat, unmapped key, and release do not.\n        unsigned p1_presses = g_t_game_presses[0];\n        send_key(kb2, 0x1A, 1);   // W -> LUp\n"
+        }
+      ]
+    }
+  ]
+}

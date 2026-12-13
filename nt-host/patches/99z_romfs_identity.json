@@ -1,0 +1,37 @@
+{
+  "file": "dm/mac/pack_app.py",
+  "replacements": [
+    {
+      "old": "host / 'romfs_image.h', host / 'input_map.h'",
+      "new": "host / 'romfs_image.h', host / 'romfs_identity.h', host / 'input_map.h'"
+    },
+    {
+      "old": "    info = info_plist(a, minos, icon)",
+      "new": "    info = info_plist(a, minos, icon)\n    if romfs.is_file():\n        import romfs_image\n        info['DMRomfsIdentity'] = romfs_image.identity(romfs, a.title_id.upper(), a.version or '')"
+    }
+  ],
+  "description": "Mac packed image diagnostics: validate the structure before comparing the packaged version and size/index fingerprint. Legacy builds without an identity keep their previous checks.",
+  "additional_files": [
+    {
+      "file": "dm/mac/launcher.c",
+      "replacements": [
+        {
+          "old": "#include \"romfs_image.h\"",
+          "new": "#include \"romfs_image.h\"\n#include \"romfs_identity.h\""
+        },
+        {
+          "old": "    int valid_romfs = 0;",
+          "new": "    int valid_romfs = 0;\n    char nt_romfs_error[256] = {0};"
+        },
+        {
+          "old": "                    image_ok = image != NULL;",
+          "new": "                    image_ok = image != NULL;\n                    char expected[512] = {0};\n                    if (image_ok && info_string(\"DMRomfsIdentity\", expected, sizeof expected)) {\n                        romfs_id want, got;\n                        if (!romfs_id_parse(expected, &want)) {\n                            snprintf(nt_romfs_error, sizeof nt_romfs_error, \"Invalid RomFS identity in this build. Rebuild the app.\");\n                            image_ok = 0;\n                        } else if (!romfs_id_of_image(rom_real, &got)) {\n                            image_ok = 0;\n                        } else if (!romfs_id_same(&want, &got)) {\n                            const char *version = *want.version && strcmp(want.version, \"-\") ? want.version : NULL;\n                            if (version) snprintf(nt_romfs_error, sizeof nt_romfs_error,\n                                \"RomFS image mismatch; expected version %s for this build. Restore the matching image or rebuild the app.\", version);\n                            else snprintf(nt_romfs_error, sizeof nt_romfs_error,\n                                \"RomFS image mismatch; restore the image used for this build or rebuild the app.\");\n                            image_ok = 0;\n                        }\n                    }\n                    if (!image_ok && !*nt_romfs_error)\n                        snprintf(nt_romfs_error, sizeof nt_romfs_error, \"incomplete or invalid RomFS image. Check the source files and rebuild the app.\");"
+        },
+        {
+          "old": "    if (!host_ok || !valid_romfs || !mods_ok) {",
+          "new": "    if (!host_ok || !valid_romfs || !mods_ok) {\n        if (*nt_romfs_error) {\n            fprintf(stderr, \"check: FAIL %s\\n\", nt_romfs_error);\n            if (!check_only) { boot_failed(id); alert(name, nt_romfs_error); }\n            return 1;\n        }"
+        }
+      ]
+    }
+  ]
+}

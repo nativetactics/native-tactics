@@ -1,0 +1,34 @@
+{
+  "file": "dm/host/front_mac.m",
+  "description": "Use the displayed Metal picture for uncaptured Stellar Blade HID motion, buttons and wheel. Keep capture relative and always forward release.",
+  "replacements": [
+    {
+      "old": "@interface DmGameView : NSView",
+      "new": "// Stellar Blade reads a 1920 x 1080 HID surface. Before capture, map\n// against the presented picture. After capture, use only relative motion.\nstatic bool nt_sb_pointer_event(NSView *view, NSEvent *event, bool motion) {\n    if (g_nt_hid_kbm_captured) {\n        if (motion) nt_hid_kbm_mouse_move_s(&g_nt_hid_kbm, 0, 0, event.deltaX, event.deltaY, false);\n        return true;\n    }\n    double u, v;\n    if (!nt_front_pointer_uv(view, event, g_picture_aspect, &u, &v) ||\n        u < 0 || u > 1 || v < 0 || v > 1) return false;\n    nt_hid_kbm_mouse_move_s(&g_nt_hid_kbm, (int32_t)llround(u * 1920), (int32_t)llround(v * 1080),\n                            motion ? event.deltaX : 0, motion ? event.deltaY : 0, true);\n    return true;\n}\n\n@interface DmGameView : NSView"
+    },
+    {
+      "old": "- (void)mouseMoved:(NSEvent *)e {\n    if ([self nt_xcom_mouse_event:e kind:NT_XCOM_EV_MOVE]) return;\n    if ([self nt_rdr_wheel_map_event:e kind:NT_RDR_POINTER_MOVE]) return;\n    bool menu = nt_rdr_prepare_pointer();\n    [self nt_rdr_ui_mouse_event:e edge:NT_RDR_UI_MOVE];\n    if (menu) return;\n    if (nt_sb_kbm_active()) {\n        if (s2pad_blocked() || nt_overlay_input_blocked() || !self.window.isKeyWindow || !NSApp.isActive) return;\n        NSRect b = self.bounds;\n        NSPoint pt = [self convertPoint:e.locationInWindow fromView:nil];\n        int32_t ax = b.size.width > 1 ? (int32_t)llround((pt.x / b.size.width) * 1920.0) : 960;\n        int32_t ay = b.size.height > 1 ? (int32_t)llround(((b.size.height - pt.y) / b.size.height) * 1080.0) : 540;\n        nt_hid_kbm_mouse_move_s(&g_nt_hid_kbm, ax, ay, e.deltaX, e.deltaY, !g_nt_hid_kbm_captured);\n",
+      "new": "- (void)mouseMoved:(NSEvent *)e {\n    if ([self nt_xcom_mouse_event:e kind:NT_XCOM_EV_MOVE]) return;\n    if ([self nt_rdr_wheel_map_event:e kind:NT_RDR_POINTER_MOVE]) return;\n    bool menu = nt_rdr_prepare_pointer();\n    [self nt_rdr_ui_mouse_event:e edge:NT_RDR_UI_MOVE];\n    if (menu) return;\n    if (nt_sb_kbm_active()) {\n        if (s2pad_blocked() || nt_overlay_input_blocked() || !self.window.isKeyWindow || !NSApp.isActive) return;\n        nt_sb_pointer_event(self, e, true);\n"
+    },
+    {
+      "old": "- (void)mouseDragged:(NSEvent *)e {\n    if ([self nt_xcom_mouse_event:e kind:NT_XCOM_EV_MOVE]) return;\n    if ([self nt_rdr_wheel_map_event:e kind:NT_RDR_POINTER_MOVE]) return;\n    bool menu = nt_rdr_prepare_pointer();\n    if (e.type == NSEventTypeLeftMouseDragged && [self nt_rdr_ui_mouse_event:e edge:NT_RDR_UI_MOVE]) return;\n    if (menu) return;\n    if (nt_sb_kbm_active()) {\n        if (s2pad_blocked() || nt_overlay_input_blocked() || !self.window.isKeyWindow || !NSApp.isActive) return;\n        NSRect b = self.bounds;\n        NSPoint pt = [self convertPoint:e.locationInWindow fromView:nil];\n        int32_t ax = b.size.width > 1 ? (int32_t)llround((pt.x / b.size.width) * 1920.0) : 960;\n        int32_t ay = b.size.height > 1 ? (int32_t)llround(((b.size.height - pt.y) / b.size.height) * 1080.0) : 540;\n        nt_hid_kbm_mouse_move_s(&g_nt_hid_kbm, ax, ay, e.deltaX, e.deltaY, !g_nt_hid_kbm_captured);\n",
+      "new": "- (void)mouseDragged:(NSEvent *)e {\n    if ([self nt_xcom_mouse_event:e kind:NT_XCOM_EV_MOVE]) return;\n    if ([self nt_rdr_wheel_map_event:e kind:NT_RDR_POINTER_MOVE]) return;\n    bool menu = nt_rdr_prepare_pointer();\n    if (e.type == NSEventTypeLeftMouseDragged && [self nt_rdr_ui_mouse_event:e edge:NT_RDR_UI_MOVE]) return;\n    if (menu) return;\n    if (nt_sb_kbm_active()) {\n        if (s2pad_blocked() || nt_overlay_input_blocked() || !self.window.isKeyWindow || !NSApp.isActive) return;\n        nt_sb_pointer_event(self, e, true);\n"
+    },
+    {
+      "old": "        if (!g_nt_hid_kbm_captured && e.type == NSEventTypeLeftMouseDown) nt_sb_kbm_capture();",
+      "new": "        if (!nt_sb_pointer_event(self, e, false)) return;\n        if (!g_nt_hid_kbm_captured && e.type == NSEventTypeLeftMouseDown) nt_sb_kbm_capture();"
+    },
+    {
+      "old": "        if (m) nt_hid_kbm_mouse_btn_s(&g_nt_hid_kbm, m, true);",
+      "new": "        if (m && nt_sb_pointer_event(self, e, false)) nt_hid_kbm_mouse_btn_s(&g_nt_hid_kbm, m, true);"
+    },
+    {
+      "old": "            nt_hid_kbm_mouse_wheel_s(&g_nt_hid_kbm, dx, dy);",
+      "new": "            if (!nt_sb_pointer_event(self, e, false)) return;\n            nt_hid_kbm_mouse_wheel_s(&g_nt_hid_kbm, dx, dy);"
+    },
+    {
+      "old": "- (void)otherMouseDragged:(NSEvent *)e { if ([self nt_xcom_mouse_event:e kind:NT_XCOM_EV_MOVE]) return; if (g_mouse_look_enabled || nt_mario_mouse_mode()) [self mouseDragged:e]; }",
+      "new": "- (void)otherMouseDragged:(NSEvent *)e { if ([self nt_xcom_mouse_event:e kind:NT_XCOM_EV_MOVE]) return; if (nt_sb_kbm_active() || g_mouse_look_enabled || nt_mario_mouse_mode()) [self mouseDragged:e]; }"
+    }
+  ]
+}

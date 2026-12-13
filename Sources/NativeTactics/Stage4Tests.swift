@@ -177,6 +177,108 @@ enum Stage4Tests {
                       && log?.hasSuffix("terminal-fragment\n" + L.t("Cancelled", "Отменено") + "\n") == true
                       && staging.map { !$0.isEmpty && !fm.fileExists(atPath: $0) } == true && !fm.fileExists(atPath: request.outApp))
             }
+            // The previous regression cancels after the driver exits. Here the driver is still preparing shaders.
+            // Its helper has inherited stdout and can only exit through TERM or a bounded failure timeout.
+            do {
+                let shaderTest = engineDir.appendingPathComponent("cancel-shader-test")
+                try fm.createDirectory(at: shaderTest, withIntermediateDirectories: true)
+                let startedFile = shaderTest.appendingPathComponent("started")
+                let readyFile = shaderTest.appendingPathComponent("ready")
+                let helperStopped = shaderTest.appendingPathComponent("helper-stopped")
+                let helperExpired = shaderTest.appendingPathComponent("helper-expired")
+                let statusFile = shaderTest.appendingPathComponent("status")
+                let script = """
+                #!/bin/sh
+                fixture="$(/usr/bin/dirname "$0")/cancel-shader-test"
+                /bin/mkdir -p "$3" "$3.partial" || exit 92
+                printf '%s\\n' '{"ev":"stage","k":3,"n":5,"name":"Mac shaders"}'
+                (
+                    trap 'echo stopped > "$fixture/helper-stopped"; exit 0' TERM
+                    printf '%s\\n' helper-ready
+                    printf '%s' terminal-fragment
+                    echo ready > "$fixture/ready"
+                    ticks=0
+                    while [ "$ticks" -lt 50 ]; do
+                        /bin/sleep 0.1
+                        ticks=$((ticks + 1))
+                    done
+                    echo expired > "$fixture/helper-expired"
+                ) 2>"$fixture/helper.stderr" &
+                printf '%s\\n%s\\n' "$!" "$3" > "$fixture/started"
+                wait
+                """
+                try SecureStore.atomic(Data(script.utf8), to: engineDir.appendingPathComponent("probe.sh"))
+                let cancelledBuild = Builder()
+                let done = DispatchSemaphore(value: 0)
+                DispatchQueue.global().async {
+                    let status = cancelledBuild.run(request) { _, _ in }
+                    try? String(status).write(to: statusFile, atomically: true, encoding: .utf8)
+                    done.signal()
+                }
+                let ready = waitUntil {
+                    cancelledBuild.process != nil && fm.fileExists(atPath: readyFile.path) &&
+                        ((try? String(contentsOf: startedFile, encoding: .utf8))?.split(separator: "\n").count == 2)
+                }
+                let data = (try? String(contentsOf: startedFile, encoding: .utf8))?.split(separator: "\n").map(String.init) ?? []
+                let helper = data.first.flatMap { Int32($0) } ?? 0
+                let leader = cancelledBuild.process?.processIdentifier ?? 0
+                let isolated = leader > 1 && helper > 1 && getpgid(leader) == leader && getpgid(helper) == leader && getpgrp() != leader
+                cancelledBuild.cancel()
+                let prompt = done.wait(timeout: .now() + 2) == .success
+                // Signal zero only queries the process, never sends a signal.
+                let terminated = waitUntil {
+                    fm.fileExists(atPath: helperStopped.path) && helper > 1 && kill(helper, 0) < 0 && errno == ESRCH
+                }
+                let status = try? String(contentsOf: statusFile, encoding: .utf8)
+                let log = cancelledBuild.lastLogURL.flatMap { try? String(contentsOf: $0, encoding: .utf8) }
+                check("cancel during shader work terminates the child holding stdout",
+                      ready && isolated && prompt && terminated && !fm.fileExists(atPath: helperExpired.path) && status == "15"
+                      && log?.contains("Mac shaders") == true && log?.hasSuffix("helper-ready\nterminal-fragment\n" + L.t("Cancelled", "Отменено") + "\n") == true
+                      && data.count == 2 && !fm.fileExists(atPath: data[1]) && !fm.fileExists(atPath: data[1] + ".partial")
+                      && !fm.fileExists(atPath: request.outApp))
+                let retryScript = """
+                #!/bin/sh
+                /bin/mkdir -p "$3" || exit 92
+                printf '%s' retried > "$3/retry" || exit 93
+                printf '%s' retry-completed
+                """
+                try SecureStore.atomic(Data(retryScript.utf8), to: engineDir.appendingPathComponent("probe.sh"))
+                let retry = Builder()
+                let result = retry.run(request) { _, _ in }
+                let output = try? String(contentsOfFile: request.outApp + "/retry", encoding: .utf8)
+                check("shader build retries successfully after cancellation",
+                      result == 0 && output == "retried" && retry.lastLogURL != nil && retry.lastLogURL != cancelledBuild.lastLogURL)
+            }
+            do {
+                var finalizingRequest = request
+                finalizingRequest.titleID = "010000000000AAAA"
+                try SecureStore.atomic(Data("{}".utf8), to: Achievements.userRulesURL(finalizingRequest.titleID))
+                let existingApp = URL(fileURLWithPath: finalizingRequest.outApp)
+                try fm.createDirectory(at: existingApp, withIntermediateDirectories: true)
+                let marker = existingApp.appendingPathComponent("._keep-existing-app")
+                let stagingRecord = tmp.appendingPathComponent("cancel-finalization-staging")
+                try Data().write(to: marker)
+                let createStaging = """
+                #!/bin/sh
+                /bin/mkdir -p "$3/Contents" "$3.partial" || exit 92
+                printf '%s' "$3" > '\(stagingRecord.path)' || exit 93
+                /usr/bin/touch "$3/Contents/._test"
+                """
+                try SecureStore.atomic(Data(createStaging.utf8), to: engineDir.appendingPathComponent("probe.sh"))
+                let finalizingBuild = Builder()
+                let phase = L.t("Finalizing the app", "Завершение сборки приложения")
+                var finalizationLines: [String] = []
+                let result = finalizingBuild.run(finalizingRequest) { line, _ in
+                    finalizationLines.append(line)
+                    if line == phase { finalizingBuild.cancel() }
+                }
+                let staging = try String(contentsOf: stagingRecord, encoding: .utf8)
+                check("build cancellation during finalization preserves the existing app and drops staging",
+                      result == 15 && finalizationLines.suffix(2).elementsEqual([phase, L.t("Cancelled", "Отменено")])
+                      && staging.hasSuffix(".building.app") && !fm.fileExists(atPath: staging)
+                      && !fm.fileExists(atPath: staging + ".partial")
+                      && fm.fileExists(atPath: marker.path))
+            }
             check("secure missing item deleted", SecureStore.deleteKey())
             check("secure missing key reports choose again", Setup.keysProblem() != nil && fm.fileExists(atPath: stored.path))
             check("secure missing key never regenerated", (try? SecureStore.key(create: true)) == nil)
@@ -227,18 +329,34 @@ enum Stage4Tests {
             check("cloud achievements additive earliest date and max progress", (merged["unlocked"] as? [String:String])?.count == 2 && (merged["unlocked"] as? [String:String])?["first"] == "2020-01-01T00:00:00Z" && ((merged["progress"] as? [String:[String:Int]])?["step"]?["current"]) == 6)
             // Divergent full sets: each contains a unique file and a competing shared file.
             try SecureStore.atomic(save("local-newest"), to: target)
-            try fm.setAttributes([.modificationDate: Date().addingTimeInterval(20)], ofItemAtPath: target.path)
             let uniqueA = target.deletingLastPathComponent().appendingPathComponent("A.SAVE"); try SecureStore.atomic(save("A-only"), to: uniqueA)
             setenv("NATIVETACTICS_SUPPORT", b.path, 1)
             try SecureStore.atomic(save("cloud-loser"), to: pulled)
+            try fm.setAttributes([.modificationDate: Date().addingTimeInterval(20)], ofItemAtPath: pulled.path)
             let uniqueB = pulled.deletingLastPathComponent().appendingPathComponent("B.SAVE"); try SecureStore.atomic(save("B-only"), to: uniqueB)
             try CloudSync.sync(direction: "push", explicit: true)
-            setenv("NATIVETACTICS_SUPPORT", a.path, 1); let count = try CloudSync.sync(explicit: true)
+            let cloudBeforePush = try CloudSync.cloudSnapshot(id)
+            setenv("NATIVETACTICS_SUPPORT", a.path, 1)
+            try CloudSync.sync(direction: "push", explicit: true)
+            let cloudAfterPush = try CloudSync.cloudSnapshot(id)
+            check("legacy push preserves both divergent sets with the newest save in cloud",
+                  try Data(contentsOf: target) == save("local-newest") &&
+                  !fm.fileExists(atPath: target.deletingLastPathComponent().appendingPathComponent("B.SAVE").path) &&
+                  cloudBeforePush.0.newest > CloudSync.snapshot(CloudSync.titleRoot(id)).0.newest &&
+                  cloudBeforePush.0.same(cloudAfterPush.0))
+            try fm.setAttributes([.modificationDate: Date().addingTimeInterval(40)], ofItemAtPath: target.path)
+            let count = try CloudSync.sync(explicit: true)
             check("cloud conflict selects newest set", try count == 1 && Data(contentsOf: target) == save("local-newest"))
             let copies = fm.enumerator(at: cloud.appendingPathComponent("conflicts/\(id)"), includingPropertiesForKeys: nil)?.allObjects.compactMap { $0 as? URL } ?? []
             check("cloud losing file retained in conflict copy", copies.contains { $0.lastPathComponent == "ok.SAVE" && (try? Data(contentsOf: $0)) == save("cloud-loser") })
             check("cloud no deletion propagation unique files reachable", fm.fileExists(atPath: uniqueA.path) && fm.fileExists(atPath: target.deletingLastPathComponent().appendingPathComponent("B.SAVE").path))
             check("cloud pull backup exists", fm.fileExists(atPath: a.appendingPathComponent("cloud-backups/\(id)").path))
+            let localOnlyRemoved = target.deletingLastPathComponent().appendingPathComponent("B.SAVE")
+            try fm.removeItem(at: localOnlyRemoved)
+            try CloudSync.sync(direction: "push", explicit: true)
+            check("legacy push preserves cloud-only file without restoring it locally",
+                  try !fm.fileExists(atPath: localOnlyRemoved.path) &&
+                  CloudSync.cloudSnapshot(id).1["profile/save/\(uid)/user/B.SAVE"] == save("B-only"))
             let before = try CloudSync.cloudSnapshot(id)
             try SecureStore.atomic(save("staged-only"), to: target)
             setenv("SWITCHTOMAC_TEST_FAIL_AFTER_STAGE", "1", 1)
@@ -425,6 +543,8 @@ enum Stage4Tests {
             unsetenv("NATIVETACTICS_TEST_NO_RENAME_EXCL")
             try CloudSync.recoverStages()
             check("recovery with RENAME_EXCL restores prev cleanly", !fm.fileExists(atPath: exclPrev.path) && fm.fileExists(atPath: gdRoot.appendingPathComponent("saves/\(id)/manifest.json").path))
+            // Start the next simulated write from a synchronized base after the recovery tests.
+            try CloudSync.sync(explicit: true)
             // Post-swap verify failure when another Mac concurrently replaced saves/<id> before rollback:
             // atomic swap restores exact previous saves/<id> bytes AND preserves concurrent "Other-Mac" version in a NEW conflicts/displaced-* dir!
             let preRollbackSaveBytes = try Data(contentsOf: gdRoot.appendingPathComponent("saves/\(id)/profile/save/\(uid)/user/ok.SAVE"))
@@ -479,10 +599,15 @@ enum Stage4Tests {
             }
             let stubRecoveredSaveMatches = (try? Data(contentsOf: gdRoot.appendingPathComponent("saves/\(id)/profile/save/\(uid)/user/ok.SAVE"))) == stubRacePrevBytes
             check("empty stub recovery ENOTEMPTY preserves late file bytes in displaced-stub-*", stubRaceThrewChanged && !fm.fileExists(atPath: stubRacePrev.path) && stubRecoveredSaveMatches && lateStubBytesPreserved)
-            // Concurrent second-Mac write BEFORE pre-swap check turns into conflict copy
+            // A pre-swap race must leave both versions intact until bidirectional sync.
             try SecureStore.atomic(save("local-race-v3"), to: target)
             setenv("NATIVETACTICS_TEST_SIMULATE_CONCURRENT_EDIT", "remote-race-v3", 1)
-            let raceConflicts = try CloudSync.sync(direction: "push", explicit: true)
+            try CloudSync.sync(direction: "push", explicit: true)
+            let remoteAfterRace = gdRoot.appendingPathComponent("saves/\(id)/profile/save/\(uid)/user/ok.SAVE")
+            check("legacy push preserves both versions on a pre-swap race",
+                  try Data(contentsOf: target) == save("local-race-v3") &&
+                  Data(contentsOf: remoteAfterRace) == save("remote-race-v3"))
+            let raceConflicts = try CloudSync.sync(explicit: true)
             let raceCopies = fm.enumerator(at: gdRoot.appendingPathComponent("conflicts/\(id)"), includingPropertiesForKeys: nil)?.allObjects.compactMap { $0 as? URL } ?? []
             check("cloud concurrent second-Mac edit preserved as conflict", raceConflicts >= 1 && raceCopies.contains { $0.lastPathComponent == "ok.SAVE" && ((try? Data(contentsOf: $0)) == save("local-race-v3") || (try? Data(contentsOf: $0)) == save("remote-race-v3")) })
             // Concurrent second-Mac write BETWEEN pre-swap check and swap (atomic RENAME_SWAP) preserves displaced version!
@@ -490,7 +615,7 @@ enum Stage4Tests {
             setenv("NATIVETACTICS_TEST_SIMULATE_MID_SWAP_EDIT", "remote-midswap-v4", 1)
             let midSwapConflicts = try CloudSync.sync(direction: "push", explicit: true)
             let midSwapCopies = fm.enumerator(at: gdRoot.appendingPathComponent("conflicts/\(id)"), includingPropertiesForKeys: nil)?.allObjects.compactMap { $0 as? URL } ?? []
-            check("cloud mid-swap second-Mac edit (RENAME_SWAP) preserved as displaced conflict", midSwapConflicts >= 1 && midSwapCopies.contains { $0.path.contains("displaced-") && $0.lastPathComponent == "ok.SAVE" && (try? Data(contentsOf: $0)) == save("remote-midswap-v4") })
+            check("cloud mid-swap second-Mac edit (RENAME_SWAP) preserved as displaced conflict", try Data(contentsOf: target) == save("local-midswap-v4") && midSwapConflicts >= 1 && midSwapCopies.contains { $0.path.contains("displaced-") && $0.lastPathComponent == "ok.SAVE" && (try? Data(contentsOf: $0)) == save("remote-midswap-v4") })
             // Same mid-swap race under two-step fallback swap preserves displaced prev!
             try SecureStore.atomic(save("local-midswap-fb-v5"), to: target)
             setenv("SWITCHTOMAC_TEST_FORCE_RENAME_FALLBACK", "1", 1)
@@ -498,7 +623,7 @@ enum Stage4Tests {
             let fbMidSwapConflicts = try CloudSync.sync(direction: "push", explicit: true)
             unsetenv("SWITCHTOMAC_TEST_FORCE_RENAME_FALLBACK")
             let fbMidSwapCopies = fm.enumerator(at: gdRoot.appendingPathComponent("conflicts/\(id)"), includingPropertiesForKeys: nil)?.allObjects.compactMap { $0 as? URL } ?? []
-            check("cloud mid-swap second-Mac edit (fallback) preserved as displaced conflict", fbMidSwapConflicts >= 1 && fbMidSwapCopies.contains { $0.path.contains("displaced-") && $0.lastPathComponent == "ok.SAVE" && (try? Data(contentsOf: $0)) == save("remote-midswap-fb-v5") })
+            check("cloud mid-swap second-Mac edit (fallback) preserved as displaced conflict", try Data(contentsOf: target) == save("local-midswap-fb-v5") && fbMidSwapConflicts >= 1 && fbMidSwapCopies.contains { $0.path.contains("displaced-") && $0.lastPathComponent == "ok.SAVE" && (try? Data(contentsOf: $0)) == save("remote-midswap-fb-v5") })
             // CLI --cloud-provider + --cloud-sync without --cloud-enable refused even when already enabled on same provider
             check("cli provider + sync without enable refused even when already enabled", CloudSync.cli(["--cloud-provider", "gdrive", "--cloud-sync"]) != 0)
             // Untrusted cloud library.json path mismatch rejected on sync

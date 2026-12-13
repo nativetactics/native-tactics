@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 import subprocess
 import sys
@@ -14,13 +15,7 @@ MIG = NT_HOST.parent
 UPSTREAM = MIG / "upstream-nxnative"
 DERIVED = MIG / "derived-nxnative"
 APPLY = NT_HOST / "apply_nt_host.py"
-R43 = (
-    MIG.parent
-    / "controls-check"
-    / "test21g-codex-20261106"
-    / "agent-codex"
-    / "R43_M5_MARIO_HOOKS_SPEC.md"
-)
+R43 = Path(os.environ.get("NT_R43_SPEC", MIG / "R43_M5_MARIO_HOOKS_SPEC.md"))
 MAIN_PATCHED = MIG / "work" / "patched_v589824" / "main.patched.bin"
 PY = MIG / "venv" / "bin" / "python"
 if not PY.is_file():

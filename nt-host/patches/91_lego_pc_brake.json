@@ -1,0 +1,127 @@
+{
+  "description": "Feed the left Control brake into the active keyboard driver’s stock vehicle controls.",
+  "additional_files": [
+    {
+      "file": "dm/host/input_map.h",
+      "replacements": [
+        {
+          "old": "#define NT_LEGO_PC_ALTITUDE_MASK (NT_LEGO_PC_ALTITUDE_DOWN | NT_LEGO_PC_ALTITUDE_UP)\n",
+          "new": "#define NT_LEGO_PC_ALTITUDE_MASK (NT_LEGO_PC_ALTITUDE_DOWN | NT_LEGO_PC_ALTITUDE_UP)\n#define NT_LEGO_PC_BRAKE (UINT64_C(1) << 62)\n#define NT_LEGO_PC_DIRECT_MASK (NT_LEGO_PC_ALTITUDE_MASK | NT_LEGO_PC_BRAKE)\n"
+        }
+      ]
+    },
+    {
+      "file": "dm/host/hle_hid.c",
+      "replacements": [
+        {
+          "old": "// Altitude uses held keyboard state only, with no guest button or latch.\nstatic _Atomic uint64_t g_lego_pc_altitude[DM_PLAYERS + 1];\n\nstatic uint64_t nt_lego_pc_store_altitude(int source, uint64_t buttons) {\n    atomic_store(&g_lego_pc_altitude[source], buttons & NT_LEGO_PC_ALTITUDE_MASK);\n    return buttons & ~NT_LEGO_PC_ALTITUDE_MASK;\n}\n\n",
+          "new": "// Altitude and brake read held keyboard state without publishing guest buttons.\nstatic _Atomic uint64_t g_lego_pc_direct[DM_PLAYERS + 1];\n// Internal state. It is never published to HID and lasts until the key is released.\n#define NT_LEGO_PC_BRAKE_BLOCKED UINT64_C(1)\n\nstatic uint64_t nt_lego_pc_store_direct(int source, uint64_t buttons) {\n    _Atomic uint64_t *state = &g_lego_pc_direct[source];\n    const uint64_t direct = buttons & NT_LEGO_PC_DIRECT_MASK;\n    uint64_t old = atomic_load(state);\n    uint64_t next;\n    do {\n        next = direct;\n        if (direct & NT_LEGO_PC_BRAKE) next |= old & NT_LEGO_PC_BRAKE_BLOCKED;\n    } while (!atomic_compare_exchange_weak(state, &old, next));\n    return buttons & ~NT_LEGO_PC_DIRECT_MASK;\n}\n\nstatic void nt_lego_pc_block_brake_source(int source) {\n    _Atomic uint64_t *state = &g_lego_pc_direct[source];\n    uint64_t old = atomic_load(state);\n    while ((old & NT_LEGO_PC_BRAKE) && !(old & NT_LEGO_PC_BRAKE_BLOCKED) &&\n           !atomic_compare_exchange_weak(state, &old, old | NT_LEGO_PC_BRAKE_BLOCKED)) {}\n}\n\nvoid nt_lego_pc_end_brake(int player) {\n    if (player < 0 || player >= NT_LEGO_LOCAL_PLAYERS) return;\n    nt_lego_pc_block_brake_source(player + 1);\n    if (player == 0) nt_lego_pc_block_brake_source(0);\n}\n\nstatic uint64_t nt_lego_pc_read_direct(int source) {\n    uint64_t held = atomic_load(&g_lego_pc_direct[source]);\n    if (held & NT_LEGO_PC_BRAKE_BLOCKED) held &= ~NT_LEGO_PC_BRAKE;\n    return held & NT_LEGO_PC_DIRECT_MASK;\n}\n\n"
+        },
+        {
+          "old": "void dm_input_set(uint64_t buttons, int32_t lx, int32_t ly, int32_t rx, int32_t ry) {\n    buttons = nt_lego_pc_store_altitude(0, buttons);\n    if (nt_is_kingdom_battle(DM_GAME_ID)) {\n        /* M5c R66: store raw keyboard; note for hold_kbd; filter only in fill(). */\n        int32_t ka[4] = {lx, ly, rx, ry};\n        uint64_t track = buttons | (m5c_stick_held(ka) ? (uint64_t)NT_M5C_HOLD_STICK : 0);\n        nt_mario_m5c_note_p1_buttons(track);\n    }\n    uint64_t old = atomic_exchange(&g_btn, buttons); atomic_fetch_or(&g_latch, buttons & ~old); nt_lego_pc_note_peek(0, buttons & ~old); atomic_store(&g_axes, pack(lx, ly, rx, ry));\n    m5b_pad_note(NT_M5B_STICK_SRC_INPUT, buttons & ~old, lx, ly, rx, ry);\n    shake_note();\n}\nvoid dm_pad_set_player(int p, uint64_t buttons, int32_t lx, int32_t ly, int32_t rx, int32_t ry) {\n    if (p < 0 || p >= DM_PLAYERS) return;\n    buttons = nt_lego_pc_store_altitude(p + 1, buttons);\n    uint64_t old = atomic_exchange(&g_pad_btn[p], buttons); atomic_fetch_or(&g_pad_latch[p], buttons & ~old); nt_lego_pc_note_peek(p + 1, buttons & ~old); atomic_store(&g_pad_axes[p], pack(lx, ly, rx, ry));\n    m5b_pad_note(NT_M5B_STICK_SRC_PAD0 + p, buttons & ~old, lx, ly, rx, ry);\n    if (!p) shake_note();\n}\n",
+          "new": "void dm_input_set(uint64_t buttons, int32_t lx, int32_t ly, int32_t rx, int32_t ry) {\n    buttons = nt_lego_pc_store_direct(0, buttons);\n    if (nt_is_kingdom_battle(DM_GAME_ID)) {\n        /* M5c R66: store raw keyboard; note for hold_kbd; filter only in fill(). */\n        int32_t ka[4] = {lx, ly, rx, ry};\n        uint64_t track = buttons | (m5c_stick_held(ka) ? (uint64_t)NT_M5C_HOLD_STICK : 0);\n        nt_mario_m5c_note_p1_buttons(track);\n    }\n    uint64_t old = atomic_exchange(&g_btn, buttons); atomic_fetch_or(&g_latch, buttons & ~old); nt_lego_pc_note_peek(0, buttons & ~old); atomic_store(&g_axes, pack(lx, ly, rx, ry));\n    m5b_pad_note(NT_M5B_STICK_SRC_INPUT, buttons & ~old, lx, ly, rx, ry);\n    shake_note();\n}\nvoid dm_pad_set_player(int p, uint64_t buttons, int32_t lx, int32_t ly, int32_t rx, int32_t ry) {\n    if (p < 0 || p >= DM_PLAYERS) return;\n    buttons = nt_lego_pc_store_direct(p + 1, buttons);\n    uint64_t old = atomic_exchange(&g_pad_btn[p], buttons); atomic_fetch_or(&g_pad_latch[p], buttons & ~old); nt_lego_pc_note_peek(p + 1, buttons & ~old); atomic_store(&g_pad_axes[p], pack(lx, ly, rx, ry));\n    m5b_pad_note(NT_M5B_STICK_SRC_PAD0 + p, buttons & ~old, lx, ly, rx, ry);\n    if (!p) shake_note();\n}\n"
+        },
+        {
+          "old": "void nt_lego_pc_clear_delivery(int slot) {\n    if (slot < 0) {\n        atomic_fetch_and(&g_latch, ~NT_LEGO_PC_MASK);\n        for (int p = 0; p < DM_PLAYERS; ++p) atomic_fetch_and(&g_pad_latch[p], ~NT_LEGO_PC_MASK);\n        for (int p = 0; p <= DM_PLAYERS; ++p) {\n            atomic_store(&g_lego_pc_peek[p], 0);\n            atomic_store(&g_lego_pc_altitude[p], 0);\n        }\n        for (int p = 0; p < NT_LEGO_LOCAL_PLAYERS; ++p) atomic_fetch_add(&g_lego_pc_delivery_epoch[p], 1);\n    } else if (slot < DM_PLAYERS) {\n        atomic_fetch_and(&g_pad_latch[slot], ~NT_LEGO_PC_MASK);\n        atomic_store(&g_lego_pc_peek[slot + 1], 0);\n        atomic_store(&g_lego_pc_altitude[slot + 1], 0);\n        if (slot < NT_LEGO_LOCAL_PLAYERS) atomic_fetch_add(&g_lego_pc_delivery_epoch[slot], 1);\n    }\n}\n#endif\n",
+          "new": "void nt_lego_pc_clear_delivery(int slot) {\n    if (slot < 0) {\n        atomic_fetch_and(&g_latch, ~NT_LEGO_PC_MASK);\n        for (int p = 0; p < DM_PLAYERS; ++p) atomic_fetch_and(&g_pad_latch[p], ~NT_LEGO_PC_MASK);\n        for (int p = 0; p <= DM_PLAYERS; ++p) {\n            atomic_store(&g_lego_pc_peek[p], 0);\n            atomic_store(&g_lego_pc_direct[p], 0);\n        }\n        for (int p = 0; p < NT_LEGO_LOCAL_PLAYERS; ++p) atomic_fetch_add(&g_lego_pc_delivery_epoch[p], 1);\n    } else if (slot < DM_PLAYERS) {\n        atomic_fetch_and(&g_pad_latch[slot], ~NT_LEGO_PC_MASK);\n        atomic_store(&g_lego_pc_peek[slot + 1], 0);\n        atomic_store(&g_lego_pc_direct[slot + 1], 0);\n        if (slot < NT_LEGO_LOCAL_PLAYERS) atomic_fetch_add(&g_lego_pc_delivery_epoch[slot], 1);\n    }\n}\n#endif\n"
+        },
+        {
+          "old": "uint64_t nt_lego_pc_held_altitude(int player) {\n    if (player < 0 || player >= NT_LEGO_LOCAL_PLAYERS || atomic_load(&g_hold)) return 0;\n    uint64_t held = atomic_load(&g_lego_pc_altitude[player + 1]);\n    if (player == 0) held |= atomic_load(&g_lego_pc_altitude[0]);\n    return held;\n}\n\nvoid dm_input_hold(int on) {\n    if (atomic_exchange(&g_hold, on) == on) return;\n    for (int p = 0; p <= DM_PLAYERS; ++p) atomic_store(&g_lego_pc_altitude[p], 0);\n    atomic_store(&g_latch, 0); atomic_store(&g_sc_latch, 0); for (int p = 0; p < DM_PLAYERS; p++) atomic_store(&g_pad_latch[p], 0);   // a press made for the applet is not the game's\n}\n",
+          "new": "uint64_t nt_lego_pc_held_direct(int player) {\n    if (player < 0 || player >= NT_LEGO_LOCAL_PLAYERS || atomic_load(&g_hold)) return 0;\n    uint64_t held = nt_lego_pc_read_direct(player + 1);\n    if (player == 0) held |= nt_lego_pc_read_direct(0);\n    return held;\n}\n\nvoid dm_input_hold(int on) {\n    if (atomic_exchange(&g_hold, on) == on) return;\n    for (int p = 0; p <= DM_PLAYERS; ++p) atomic_store(&g_lego_pc_direct[p], 0);\n    atomic_store(&g_latch, 0); atomic_store(&g_sc_latch, 0); for (int p = 0; p < DM_PLAYERS; p++) atomic_store(&g_pad_latch[p], 0);   // a press made for the applet is not the game's\n}\n"
+        }
+      ]
+    },
+    {
+      "file": "dm/host/front_mac.m",
+      "replacements": [
+        {
+          "old": "    uint64_t btn = nt_lego_pc_keyboard_buttons(&g_key_state, pedals);",
+          "new": "    uint64_t btn = nt_lego_pc_keyboard_buttons(&g_key_state, pedals);\n    if (g_lego_ctrl.braking) btn |= NT_LEGO_PC_BRAKE;"
+        },
+        {
+          "old": "                    if (e.keyCode != 59 || e.window != win || !win.isKeyWindow || !NSApp.isActive ||\n                        !g_in.kbd_on || cp_blocks_input(g_cp.phase) || s2pad_blocked() || nt_overlay_input_blocked()) {\n                        g_lego_ctrl.armed = false;\n                    } else {\n                        const NSEventModifierFlags flags",
+          "new": "                    const bool input_eligible = e.window == win && win.isKeyWindow && NSApp.isActive &&\n                        g_in.kbd_on && !cp_blocks_input(g_cp.phase) && !s2pad_blocked() && !nt_overlay_input_blocked();\n                    if (e.keyCode != 59 || !input_eligible) {\n                        g_lego_ctrl.armed = false;\n                        if (g_lego_ctrl.braking) {\n                            const int player = g_kbd_sep ? g_kbd_slot : 0;\n                            g_lego_ctrl.braking = false;\n                            if (input_eligible) push();\n                            else nt_lego_pc_end_brake(player);\n                        }\n                    } else {\n                        const NSEventModifierFlags flags"
+        },
+        {
+          "old": "                        if (nt_lego_pc_control_event(&g_lego_ctrl, down, !other && unchanged)) {",
+          "new": "                        const int player = g_kbd_sep ? g_kbd_slot : 0;\n                        const bool was_braking = g_lego_ctrl.braking;\n                        if (nt_lego_pc_control_for_driver(&g_lego_ctrl, down, !other && unchanged,\n                                                          nt_lego_pc_brake_context(player))) {"
+        },
+        {
+          "old": "                        if (!down) g_lego_ctrl_source = nil;",
+          "new": "                        if (was_braking != g_lego_ctrl.braking) push();\n                        if (!down) g_lego_ctrl_source = nil;"
+        },
+        {
+          "old": "                if (e.modifierFlags & NSEventModifierFlagControl) {\n                    kbd_hid_cancel_lego_ctrl();\n                    return e;\n                }",
+          "new": "                const NSEventModifierFlags flags = e.modifierFlags;\n                if (flags & NSEventModifierFlagControl) {\n                    const int player = g_kbd_sep ? g_kbd_slot : 0;\n                    if (kbd_hid_active() || !g_lego_ctrl.braking || !nt_lego_pc_brake_context(player) ||\n                        !nt_lego_pc_brake_chord(e.keyCode) || (flags & (NX_DEVICERCTLKEYMASK |\n                            NSEventModifierFlagCommand | NSEventModifierFlagOption))) return e;\n                }"
+        },
+        {
+          "old": "                (void)note;\n                g_lego_ctrl.armed = false;\n                kbd_hid_cancel_lego_ctrl();",
+          "new": "                (void)note;\n                g_lego_ctrl.armed = false;\n                kbd_hid_cancel_lego_ctrl();\n                nt_lego_pc_end_brake(0);\n                nt_lego_pc_end_brake(1);"
+        }
+      ]
+    },
+    {
+      "file": "dm/host/kbd_hid_mac.h",
+      "replacements": [
+        {
+          "old": "static bool kbd_hid_lego_ctrl_down(const kbd_hid_dev *device) {\n    for (const kbd_hid_dev *d = g_kbd_hid_devs; d; d = d->next)\n        if (d != device && d->lego_ctrl.down) return true;\n    return false;\n}\n\nstatic void kbd_hid_process_key(kbd_hid_dev *d, uint32_t usage, int down) {\n    if (key_map_fn(g_kbd_front.keys, 59) == IM_LEGO_CTRL) {\n        if (usage == 0xE0) {\n            const bool peer_ctrl = kbd_hid_lego_ctrl_down(d);\n            if (down && peer_ctrl) kbd_hid_cancel_lego_ctrl();\n            const bool alone = !peer_ctrl && !d->lego_ctrl_modifiers && !cp_blocks_input(g_kbd_front.prompt_phase());\n            if (nt_lego_pc_control_event(&d->lego_ctrl, down, alone)) {\n                kbd_hid_process_keycode(d, 59, 1);\n                kbd_hid_process_keycode(d, 59, 0);\n            }\n            return;\n        }\n        if (usage >= 0xE1 && usage <= 0xE7) {\n            const uint8_t bit = 1u << (usage - 0xE1);\n            if (down) d->lego_ctrl_modifiers |= bit;\n            else d->lego_ctrl_modifiers &= ~bit;\n        }\n        if (down) {\n            const bool control_down = d->lego_ctrl.down || kbd_hid_lego_ctrl_down(d);\n            if (control_down) {\n                kbd_hid_cancel_lego_ctrl();\n                if (usage < 0xE0) return;\n            }\n        }\n    }\n",
+          "new": "static bool kbd_hid_same_slot(const kbd_hid_dev *device, int slot) {\n    return slot >= 0 && g_kbd_front.slot_of(device) == slot;\n}\n\nstatic bool kbd_hid_lego_ctrl_down(const kbd_hid_dev *device, int slot) {\n    for (const kbd_hid_dev *d = g_kbd_hid_devs; d; d = d->next)\n        if (d != device && d->lego_ctrl.down && kbd_hid_same_slot(d, slot)) return true;\n    return false;\n}\n\nstatic void kbd_hid_process_key(kbd_hid_dev *d, uint32_t usage, int down) {\n    const int slot = g_kbd_front.slot_of(d);\n    const key_map *keys = slot == 1 && g_kbd_front.player2_keys ? g_kbd_front.player2_keys : g_kbd_front.keys;\n    const int code = kbd_hid_usage_to_keycode(usage);\n    if (down && usage == 0x2C) {  // A system Control+Space chord may span keyboards.\n        for (const kbd_hid_dev *peer = g_kbd_hid_devs; peer; peer = peer->next) {\n            if (!peer->lego_ctrl.down) continue;\n            kbd_hid_cancel_lego_ctrl();\n            return;\n        }\n    }\n    if (key_map_fn(keys, 59) == IM_LEGO_CTRL) {\n        const bool peer_ctrl = kbd_hid_lego_ctrl_down(d, slot);\n        if (usage == 0xE0) {\n            if (down && peer_ctrl)\n                for (kbd_hid_dev *peer = g_kbd_hid_devs; peer; peer = peer->next)\n                    if (kbd_hid_same_slot(peer, slot)) peer->lego_ctrl.armed = false;\n            const bool alone = !peer_ctrl && !d->lego_ctrl_modifiers && !cp_blocks_input(g_kbd_front.prompt_phase());\n            const bool was_braking = d->lego_ctrl.braking;\n            if (nt_lego_pc_control_for_driver(&d->lego_ctrl, down, alone, nt_lego_pc_brake_context(slot))) {\n                kbd_hid_process_keycode(d, 59, 1);\n                kbd_hid_process_keycode(d, 59, 0);\n            }\n            if (slot >= 0 && was_braking != d->lego_ctrl.braking) kbd_hid_publish_dev(d, slot);\n            return;\n        }\n        if (usage >= 0xE1 && usage <= 0xE7) {\n            const uint8_t bit = 1u << (usage - 0xE1);\n            if (down) d->lego_ctrl_modifiers |= bit;\n            else d->lego_ctrl_modifiers &= ~bit;\n            if (down && d->lego_ctrl.braking) {\n                d->lego_ctrl.braking = false;\n                if (slot >= 0) kbd_hid_publish_dev(d, slot);\n            }\n        }\n        if (down && (d->lego_ctrl.down || peer_ctrl)) {\n            d->lego_ctrl.armed = false;\n            if (peer_ctrl)\n                for (kbd_hid_dev *peer = g_kbd_hid_devs; peer; peer = peer->next)\n                    if (kbd_hid_same_slot(peer, slot)) peer->lego_ctrl.armed = false;\n            if (usage < 0xE0 && (!d->lego_ctrl.braking || !nt_lego_pc_brake_context(slot) ||\n                                 !nt_lego_pc_brake_chord((unsigned)code))) return;\n        }\n    }\n"
+        },
+        {
+          "old": "    const int code = kbd_hid_usage_to_keycode(usage);\n    if (code >= 0) kbd_hid_process_keycode(d, code, down);",
+          "new": "    if (code >= 0) kbd_hid_process_keycode(d, code, down);"
+        },
+        {
+          "old": "    g_kbd_front.publish(p, nt_lego_pc_keyboard_buttons(&d->st, pedals), lx, ly, rx, ry);",
+          "new": "    uint64_t buttons = nt_lego_pc_keyboard_buttons(&d->st, pedals);\n    if (d->lego_ctrl.braking) buttons |= NT_LEGO_PC_BRAKE;\n    g_kbd_front.publish(p, buttons, lx, ly, rx, ry);"
+        },
+        {
+          "old": "        d->lego_ctrl.armed = false;\n        if (clear_mods) {",
+          "new": "        d->lego_ctrl.armed = false;\n        d->lego_ctrl.braking = false;\n        if (clear_mods) {"
+        }
+      ]
+    },
+    {
+      "file": "dm/host/tests/t_hid.c",
+      "replacements": [
+        {
+          "old": "    CHECK(nt_lego_pc_held_altitude(0) == NT_LEGO_PC_ALTITUDE_DOWN, \"LEGO altitude reads only P1 keyboard state\");",
+          "new": "    CHECK(nt_lego_pc_held_direct(0) == NT_LEGO_PC_ALTITUDE_DOWN, \"LEGO altitude reads only P1 keyboard state\");"
+        },
+        {
+          "old": "    CHECK(nt_lego_pc_held_altitude(1) == NT_LEGO_PC_ALTITUDE_UP, \"LEGO altitude reads only the P2 slot\");",
+          "new": "    CHECK(nt_lego_pc_held_direct(1) == NT_LEGO_PC_ALTITUDE_UP, \"LEGO altitude reads only the P2 slot\");"
+        },
+        {
+          "old": "    CHECK(nt_lego_pc_held_altitude(0) == 0, \"LEGO altitude release has no latch\");",
+          "new": "    CHECK(nt_lego_pc_held_direct(0) == 0, \"LEGO altitude release has no latch\");"
+        },
+        {
+          "old": "    CHECK(nt_lego_pc_held_altitude(1) == 0, \"LEGO altitude suppressed by the foreground applet\");",
+          "new": "    CHECK(nt_lego_pc_held_direct(1) == 0, \"LEGO altitude suppressed by the foreground applet\");"
+        },
+        {
+          "old": "    CHECK(nt_lego_pc_held_altitude(1) == 0, \"LEGO altitude discarded across an applet\");",
+          "new": "    CHECK(nt_lego_pc_held_direct(1) == 0, \"LEGO altitude discarded across an applet\");"
+        },
+        {
+          "old": "    CHECK(nt_lego_pc_held_altitude(1) == 0, \"LEGO altitude clears when the keyboard slot resets\");",
+          "new": "    CHECK(nt_lego_pc_held_direct(1) == 0, \"LEGO altitude clears when the keyboard slot resets\");\n    dm_input_set(NT_LEGO_PC_BRAKE | DM_BTN_A, 0, 0, 0, 0);\n    dm_pad_set_player(1, NT_LEGO_PC_BRAKE | NT_LEGO_PC_ALTITUDE_UP, 0, 0, 0, 0);\n    CHECK(nt_lego_pc_held_direct(0) == NT_LEGO_PC_BRAKE, \"LEGO reads the held P1 brake\");\n    CHECK(buttons_of(0, STYLE_FULLKEY) == DM_BTN_A, \"LEGO brake never publishes a guest button\");\n    nt_lego_pc_end_brake(0);\n    dm_input_set(NT_LEGO_PC_BRAKE, 0, 0, 0, 0);\n    CHECK(nt_lego_pc_held_direct(0) == 0, \"LEGO cannot resume braking from a held Ctrl after leaving road mode\");\n    CHECK(nt_lego_pc_held_direct(1) == (NT_LEGO_PC_BRAKE | NT_LEGO_PC_ALTITUDE_UP),\n          \"LEGO P1 road exit does not stop P2 braking\");\n    nt_lego_pc_end_brake(1);\n    CHECK(nt_lego_pc_held_direct(1) == NT_LEGO_PC_ALTITUDE_UP, \"LEGO ending brake preserves other direct input\");\n    dm_input_set(0, 0, 0, 0, 0);\n    dm_input_set(NT_LEGO_PC_BRAKE, 0, 0, 0, 0);\n    CHECK(nt_lego_pc_held_direct(0) == NT_LEGO_PC_BRAKE, \"LEGO releasing and pressing Ctrl enables new braking\");\n    dm_input_set(0, 0, 0, 0, 0);"
+        }
+      ]
+    },
+    {
+      "file": "dm/host/tests/t_kbd_hid_mac.m",
+      "replacements": [
+        {
+          "old": "static bool g_test_lego_vehicle_hints;\nbool nt_lego_vehicle_hints_active(void) { return g_test_lego_vehicle_hints; }",
+          "new": "static bool g_test_lego_vehicle_hints;\nbool nt_lego_vehicle_hints_active(void) { return g_test_lego_vehicle_hints; }\nstatic bool g_test_lego_road[2];\nbool nt_lego_pc_brake_context(int p) { return p >= 0 && p < 2 && g_test_lego_road[p]; }"
+        },
+        {
+          "old": "        send_key(kb2, 0x54, 0);\n        send_key(kb2, 0x5E, 1);   // Num 6",
+          "new": "        send_key(kb2, 0x54, 0);\n        g_test_lego_road[0] = true;\n        const unsigned p1_ctrl_before = g_lego_ctrl_pulses[0];\n        send_key(kb1, 0xE0, 1);\n        assert(g_tbtn[0] == NT_LEGO_PC_BRAKE);\n        send_key(kb1, 0x04, 1);   // A with the same keyboard's Ctrl.\n        assert(g_tax[0][0] < 0 && g_tbtn[0] == NT_LEGO_PC_BRAKE);\n        send_key(kb2, 0x60, 1);   // An independent keyboard still drives P2.\n        assert(g_tbtn[1] == DM_BTN_DOWN);\n        send_key(kb1, 0xE0, 0);\n        assert(g_tbtn[0] == 0 && g_tax[0][0] < 0 && g_tbtn[1] == DM_BTN_DOWN);\n        send_key(kb1, 0x04, 0);\n        send_key(kb2, 0x60, 0);\n        send_key(kb1, 0xE0, 1);\n        kbd_hid_release();\n        assert(g_tbtn[0] == 0 && g_tbtn[1] == 0 && g_tax[0][0] == 0);\n        send_key(kb1, 0xE0, 0);\n        assert(g_lego_ctrl_pulses[0] == p1_ctrl_before);\n        g_test_lego_road[0] = false;\n        send_key(kb1, 0x1A, 1);   // Restore the first keyboard's held test input.\n\n        send_key(kb2, 0x5E, 1);   // Num 6"
+        }
+      ]
+    }
+  ]
+}

@@ -16,6 +16,13 @@ enum RemoteProtocol {
     static func number(_ data: Data) -> UInt64 { data.reduce(0) { ($0 << 8) | UInt64($1) } }
     static func random() -> [UInt8] { var b = [UInt8](repeating: 0, count: 32); precondition(SecRandomCopyBytes(kSecRandomDefault, 32, &b) == errSecSuccess); return b }
     static let version = Data("nativetactics-v2".utf8)
+    // LAN v2 hosts already strip these control bytes from the displayed guest name.
+    static let guestAudioPrefix = Data([0x1e, 0x1f, 0x1b, 0x1e])
+    static func guestNameField(_ name: String) -> Data {
+        var bytes = Data(name.utf8.prefix(64 - guestAudioPrefix.count))
+        while String(data: bytes, encoding: .utf8) == nil { bytes.removeLast() }
+        return guestAudioPrefix + bytes
+    }
     static func mac(_ key: Data, _ data: Data) -> Data { Data(HMAC<SHA256>.authenticationCode(for: data, using: SymmetricKey(data: key))) }
     static func equal(_ a: Data, _ b: Data) -> Bool { guard a.count == b.count else { return false }; var d: UInt8 = 0; for (x,y) in zip(a,b) { d |= x ^ y }; return d == 0 }
     static func salt(_ hp: Data, _ gp: Data, _ hn: Data, _ gn: Data) -> Data { Data(SHA256.hash(data: version + Data("HG".utf8) + hp + gp + hn + gn)) }
@@ -96,6 +103,16 @@ enum RemoteProtocol {
         check("remote public address rejected", rw_lan("8.8.8.8") == 0 && rw_lan("2001:4860:4860::8888") == 0)
         check("remote LAN allowlist", ["127.0.0.1","10.0.0.1","172.16.0.1","192.168.0.2","169.254.1.2","::1","fe80::1%en0","fd01::1"].allSatisfy { (ip: String) in rw_lan(ip) == 1 })
         check("remote public adjacent rejected", ["172.15.0.1","172.32.0.1","192.169.1.1","fc00::1","0.0.0.0"].allSatisfy { (ip: String) in rw_lan(ip) == 0 })
+        let name = "Гость 🎮"
+        let nameField = guestNameField(name)
+        let legacyDisplayName = String(decoding: nameField, as: UTF8.self)
+            .components(separatedBy: .controlCharacters).joined()
+        check("remote capability fits v2 hello and is invisible to the legacy host",
+              ([UInt8](nameField.prefix(4)) == [0x1e, 0x1f, 0x1b, 0x1e]) &&
+              (Data([2, 2]) + gp + gn + nameField).count <= 163 && legacyDisplayName == name)
+        let longName = guestNameField(String(repeating: "Г", count: 29) + "🎮")
+        check("remote guest name fits v2 without splitting a UTF-8 scalar",
+              longName.count <= 64 && String(data: longName.dropFirst(4), encoding: .utf8) == String(repeating: "Г", count: 29))
         let audioPCM = Data([0x00, 0x10, 0xFF, 0xEF, 0x01, 0x02, 0x03, 0x04])
         let audioPkt = encodeAudio(sampleRate: 48000, channels: 2, pcm: audioPCM)
         if let parsed = parseAudio(audioPkt) {
@@ -198,7 +215,7 @@ final class RemoteClient {
                     let peer = try P256.KeyAgreement.PublicKey(x963Representation: hp), shared = try key.sharedSecretFromKeyAgreement(with: peer)
                     keys = RemoteProtocol.keys(shared.withUnsafeBytes { Data($0) },RemoteProtocol.salt(hp,gp,Data(hn),Data(gn)))
                 } catch { fail("ECDH rejected"); return }
-                let hello = Data([2,2])+gp+Data(gn)+Data((Host.current().localizedName ?? "Guest").utf8.prefix(64))
+                let hello = Data([2,2])+gp+Data(gn)+RemoteProtocol.guestNameField(Host.current().localizedName ?? "Guest")
                 transcript = RemoteProtocol.frame(data)+RemoteProtocol.frame(hello); phase = 1; send(hello); return
             }
             if phase == 1 && data.count == 34 && data[0] == 6 && data[1] == round {

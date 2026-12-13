@@ -150,6 +150,13 @@ static inline NtRdrPopupIcon nt_rdr_popup_match_hash(uint32_t w, uint32_t h, uin
     return NT_RDR_POPUP_ICON_NONE;
 }
 
+static inline uint32_t nt_rdr_popup_confirm_hash(uint32_t hash, bool ps_confirm) {
+    if (!ps_confirm) return hash;
+    if (hash == NT_RDR_POPUP_HASH_A) return NT_RDR_POPUP_HASH_B;
+    if (hash == NT_RDR_POPUP_HASH_B) return NT_RDR_POPUP_HASH_A;
+    return hash;
+}
+
 /* Decode linear DXT5 (BC3) mip0 into RGBA8 so Switch mode (and live Switch<->KBM/PS4 switches)
  * can repaint the original Switch icon pixels into the same shared MTLTexture. */
 static inline void nt_rdr_popup_decode_bc3_rgba(const uint8_t *bc3, uint32_t w, uint32_t h, uint8_t *rgba) {

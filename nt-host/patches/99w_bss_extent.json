@@ -1,0 +1,21 @@
+{
+  "file": "dm/host/hle_svc.c",
+  "replacements": [
+    {
+      "old": "static size_t big_bss_bytes(void) { size_t n = 0; for (int i = 0; i < g_nmod; i++) if (!g_mod[i].nro && g_mod[i].patch_off < 0) n += g_mod[i].size - g_mod[i].back_len - g_mod[i].file_image_len; return n; }",
+      "new": "static size_t big_bss_bytes(void) {\n    size_t n = 0;\n    for (int i = 0; i < g_nmod; i++) {\n        const module_t *m = &g_mod[i];\n        if (m->nro || m->patch_off >= 0) continue;\n        // The loader provides the aligned extent. Do not double-round the last byte\n        // or let inconsistent pre-load metadata turn a subtraction into a huge size.\n        if (m->file_image_len > m->size || m->back_len > m->size - m->file_image_len) continue;\n        size_t bss = m->size - m->file_image_len - m->back_len;\n        if (bss <= SIZE_MAX - n) n += bss;\n    }\n    return n;\n}"
+    }
+  ],
+  "description": "Keep impossible module extents out of guest BSS accounting.",
+  "additional_files": [
+    {
+      "file": "dm/host/tests/t_svc_memory.c",
+      "replacements": [
+        {
+          "old": "    assert(info(I_UsedMem) == DM_GAME_MEM_USED + 0xfec0000);",
+          "new": "    assert(info(I_UsedMem) == DM_GAME_MEM_USED + 0xfec0000);\n    module_t saved_big_module = g_mod[0];\n    g_mod[0].size = g_mod[0].file_image_len + g_mod[0].back_len;\n    assert(info(I_UsedMem) == DM_GAME_MEM_USED);\n    g_mod[0].size--;\n    assert(info(I_UsedMem) == DM_GAME_MEM_USED);\n    g_mod[0].size = g_mod[0].file_image_len - 1;\n    assert(info(I_UsedNonSys) == DM_GAME_MEM_USED);\n    g_mod[0].size = g_mod[0].file_image_len + g_mod[0].back_len + 0x4000;\n    assert(info(I_UsedMem) == DM_GAME_MEM_USED + 0x4000);\n    g_mod[0].size = (g_mod[0].size + 1 + 0x3fff) & ~0x3fffull;\n    assert(info(I_UsedMem) == DM_GAME_MEM_USED + 0x8000);\n    g_mod[0] = saved_big_module;"
+        }
+      ]
+    }
+  ]
+}

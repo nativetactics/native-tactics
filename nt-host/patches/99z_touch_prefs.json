@@ -1,0 +1,18 @@
+{
+  "file": "dm/ios/Sources/DmGamepad.m",
+  "description": "Ignore malformed saved touch position, layout and face-swap settings in the iOS touch pad.",
+  "replacements": [
+    {
+      "old": "    double x = 0, y = 0; char extra = 0;\n    if (sscanf(value.UTF8String, \"{%lf, %lf}%c\", &x, &y, &extra) != 2) return NO;\n",
+      "new": "    double x = 0, y = 0; int end = 0;\n    if (sscanf(value.UTF8String, \"{%lf, %lf}%n\", &x, &y, &end) != 2 ||\n        (NSUInteger)end != [value lengthOfBytesUsingEncoding:NSUTF8StringEncoding]) return NO;\n"
+    },
+    {
+      "old": "        int l = saved ? (int)saved.integerValue : DM_GAME_PAD_LAYOUT;\n",
+      "new": "        int l = DM_GAME_PAD_LAYOUT;\n        if (saved) isExactInt(saved, &l);\n"
+    },
+    {
+      "old": "    if ([swap isKindOfClass:NSNumber.class]) _swapFace = [swap boolValue];\n",
+      "new": "    if ([swap isKindOfClass:NSNumber.class] && ([swap isEqualToNumber:@0] || [swap isEqualToNumber:@1])) _swapFace = [swap boolValue];\n"
+    }
+  ]
+}

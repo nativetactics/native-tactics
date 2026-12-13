@@ -1,0 +1,25 @@
+{
+  "file": "dm/host/hle_err.c",
+  "replacements": [
+    {
+      "old": "    LOG(\"err: the game shows an error: %s: %s\", title, text);",
+      "new": "    // g_show protects the last application message. Keep dialogs and return values\n    // independent of logging, even for an indefinitely repeated headless error.\n    static char last_title[64], last_text[ERR_TEXT_CAP];\n    static unsigned repeats;\n    int duplicate = last_title[0] && !strcmp(title, last_title) && !strcmp(text, last_text);\n    if (!duplicate) {\n        if (repeats) LOG(\"err: previous message repeated %u additional times\", repeats);\n        repeats = 0;\n        snprintf(last_title, sizeof last_title, \"%s\", title);\n        snprintf(last_text, sizeof last_text, \"%s\", text);\n        LOG(\"err: the game shows an error: %s: %s\", title, text);\n    } else if (repeats != UINT32_MAX) repeats++;"
+    },
+    {
+      "old": "    LOG(\"err: %s\", r > 0 ? \"the player closed the error dialog\" : \"no dialog (no window or scripted input), the call returns\");",
+      "new": "    if (!duplicate) LOG(\"err: %s\", r > 0 ? \"the player closed the error dialog\" : \"no dialog (no window or scripted input), the call returns\");"
+    }
+  ],
+  "additional_files": [
+    {
+      "file": "dm/host/tests/t_err.c",
+      "replacements": [
+        {
+          "old": "    unsetenv(\"DM_CTL\"); reply = -1;",
+          "new": "    app_arg(2, 43, \"repeat-err-probe\", NULL);\n    log_begin();\n    for (int i = 0; i < 64; ++i) show_app(app);\n    app_arg(2, 43, \"different-message\", NULL);\n    show_app(app);\n    log_end();\n    char *once = strstr(logbuf, \"repeat-err-probe\");\n    CHECK(once && !strstr(once + 1, \"repeat-err-probe\") && strstr(logbuf, \"repeated 63 additional times\")\n          && strstr(logbuf, \"different-message\") && strlen(logbuf) < 1024, \"bounded repeated error, summary and next message\");\n    unsetenv(\"DM_CTL\"); reply = -1;"
+        }
+      ]
+    }
+  ],
+  "description": "Bound consecutive duplicate error messages without suppressing a single native dialog."
+}

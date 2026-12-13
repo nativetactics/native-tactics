@@ -1,0 +1,9 @@
+{
+  "file": "dm/host/front_mac.m",
+  "replacements": [
+    {
+      "old": "    if (key_map_fn(&g_keys, 59) == IM_LEGO_CTRL) {\n        g_lego_ctrl.armed = false;\n        nt_lego_pc_clear_delivery(-1);\n    }\n    g_lego_shared_braking = false;\n    pad_slots_reset(&g_slots);",
+      "new": "    if (nt_lego_pc_keys_enabled(DM_GAME_ID, getenv(\"DM_LEGO_PC_KEYS\"))) {\n        // Reassignment invalidates queued LEGO actions regardless of the P1 Ctrl binding.\n        g_lego_ctrl.armed = false;\n        nt_lego_pc_clear_delivery(-1);\n    }\n    g_lego_shared_braking = false;\n    pad_slots_reset(&g_slots);"
+    }
+  ]
+}

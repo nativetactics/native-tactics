@@ -1,0 +1,61 @@
+{
+  "file": "dm/games/settings.tsv",
+  "replacements": [
+    {
+      "old": "DM_PAD_BACKGROUND\ttoggle",
+      "new": "DM_PAD_PS_CONFIRM\ttoggle\t-\t0\tplatform:mac\tControls\tPlayStation: Cross confirms, Circle goes back\tSends A for Cross and B for Circle on each PlayStation controller. A manual controller layout takes priority. Game icons may differ.\tneeds=DM_PAD_LETTERS=0\nDM_PAD_BACKGROUND\ttoggle"
+    }
+  ],
+  "description": "Expose the optional per-device PlayStation mode on supported profiles. A serialized zero for Buttons by letter must not suppress it.",
+  "additional_files": [
+    {
+      "file": "dm/tools/tests/test_launcher_settings.py",
+      "replacements": [
+        {
+          "old": "'DM_PAUSE_ON_FOCUS_LOSS', 'DM_WINDOW_TOP'})",
+          "new": "'DM_PAUSE_ON_FOCUS_LOSS', 'DM_WINDOW_TOP', 'DM_PAD_PS_CONFIRM'})"
+        }
+      ]
+    },
+    {
+      "file": "docs/env_switches.tsv",
+      "replacements": [
+        {
+          "old": "DM_PATCH_FRONT\tswitch",
+          "new": "DM_PAD_PS_CONFIRM\tplayer\tMac GameController: 1 maps PlayStation Cross to A and Circle to B without a manual layout or letter mapping. Titles with custom controls retain their own mapping.\nDM_PATCH_FRONT\tswitch"
+        }
+      ]
+    },
+    {
+      "file": "dm/mac/Launcher.swift",
+      "replacements": [
+        {
+          "old": "    \"Controls\": \"Управление\",",
+          "new": "    \"Controls\": \"Управление\",\n    \"PlayStation: Cross confirms, Circle goes back\": \"PlayStation · × подтверждает, ○ возвращает\",\n    \"Sends A for Cross and B for Circle on each PlayStation controller. A manual controller layout takes priority. Game icons may differ.\": \"На каждом геймпаде PlayStation × передаёт A, ○ передаёт B. Ручная раскладка геймпада имеет приоритет. Значки игры могут отличаться.\","
+        }
+      ]
+    },
+    {
+      "file": "dm/games/settings.py",
+      "replacements": [
+        {
+          "old": "        if var in ('DM_NARUTO_PROMPTS', 'DM_NARUTO_CONFIRM')",
+          "new": "        if var == 'DM_PAD_PS_CONFIRM' and g.id in ('01007820196A6000', '010085500130A000', '01005A20190A6000', '0100D2D0190A4000'): continue\n        if var in ('DM_NARUTO_PROMPTS', 'DM_NARUTO_CONFIRM')"
+        }
+      ]
+    },
+    {
+      "file": "dm/host/front_mac.m",
+      "replacements": [
+        {
+          "old": "const char *mode = getenv(\"DM_PAD_PS_CONFIRM\"), *letters = getenv(\"DM_PAD_LETTERS\");",
+          "new": "const char *mode = getenv(\"DM_PAD_PS_CONFIRM\");"
+        },
+        {
+          "old": "(!map || !*map) && (!letters || !*letters) &&",
+          "new": "(!map || !*map) && !dm_pad_letters() &&"
+        }
+      ]
+    }
+  ]
+}

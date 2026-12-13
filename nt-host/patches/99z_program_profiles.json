@@ -1,0 +1,10 @@
+{
+  "file": "scripts/build_ipa_from_nsp.py",
+  "description": "Exclude the stale provisional collection root from registered multi-program children and shader tools.",
+  "replacements": [
+    {
+      "old": "    g, provisional, shadowed = None if force else gamemod.by_title(app, own), False, False\n",
+      "new": "    g, provisional, shadowed = None if force else gamemod.by_title(app, own), False, False\n    if g and g.get('programs', '') and env.get('DM_GAMES_DIR'):\n        # A previous provisional collection put its children under program 0's profile root.\n        # Exclude that root from child lookup and downstream tools just as by_title did for the parent.\n        roots = [d for d in env['DM_GAMES_DIR'].split(os.pathsep) if d and Path(d).resolve() not in own]\n        os.environ['DM_GAMES_DIR'] = env['DM_GAMES_DIR'] = os.pathsep.join(roots)\n"
+    }
+  ]
+}

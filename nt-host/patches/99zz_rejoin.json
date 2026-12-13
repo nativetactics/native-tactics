@@ -1,0 +1,63 @@
+{
+  "description": "Suspend GameController motion with pad input and reject retired callbacks after reattachment.",
+  "additional_files": [
+    {
+      "file": "dm/host/front_mac.m",
+      "replacements": [
+        {
+          "old": "    if (nt_text_pad_event(g, YES)) return;",
+          "new": "    if (g_merge && (!g.valueChangedHandler || g.controller.extendedGamepad != g)) return;\n    if (nt_text_pad_event(g, YES)) return;"
+        },
+        {
+          "old": "        if (gone) { if (!jc1_gc_unread(gone)) pad_lights(gone, -1); dm_motion_detach(gone, 0); }",
+          "new": "        if (gone) { gone.extendedGamepad.valueChangedHandler = nil; if (!jc1_gc_unread(gone)) pad_lights(gone, -1); dm_motion_detach(gone, 0); }"
+        },
+        {
+          "old": "if (!any) { if (!g_hidpads && !g_gippads && !g_jc1_pads && !dm_switch2_pads()) dm_pad_set(0, 0, 0, 0, 0);",
+          "new": "if (!any) { if (!g_hidpads && !g_gippads && !g_jc1_pads && !dm_switch2_pads()) nt_lego_mac_detach_pad(0);"
+        },
+        {
+          "old": "            dm_motion_attach(c, 0);   // every controller",
+          "new": "            if (g_in.pad_on) dm_motion_attach(c, 0);   // every controller"
+        },
+        {
+          "old": "        dm_motion_attach(c, p);\n        npad_name",
+          "new": "        if (g_in.pad_on) dm_motion_attach(c, p);\n        npad_name"
+        },
+        {
+          "old": "static void input_apply(front_mac_input_diff d) {",
+          "new": "// Mirror GC pad routing for gyroscopes. A background connection owns its\n// player slot but starts a fresh sensor stream only when pads resume.\nstatic void pads_gc_motion_active(int on) {\n    if (g_merge) {\n        for (GCController *c in GCController.controllers) if (c.extendedGamepad && !jc1_gc_unread(c)) {\n            if (on) dm_motion_attach(c, 0); else dm_motion_detach(c, 0);\n        }\n    } else for (int p = 0; p < DM_PLAYERS; p++) if (g_held[p]) {\n        if (on) dm_motion_attach(g_held[p], p); else dm_motion_detach(g_held[p], p);\n    }\n}\nstatic void input_apply(front_mac_input_diff d) {"
+        },
+        {
+          "old": "        dm_motion_pro_active(0); hidpad_motion_clear();",
+          "new": "        pads_gc_motion_active(0); dm_motion_pro_active(0); hidpad_motion_clear();"
+        },
+        {
+          "old": "        dm_motion_pro_active(1);\n",
+          "new": "        pads_gc_motion_active(1); dm_motion_pro_active(1);\n"
+        }
+      ]
+    },
+    {
+      "file": "dm/host/motion_apple.h",
+      "replacements": [
+        {
+          "old": "#include \"dm_input.h\"",
+          "new": "#include \"dm_input.h\"\n#import <objc/runtime.h>\n\n// A delegate block already queued by GameController can run after detach,\n// even across a reattach of the same object. Only its current owner may publish.\nstatic char dm_motion_owner_key;"
+        },
+        {
+          "old": "    dm_motion_clear(player);   // another controller takes the player: its stream and learned gyro offset start again (hle_hid.c)\n    GCMotion *mo = c.motion;\n    if (!mo || !mo.hasRotationRate) return;",
+          "new": "    GCMotion *mo = c.motion;\n    if (!mo || !mo.hasRotationRate) { dm_motion_clear(player); return; }\n    NSObject *owner = [NSObject new];\n    @synchronized (mo) {\n        objc_setAssociatedObject(mo, &dm_motion_owner_key, owner, OBJC_ASSOCIATION_RETAIN_NONATOMIC);\n        dm_motion_clear(player);\n    }"
+        },
+        {
+          "old": "        dm_motion_set(player, acc, rot);",
+          "new": "        @synchronized (m) {\n            if (objc_getAssociatedObject(m, &dm_motion_owner_key) == owner) dm_motion_set(player, acc, rot);\n        }"
+        },
+        {
+          "old": "    if (mo) { mo.valueChangedHandler = nil; if (mo.sensorsRequireManualActivation) mo.sensorsActive = NO; }",
+          "new": "    if (mo) {\n        @synchronized (mo) { objc_setAssociatedObject(mo, &dm_motion_owner_key, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }\n        mo.valueChangedHandler = nil;\n        if (mo.sensorsRequireManualActivation) mo.sensorsActive = NO;\n    }"
+        }
+      ]
+    }
+  ]
+}

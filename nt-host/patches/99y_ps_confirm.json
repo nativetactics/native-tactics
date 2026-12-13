@@ -1,0 +1,18 @@
+{
+  "file": "dm/host/front_mac.m",
+  "description": "DM_PAD_PS_CONFIRM=1 opts into Sony bottom confirm per GameController. Preserve explicit layouts and games with special prompts.",
+  "replacements": [
+    {
+      "old": "static uint64_t pad_gc_buttons(GCExtendedGamepad *g) {",
+      "new": "// Opt in per launch. Keep games with title-specific PS prompts and AB handling\n// positional. An explicit global map (including an identity map) always wins.\nstatic bool nt_gc_ps_confirm;\nstatic void nt_gc_configure_confirm(const char *title, const char *map) {\n    const char *mode = getenv(\"DM_PAD_PS_CONFIRM\"), *letters = getenv(\"DM_PAD_LETTERS\");\n    nt_gc_ps_confirm = mode && !strcmp(mode, \"1\") && (!map || !*map) && (!letters || !*letters) &&\n        strcmp(title, NT_RDR_TITLE_ID) && strcmp(title, \"010085500130A000\") && !nt_naruto_is_title(title);\n}\nstatic uint64_t pad_gc_buttons(GCExtendedGamepad *g) {"
+    },
+    {
+      "old": "    uint64_t m = dm_pad_face(g);   // by position, a Nintendo pad by its labels",
+      "new": "    uint64_t m = dm_pad_face(g);   // by position, a Nintendo pad by its labels\n    if (nt_gc_ps_confirm && nt_rdr_prompts_is_sony(g.controller)) {\n        m &= ~(DM_BTN_A | DM_BTN_B);\n        if (g.buttonA.isPressed) m |= DM_BTN_A;\n        if (g.buttonB.isPressed) m |= DM_BTN_B;\n    }"
+    },
+    {
+      "old": "    const char *km = getenv(\"DM_KEYMAP\"), *pm = getenv(\"DM_PAD_MAP\");",
+      "new": "    const char *km = getenv(\"DM_KEYMAP\"), *pm = getenv(\"DM_PAD_MAP\");\n    nt_gc_configure_confirm(DM_GAME_ID, pm);"
+    }
+  ]
+}

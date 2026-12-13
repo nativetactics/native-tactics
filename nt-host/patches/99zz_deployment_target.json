@@ -1,0 +1,10 @@
+{
+  "file": "dm/gfx/tools/dmsh_chain.py",
+  "description": "Read one active MACOS_MIN for Metal. Ignore commented targets and fail early on ambiguous build settings.",
+  "replacements": [
+    {
+      "old": "def mac_min():\n    with open(os.path.join(GFX, '../mac/min_os.mk')) as f: return f.read().split('MACOS_MIN := ')[1].split()[0]\n",
+      "new": "def mac_min():\n    import re\n    source = (Path(GFX).parent / 'mac/min_os.mk').read_text()\n    values = []\n    for line in source.splitlines():\n        code = line.partition('#')[0].strip()\n        match = re.fullmatch(r'MACOS_MIN\\s*:=\\s*([1-9][0-9]{0,2}(?:\\.[0-9]{1,3}){0,2})', code)\n        if match:\n            values.append(match[1])\n        elif re.match(r'MACOS_MIN\\b', code):\n            raise ValueError('invalid MACOS_MIN in dm/mac/min_os.mk')\n    if len(values) != 1:\n        raise ValueError('expected one MACOS_MIN in dm/mac/min_os.mk')\n    return values[0]\n"
+    }
+  ]
+}

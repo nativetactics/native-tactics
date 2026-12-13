@@ -1,0 +1,54 @@
+{
+  "file": "dm/host/front_mac.m",
+  "description": "Decide press-to-join, reassignment holds and merged rumble from effective buttons on GameController, HID, GIP and original Joy-Con. Preserve raw masks for pad_set.",
+  "replacements": [
+    {
+      "old": "    uint64_t m = pad_gc_buttons(g);",
+      "new": "    // Only mapped buttons may claim a slot or move the rumble sink.\n    // pad_set needs the original mask so it can apply the mapping exactly once.\n    uint64_t m = pad_gc_buttons(g);"
+    },
+    {
+      "old": "pad_slot_ready(&g_slots, (__bridge const void *)c, m)",
+      "new": "pad_slot_ready(&g_slots, (__bridge const void *)c, pad_map_apply(&g_padmap, m))"
+    },
+    {
+      "old": "pad_slot_ready(&g_slots, d, d->st.buttons)",
+      "new": "pad_slot_ready(&g_slots, d, pad_map_apply(&g_padmap, d->st.buttons))"
+    },
+    {
+      "old": "!hidpad_first_press(d) || !pad_slot_ready(&g_slots, d, m)",
+      "new": "!hidpad_first_press(d) || !pad_slot_ready(&g_slots, d, pad_map_apply(&g_padmap, m))"
+    },
+    {
+      "old": "        if (!pad_slot_ready(&g_slots, d, m)",
+      "new": "        if (!pad_slot_ready(&g_slots, d, pad_map_apply(&g_padmap, m))"
+    },
+    {
+      "old": "if (m) merge_rumble_to(NULL);",
+      "new": "if (g_merge && pad_map_apply(&g_padmap, m)) merge_rumble_to(NULL);"
+    },
+    {
+      "old": "if (m) merge_rumble_to(dm_hidpad_rumble);",
+      "new": "if (pad_map_apply(&g_padmap, m)) merge_rumble_to(dm_hidpad_rumble);"
+    },
+    {
+      "old": "if (m) merge_rumble_to(dm_jc1_rumble);",
+      "new": "if (g_merge && pad_map_apply(&g_padmap, m)) merge_rumble_to(dm_jc1_rumble);"
+    },
+    {
+      "old": "pad_gc_buttons(c.extendedGamepad)) pad_slot_hold_until_release(",
+      "new": "pad_map_apply(&g_padmap, pad_gc_buttons(c.extendedGamepad))) pad_slot_hold_until_release("
+    },
+    {
+      "old": "hidpad_full(d) ? d->pro_m : pad_hid_buttons(&d->st)) pad_slot_hold_until_release(",
+      "new": "pad_map_apply(&g_padmap, hidpad_full(d) ? d->pro_m : pad_hid_buttons(&d->st))) pad_slot_hold_until_release("
+    },
+    {
+      "old": "d->st.buttons) pad_slot_hold_until_release(",
+      "new": "pad_map_apply(&g_padmap, d->st.buttons)) pad_slot_hold_until_release("
+    },
+    {
+      "old": "jc1_pad_state(d, &m, s) && m) pad_slot_hold_until_release(",
+      "new": "jc1_pad_state(d, &m, s) && pad_map_apply(&g_padmap, m)) pad_slot_hold_until_release("
+    }
+  ]
+}

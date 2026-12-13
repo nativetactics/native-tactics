@@ -1,0 +1,35 @@
+{
+  "description": "Bound each NVN translator child independently (DMSH_XLATE_TIMEOUT in seconds, default 600). On translator failure restore the previous shader libraries in the package builder and leave reuse keys invalidated.",
+  "additional_files": [
+    {
+      "file": "dm/gfx/tools/dmsh_pch.py",
+      "replacements": [
+        {
+          "old": "    with _spawn_lock:\n        proc = subprocess.Popen(args, **kwargs)",
+          "new": "    # Bound one translator invocation, never a batch, the build or the Metal compiler.\n    exe = os.fsdecode(args[0])\n    guarded = timeout is None and (os.path.basename(exe) in ('dmsh_xlate', 'spirv-cross')\n                                   or exe in (os.environ.get('XLATE'), os.environ.get('SPIRV_CROSS')))\n    if guarded:\n        try:\n            timeout = float(os.environ.get('DMSH_XLATE_TIMEOUT', '600'))\n            if not 0 < timeout <= 86400: raise ValueError\n        except ValueError:\n            raise RuntimeError('[RED] DMSH_XLATE_TIMEOUT must be positive seconds, at most 86400') from None\n    with _spawn_lock:\n        proc = subprocess.Popen(args, **kwargs)"
+        },
+        {
+          "old": "            proc.wait()\n            raise\n        except BaseException:",
+          "new": "            proc.wait()\n            if guarded:\n                raise RuntimeError(f'[RED] {os.path.basename(exe)} timed out after {timeout:g}s (DMSH_XLATE_TIMEOUT)') from None\n            raise\n        except BaseException:"
+        }
+      ]
+    },
+    {
+      "file": "scripts/build_ipa_from_nsp.py",
+      "replacements": [
+        {
+          "old": "def build_shaders(py, repo, sh, xlate, env, logs, g, pkg_key=None, mac=False, seen=None, pull=None):",
+          "new": "@contextlib.contextmanager\ndef _replace_shader_outputs(sh, outputs):\n    \"\"\"Hide old outputs from a full rebuild. Keep their bytes until the child and its output checks succeed.\"\"\"\n    pending = Path(tempfile.mkdtemp(prefix='.shader-rebuild-', dir=sh))\n    saved = []\n    try:\n        for i, path in enumerate(outputs):\n            old = pending / str(i)\n            if os.path.lexists(path): os.replace(path, old)\n            saved.append((path, old))\n        yield\n    except BaseException:\n        # A failed restore must leave its backup on disk.\n        for path, old in reversed(saved):\n            if os.path.lexists(path): os.replace(path, old.with_suffix('.failed'))\n            if os.path.lexists(old): os.replace(old, path)\n        shutil.rmtree(pending, ignore_errors=True)\n        raise\n    else:\n        shutil.rmtree(pending, ignore_errors=True)\n\n\ndef build_shaders(py, repo, sh, xlate, env, logs, g, pkg_key=None, mac=False, seen=None, pull=None):"
+        },
+        {
+          "old": "    if seen: rmtree(out)   # what a run leaves is what it built; its keys are in partial-keys.txt\n",
+          "new": ""
+        },
+        {
+          "old": "    if not seen:   # the run's folder replaces the library: a stopped build keeps no old shaders under the same chain, as dmsh_build.py removes a folder's\n        shader_lib.remove_image(sh / 'cache' / f'b-{chain}')\n        if not mac: shader_lib.remove_image(ios / f'b-{chain}')\n    run([py, repo / 'dm/gfx/tools/own_compilers.py', sh / 'pkg', out if seen else sh / 'cache', *(seen or ())], log, env=benv)\n    PROG.watch(None)\n    if not seen and not chain_tables(py, repo, sh, env, logs, g, chain): raise BuildError(f'no stamped Mac shader outputs in {sh / \"cache\" / f\"b-{chain}\"} (inputs.tsv): dmsh_build.py did not finish a full build')\n    what = 'Mac' if mac else 'iOS'\n    n = sum(1 for _ in shader_lib.view(libs).glob('*_b.metallib')) if shader_lib.exists(libs) else 0   # the image dmsh_build.py writes (a folder from an older chain)\n    if n == 0: raise BuildError(f'no {what} shader libraries in {libs}')\n",
+          "new": "    outputs = [out] if seen else []\n    if not seen:\n        for target in ([cache] if mac else [cache, ios]):\n            lib = target / f'b-{chain}'\n            outputs.extend((lib, Path(shader_lib.image_of(lib)), Path(shader_lib.image_of(lib) + '.part')))\n    with _replace_shader_outputs(sh, outputs):\n        run([py, repo / 'dm/gfx/tools/own_compilers.py', sh / 'pkg', out if seen else sh / 'cache', *(seen or ())], log, env=benv)\n        PROG.watch(None)\n        if not seen and not chain_tables(py, repo, sh, env, logs, g, chain): raise BuildError(f'no stamped Mac shader outputs in {sh / \"cache\" / f\"b-{chain}\"} (inputs.tsv): dmsh_build.py did not finish a full build')\n        what = 'Mac' if mac else 'iOS'\n        n = sum(1 for _ in shader_lib.view(libs).glob('*_b.metallib')) if shader_lib.exists(libs) else 0   # the image dmsh_build.py writes (a folder from an older chain)\n        if n == 0: raise BuildError(f'no {what} shader libraries in {libs}')\n"
+        }
+      ]
+    }
+  ]
+}

@@ -2,10 +2,47 @@ import Foundation
 import AppKit
 import Darwin
 import SaveArchive
+import CryptoKit
 
 /// Safe import/export of game saves (folder or .zip from Switch / JKSV / Checkpoint / Ryujinx)
 /// with automatic backup of any existing local save before overwriting.
 enum SaveTransfer {
+    // Slots share the same parent. Keep a stable per-directory tag on new
+    // backup names. Never infer ownership of unlabelled legacy directories.
+    static func backupTag(_ save: URL) -> String {
+        SHA256.hash(data: Data(save.lastPathComponent.utf8)).prefix(16)
+            .map { String(format: "%02x", $0) }.joined()
+    }
+
+    static func backupDates(for save: URL) throws -> [Date] {
+        let parent = save.deletingLastPathComponent().appendingPathComponent("save-backups", isDirectory: true)
+        try CloudGate.noLinks(parent)
+        let children: [URL]
+        do {
+            children = try FileManager.default.contentsOfDirectory(at: parent, includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+        } catch CocoaError.fileReadNoSuchFile { return [] }
+        let end = "-" + backupTag(save)
+        let formatter = backupDateFormatter()
+        return try children.compactMap { url -> Date? in
+            try Task.checkCancellation()
+            let name = url.lastPathComponent
+            guard name.hasSuffix(end),
+                  name.range(of: #"\Abefore-import-[0-9]{8}-[0-9]{6}-[0-9a-f]{6}-[0-9a-f]{32}\z"#, options: .regularExpression) != nil
+            else { return nil }
+            let attrs = try url.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+            guard attrs.isDirectory == true, attrs.isSymbolicLink == false else { return nil }
+            return formatter.date(from: String(name.dropFirst("before-import-".count).prefix(15)))
+        }.sorted(by: >)
+    }
+
+    private static func backupDateFormatter() -> DateFormatter {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "yyyyMMdd-HHmmss"
+        return formatter
+    }
+
     enum TransferError: LocalizedError {
         case unsupportedGame
         case noSavesToExport
@@ -44,6 +81,7 @@ enum SaveTransfer {
     private static let maxFileBytes: Int64 = 64 * 1024 * 1024 // CloudGate.nxPayload already enforces this.
     private static let maxArchiveBytes = maxBytes + 16 * 1024 * 1024 // Allow ZIP headers and compression overhead.
     private static let maxArchiveEntries = 16_384
+    private static let zipRootMarker = ".native-tactics-save-v1"
     private static let ioChunk = 64 * 1024
 
     static func defaultExportFileName(for entry: LibraryEntry) -> String {
@@ -58,9 +96,14 @@ enum SaveTransfer {
     }
 
     static func exportSave(saveDir: URL, to zipURL: URL) throws -> Int {
+        try CloudGate.noLinks(saveDir)
+        try CloudGate.noLinks(zipURL)
         guard fm.fileExists(atPath: saveDir.path) else { throw TransferError.noSavesToExport }
         let files = try collectRegularFiles(in: saveDir)
         guard !files.isEmpty else { throw TransferError.noSavesToExport }
+        var markerInfo = stat()
+        guard lstat(saveDir.appendingPathComponent(zipRootMarker).path, &markerInfo) != 0,
+              errno == ENOENT else { throw TransferError.unsafeFile(zipRootMarker) }
         var total: Int64 = 0
         for item in files {
             var st = stat()
@@ -89,12 +132,24 @@ enum SaveTransfer {
             throw TransferError.archiveFailed
         }
 
+        // Record that the ZIP root is the actual game save layout.
+        try Data().write(to: stageDir.appendingPathComponent(zipRootMarker))
+        let addMarker = Process()
+        addMarker.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
+        addMarker.currentDirectoryURL = stageDir
+        addMarker.arguments = ["-q", "-g", stageZip.path, zipRootMarker]
+        try addMarker.run()
+        addMarker.waitUntilExit()
+        guard addMarker.terminationStatus == 0 else { throw TransferError.archiveFailed }
+
+        try CloudGate.noLinks(zipURL)
         guard Darwin.rename(stageZip.path, zipURL.path) == 0 else { throw posixError() }
         return files.count
     }
 
     static func importSave(from sourceURL: URL, into saveDir: URL, entry: LibraryEntry? = nil,
-                           byteLimit: Int64 = maxBytes, beforePublish: (() throws -> Void)? = nil) throws -> (importedFiles: Int, backupURL: URL?) {
+                           byteLimit: Int64 = maxBytes, validatePaths: (([String]) throws -> Void)? = nil,
+                           beforePublish: (() throws -> Void)? = nil) throws -> (importedFiles: Int, backupURL: URL?) {
         func checkGameStopped() throws {
             if CloudSync.running { throw TransferError.gameRunning }
             if let entry, NSRunningApplication.runningApplications(withBundleIdentifier: entry.bundleID)
@@ -103,6 +158,8 @@ enum SaveTransfer {
             }
         }
         try checkGameStopped()
+        // O_NOFOLLOW on the last component does not cover a selected file's ancestors.
+        try CloudGate.noLinks(sourceURL)
         let stageDir = fm.temporaryDirectory.appendingPathComponent("nt-save-import-\(UUID().uuidString)", isDirectory: true)
         defer { try? fm.removeItem(at: stageDir) }
         try SecureStore.privateDir(stageDir)
@@ -121,8 +178,8 @@ enum SaveTransfer {
         case S_IFREG where sourceURL.pathExtension.lowercased() == "zip":
             let unpacked = stageDir.appendingPathComponent("unpacked", isDirectory: true)
             try SecureStore.privateDir(unpacked)
-            try extractZip(sourceURL, to: unpacked, budget: budget)
-            collected = try collectRegularFiles(in: unwrapSingleRootDir(unpacked))
+            let preservesRoot = try extractZip(sourceURL, to: unpacked, budget: budget)
+            collected = try collectRegularFiles(in: preservesRoot ? unpacked : unwrapSingleRootDir(unpacked))
         case S_IFREG:
             // No intermediate unbounded copy for a directly selected save.
             collected = [(sourceURL.lastPathComponent, sourceURL)]
@@ -130,6 +187,7 @@ enum SaveTransfer {
             throw TransferError.unsafeFile(sourceURL.lastPathComponent)
         }
         guard !collected.isEmpty else { throw TransferError.emptySource }
+        try validatePaths?(collected.map(\.relative))
 
         // Build clean replacement folder in stage before touching real saveDir.
         let cleanDir = stageDir.appendingPathComponent("clean", isDirectory: true)
@@ -183,13 +241,12 @@ enum SaveTransfer {
         let workIdentity = try workName.flatMap(directoryIdentity)
         var backupURL: URL? = nil
         if saveIdentity != nil, try !collectRegularFiles(in: saveDir, forBackup: true).isEmpty {
-            let df = DateFormatter()
-            df.dateFormat = "yyyyMMdd-HHmmss"
+            let df = backupDateFormatter()
             let backupsParent = parent.appendingPathComponent("save-backups", isDirectory: true)
             try CloudGate.noLinks(backupsParent)
             try fm.createDirectory(at: backupsParent, withIntermediateDirectories: true)
             let suffix = UUID().uuidString.prefix(6).lowercased()
-            let dstBackup = backupsParent.appendingPathComponent("before-import-\(df.string(from: Date()))-\(suffix)", isDirectory: true)
+            let dstBackup = backupsParent.appendingPathComponent("before-import-\(df.string(from: Date()))-\(suffix)-\(backupTag(saveDir))", isDirectory: true)
             do {
                 try fm.copyItem(at: saveDir, to: dstBackup)
             } catch {
@@ -242,6 +299,7 @@ enum SaveTransfer {
     /// Open and inspect the same descriptor that supplies the data. A growing file still cannot
     /// exceed the budget during reads; a swapped symlink/FIFO cannot be read as a save file.
     private static func openRegular(_ url: URL) throws -> (fd: Int32, size: Int64) {
+        try CloudGate.noLinks(url)
         let fd = open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
         guard fd >= 0 else { throw posixError() }
         var keep = false
@@ -274,7 +332,7 @@ enum SaveTransfer {
 
     /// Extract only regular files/directories. Do not rely on declared sizes: check each
     /// decompressed chunk before writing it, including bytes in subsequently ignored entries.
-    private static func extractZip(_ source: URL, to root: URL, budget: Int64) throws {
+    private static func extractZip(_ source: URL, to root: URL, budget: Int64) throws -> Bool {
         let (fd, size) = try openRegular(source)
         defer { close(fd) }
         guard size <= maxArchiveBytes else { throw TransferError.tooLarge }
@@ -286,6 +344,7 @@ enum SaveTransfer {
 
         var entry: OpaquePointer?
         var count = 0
+        var preservesRoot = false
         var remaining = budget
         var buffer = [UInt8](repeating: 0, count: ioChunk)
         while true {
@@ -293,9 +352,6 @@ enum SaveTransfer {
             if status == 1 { break } // ARCHIVE_EOF
             guard status == 0, let entry, let path = archive_entry_pathname_utf8(entry),
                   let name = String(validatingUTF8: path) else { throw TransferError.archiveFailed }
-            count += 1
-            guard count <= maxArchiveEntries else { throw TransferError.tooLarge }
-
             let kind = archive_entry_filetype(entry)
             let isDir = kind == S_IFDIR
             guard (isDir || kind == S_IFREG), archive_entry_symlink(entry) == nil,
@@ -310,6 +366,13 @@ enum SaveTransfer {
             let dst = parts.reduce(root) { $0.appendingPathComponent(String($1), isDirectory: false) }
             let declared = archive_entry_size(entry)
             guard declared >= 0 else { throw TransferError.archiveFailed }
+            if name == zipRootMarker && !isDir && declared == 0 {
+                guard !preservesRoot else { throw TransferError.unsafeFile(name) }
+                preservesRoot = true
+            } else {
+                count += 1
+                guard count <= maxArchiveEntries else { throw TransferError.tooLarge }
+            }
             if isDir {
                 guard declared == 0 else { throw TransferError.archiveFailed }
                 try fm.createDirectory(at: dst, withIntermediateDirectories: true)
@@ -341,6 +404,7 @@ enum SaveTransfer {
             try handle.close()
         }
         guard count > 0 else { throw TransferError.emptySource }
+        return preservesRoot
     }
 
     /// If a folder/ZIP contains a single top-level wrapper directory (e.g. `010067300059A000/`,

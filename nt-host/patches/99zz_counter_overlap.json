@@ -1,0 +1,51 @@
+{
+  "description": "Preserve later GPU writes overlapping pending CPU visibility and timestamp reports within one submission.",
+  "additional_files": [
+    {
+      "file": "dm/gfx/nvn/nvn_mtl.m",
+      "replacements": [
+        {
+          "old": "uint32_t seg; uint64_t copy_end; } post_op;",
+          "new": "uint32_t seg; uint16_t replaced; uint64_t copy_end; } post_op;"
+        },
+        {
+          "old": "static int pend_add(uint64_t dst, uint64_t n, int kind) {",
+          "new": "static void report_replaced(uint64_t dst, uint64_t n);\nstatic int pend_add(uint64_t dst, uint64_t n, int kind) {\n    // UpdateUB, copy, fill and a known report payload write their entire range.\n    // Transform feedback only declares capacity, not the bytes actually written.\n    if (kind != 4 && g_nhw_sub && n && dst < g_hw_sub_hi && dst + n > g_hw_sub_lo) report_replaced(dst, n);"
+        },
+        {
+          "old": "static post_op *g_post; static size_t g_npost, g_postcap;",
+          "new": "static post_op *g_post; static size_t g_npost, g_postcap;\n// Only the submit thread owns g_post. Earlier CPU reports in this submission\n// must leave a later GPU write intact, including partial timestamp overwrites.\n// Still accumulate every visibility result, even if none of its bytes survives.\nstatic void report_replaced(uint64_t dst, uint64_t n) {\n    uint64_t end = dst + n;\n    for (size_t i = 0; i < g_npost; i++) {\n        post_op *p = &g_post[i];\n        if (p->kind != 2 && !(p->kind == 3 && p->mode == VIS_REPORT)) continue;\n        if (dst >= p->addr + 16 || end <= p->addr) continue;\n        unsigned lo = dst > p->addr ? (unsigned)(dst - p->addr) : 0;\n        unsigned hi = end < p->addr + 16 ? (unsigned)(end - p->addr) : 16;\n        p->replaced |= (uint16_t)((1u << hi) - (1u << lo));\n    }\n}"
+        },
+        {
+          "old": "int shadow = nvn_shadow_arm(addr, 16); sbw_note(addr, 16, SBW_REPORT); hw_note(addr);",
+          "new": "int shadow = nvn_shadow_arm(addr, 16); sbw_note(addr, 16, SBW_REPORT);"
+        },
+        {
+          "old": "    post((post_op){2, NULL, queued, v, addr, ts_type, NULL, g_seg}); ts_clk();",
+          "new": "    hw_note(addr); post((post_op){2, NULL, queued, v, addr, ts_type, NULL, g_seg}); ts_clk();"
+        },
+        {
+          "old": "static inline void post_counter_publish(uint64_t addr, uint64_t counter, uint64_t ts, int queued) {\n    if (!(addr & 7)) {\n        _Atomic uint64_t *dst = (_Atomic uint64_t *)(uintptr_t)addr;\n        if (!queued) atomic_store_explicit(&dst[0], counter, memory_order_relaxed);\n        atomic_store_explicit(&dst[1], ts, memory_order_release);\n    } else {\n        memcpy((void *)(uintptr_t)addr, &counter, sizeof counter);\n        atomic_thread_fence(memory_order_release);\n        memcpy((void *)(uintptr_t)(addr + sizeof counter), &ts, sizeof ts);\n    }\n",
+          "new": "static inline void post_counter_word(uint64_t addr, uint64_t word, uint8_t keep, int publish) {\n    if (keep == 0xff) return;\n    if (!keep && !(addr & 7)) {\n        atomic_store_explicit((_Atomic uint64_t *)(uintptr_t)addr, word, publish ? memory_order_release : memory_order_relaxed);\n    } else if (!(addr & 3) && (keep == 0x0f || keep == 0xf0)) {\n        // A later 32-bit write owns half the word. Do not write it back, even unchanged.\n        unsigned high = keep == 0x0f;\n        atomic_store_explicit((_Atomic uint32_t *)(uintptr_t)(addr + 4 * high), (uint32_t)(word >> (32 * high)),\n                              publish ? memory_order_release : memory_order_relaxed);\n    } else {\n        if (publish) atomic_thread_fence(memory_order_release);\n        uint8_t *dst = (uint8_t *)(uintptr_t)addr;\n        for (unsigned j = 0; j < 8; j++) if (!(keep & (1u << j))) dst[j] = ((const uint8_t *)&word)[j];\n    }\n}\nstatic inline void post_counter_publish(uint64_t addr, uint64_t counter, uint64_t ts, int queued, uint16_t replaced) {\n    if (!queued) post_counter_word(addr, counter, (uint8_t)replaced, 0);\n    post_counter_word(addr + 8, ts, (uint8_t)(replaced >> 8), 1);\n"
+        },
+        {
+          "old": "post_counter_publish(ops[i].addr, g_vis_acc, gpu_ticks(), 0);",
+          "new": "post_counter_publish(ops[i].addr, g_vis_acc, gpu_ticks(), 0, ops[i].replaced);"
+        },
+        {
+          "old": "post_counter_publish(ops[i].addr, (uint64_t)ops[i].v, t, ops[i].mode);",
+          "new": "post_counter_publish(ops[i].addr, (uint64_t)ops[i].v, t, ops[i].mode, ops[i].replaced);"
+        }
+      ]
+    },
+    {
+      "file": "dm/gfx/tests/t_render_counter_overlap.m",
+      "replacements": [
+        {
+          "old": "    P(nvnSyncFinalize)(&split);\n",
+          "new": "    // Mix accumulated visibility, reset, repeated destination and partial timestamp overwrites.\n    {\n        uint64_t *r=(uint64_t *)(memory+EVENT+0x2000), addr=(uintptr_t)r;\n        const uint64_t crossing=0xabcdef1223456789ull;\n        const uint32_t high=0x76543210u;\n        memset(r-2,0xa7,15*8); r[3]=r[5]=r[7]=r[10]=0;\n        const float viewport[]={0,0,W,H};\n        P(nvnCommandBufferBeginRecording)(&command);\n        P(nvnCommandBufferSetRenderTargets)(&command,1,colors,NULL,NULL,NULL);\n        P(nvnCommandBufferSetViewports)(&command,0,1,viewport);\n        P(nvnCommandBufferSetScissor)(&command,0,0,W,H);\n        P(nvnCommandBufferBindProgram)(&command,&stable_red,3);\n        P(nvnCommandBufferResetCounter)(&command,NVN_COUNTER_TYPE_SAMPLES_PASSED);\n        P(nvnCommandBufferDrawArrays)(&command,NVN_DRAW_PRIMITIVE_TRIANGLES,0,3);\n        P(nvnCommandBufferReportCounter)(&command,NVN_COUNTER_TYPE_SAMPLES_PASSED,addr);\n        P(nvnCommandBufferUpdateUniformBuffer)(&command,addr,16,4,8,&crossing);\n        P(nvnCommandBufferUpdateUniformBuffer)(&command,addr,16,12,4,&high);\n        P(nvnCommandBufferDrawArrays)(&command,NVN_DRAW_PRIMITIVE_TRIANGLES,0,3);\n        P(nvnCommandBufferReportCounter)(&command,NVN_COUNTER_TYPE_SAMPLES_PASSED,addr+16);\n        P(nvnCommandBufferResetCounter)(&command,NVN_COUNTER_TYPE_SAMPLES_PASSED);\n        P(nvnCommandBufferReportCounter)(&command,NVN_COUNTER_TYPE_SAMPLES_PASSED,addr+32);\n        P(nvnCommandBufferDrawArrays)(&command,NVN_DRAW_PRIMITIVE_TRIANGLES,0,3);\n        P(nvnCommandBufferReportCounter)(&command,NVN_COUNTER_TYPE_SAMPLES_PASSED,addr+48);\n        P(nvnCommandBufferReportValue)(&command,0x778899aau,addr+48);\n        P(nvnCommandBufferReportValue)(&command,0x1248u,addr+64);\n        P(nvnCommandBufferReportValue)(&command,0x369cu,addr+72);\n        submit(0,P(nvnCommandBufferEndRecording)(&command),&sync);finish(&sync);\n        CHECK(r[0]==(0x2345678900000000ull|W*H)&&r[1]==0x76543210abcdef12ull,\"crossing write preserves samples and replaces both timestamp halves\");\n        CHECK(r[2]==2*W*H&&r[3],\"partial overwrite does not alter accumulated visibility\");\n        CHECK(!r[4]&&r[5],\"reset reports zero with its own timestamp\");\n        CHECK(r[6]==0x778899aau&&r[7],\"later immediate report replaces visibility\");\n        CHECK(r[8]==0x1248u&&r[9]==0x369cu&&r[10],\"later payload replaces the earlier timestamp\");\n        CHECK(r[-2]==0xa7a7a7a7a7a7a7a7ull&&r[-1]==r[-2]&&r[11]==r[-2]&&r[12]==r[-2],\"both 16-byte guards survive\");\n    }\n    // A fixed timestamp makes every untouched byte independently checkable.\n    {\n        const uint64_t value=0x0123456789abcdefull,ts=0xfedcba9876543210ull;\n        unsigned total=0,exact=0;\n        for(int align=0;align<8;align++)for(int queued=0;queued<2;queued++)\n        for(int lo=0;lo<=16;lo++)for(int hi=lo;hi<=16;hi++){\n            uint8_t expected[64],actual[64] __attribute__((aligned(8)));\n            uint8_t *dst=actual+16+align,*ref=expected+16+align;\n            memset(actual,0x5c,sizeof actual);memset(expected,0x5c,sizeof expected);\n            memcpy(ref,&value,8);memcpy(ref+8,&ts,8);\n            if(queued)memcpy(dst,&value,8);\n            memset(ref+lo,0xa7,hi-lo);memset(dst+lo,0xa7,hi-lo);\n            uint16_t keep=(uint16_t)((1u<<hi)-(1u<<lo));\n            post_counter_publish((uintptr_t)dst,value,ts,queued,keep);\n            total++;exact+=!memcmp(expected,actual,sizeof actual);\n        }\n        printf(\"fixed timestamp: %u/%u exact records with guards\\n\",exact,total);\n        CHECK(exact==total&&total==2448,\"fixed timestamp and payload, eight alignments and all contiguous overlaps\");\n    }\n    P(nvnSyncFinalize)(&split);\n"
+        }
+      ]
+    }
+  ]
+}

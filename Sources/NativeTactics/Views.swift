@@ -68,18 +68,28 @@ struct StatusChip: View {
 
 /// Later launches open the shelf; the existing build form is one click away.
 struct LibraryView: View {
+    @State private var showDiskUsage = false
     @ObservedObject var m: WizardModel
     var body: some View {
         Group {
             if m.showingBuild {
                 HSplitView {
                     GameView(m: m).padding(20).frame(minWidth: 380, maxHeight: .infinity, alignment: .topLeading)
-                    ScrollView {
-                        BuildView(m: m).padding(20).frame(maxWidth: .infinity, alignment: .topLeading)
+                    ScrollViewReader { panel in
+                        ScrollView {
+                            BuildView(m: m).padding(20).frame(maxWidth: .infinity, alignment: .topLeading)
+                        }
+                        .onChange(of: m.showBuildLog) { _, open in
+                            if open { panel.scrollTo("build-log", anchor: .bottom) }
+                        }
+                        .onChange(of: m.building) { _, active in
+                            if !active && m.showBuildLog { panel.scrollTo("build-log", anchor: .bottom) }
+                        }
                     }.frame(minWidth: 380, maxHeight: .infinity, alignment: .topLeading)
                 }
             } else {
                 LibraryShelf(store: m.library) { m.showingBuild = true }
+                    .background { DiskUsageShortcut { showDiskUsage = true }.frame(width: 0, height: 0) }
             }
         }
         .navigationTitle(m.showingBuild ? L.t("Build new game", "Собрать новую игру") : "Native Tactics")
@@ -97,9 +107,11 @@ struct LibraryView: View {
                         Button { LibraryShelf.openAddAppPanel(store: m.library) } label: {
                             Label(L.t("Add app…", "Добавить приложение…"), systemImage: "plus")
                         }
-                        Button { m.library.scan() } label: {
-                            Label(L.t("Rescan", "Найти игры"), systemImage: "arrow.clockwise")
+                        ShelfFolderMenu(store: m.library)
+                        Button { showDiskUsage = true } label: {
+                            Label(L.t("Disk usage…", "Место на диске…"), systemImage: "internaldrive")
                         }
+                        .keyboardShortcut("d", modifiers: [.command, .shift])
                         if !m.library.availableCloudProviders.isEmpty {
                             let allProvs = m.library.availableCloudProviders
                             let allPending = m.library.pendingUploadCandidates(for: allProvs).count
@@ -145,6 +157,12 @@ struct LibraryView: View {
                     }
                     .help(L.t("Add app, rescan, or show hidden games", "Добавить приложение, найти игры или показать скрытые"))
 
+                    Button { m.library.refreshLocalShelf() } label: {
+                        Label(L.t("Rescan", "Найти игры"), systemImage: "arrow.clockwise")
+                    }
+                    .keyboardShortcut("r", modifiers: .command)
+                    .help(L.t("Rescan local games (⌘R)", "Найти игры на этом Mac (⌘R)"))
+
                     Button { RemoteWindow.show() } label: {
                         Label(L.t("Join", "Присоединиться"), systemImage: "network")
                     }
@@ -168,12 +186,39 @@ struct LibraryView: View {
             }
         }
         .frame(minWidth: 560, minHeight: 380)
+        .sheet(isPresented: $showDiskUsage) {
+            VStack(alignment: .leading, spacing: 16) {
+                Text(L.t("Disk usage", "Место на диске")).font(.headline)
+                ManagedStorageView(root: m.workDirRoot, autoScan: true)
+                HStack {
+                    Spacer()
+                    Button(L.t("Close", "Закрыть")) { showDiskUsage = false }
+                        .keyboardShortcut(.cancelAction)
+                }
+            }.frame(width: 440).padding(20)
+        }
         .onAppear { m.library.scanIfNeeded() }
         .sheet(isPresented: $m.showSettings) {
             SettingsView(wizard: m, isSheet: true)
                 .frame(width: 660, height: 540)
         }
     }
+}
+
+// A closed toolbar menu does not register its shortcuts with the window.
+private struct DiskUsageShortcut: NSViewRepresentable {
+    let open: () -> Void
+    final class KeyView: NSView {
+        var open: (() -> Void)?
+        override func performKeyEquivalent(with event: NSEvent) -> Bool {
+            guard event.modifierFlags.intersection([.command, .shift, .option, .control]) == [.command, .shift],
+                  event.charactersIgnoringModifiers?.lowercased() == "d", let open else { return false }
+            open()
+            return true
+        }
+    }
+    func makeNSView(context: Context) -> KeyView { KeyView() }
+    func updateNSView(_ view: KeyView, context: Context) { view.open = open }
 }
 
 /// Settings pane: replace / re-validate keys and firmware, or reset (removes only the stored copies).
@@ -679,6 +724,11 @@ struct MetalNoticeView: View {
                         }
                         if m.metalInstalling || m.metalProgress != nil {
                             if let p = m.metalProgress { ProgressView(value: p) } else { ProgressView().progressViewStyle(.linear) }
+                            if m.metalInstalling && m.metalProgress == nil && m.metalWatch.showNotice {
+                                Text(L.t("Xcode has not reported download progress for a minute. You can wait or check Metal Toolchain in Xcode → Settings → Components.",
+                                         "За минуту Xcode не сообщил о ходе загрузки. Можно подождать или проверить Metal Toolchain в Xcode → Настройки → Компоненты."))
+                                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                            }
                             if let l = m.metalLog.last { Text(l).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle) }
                         }
                         if let r = m.metalResult, r != 0 {
@@ -757,6 +807,9 @@ struct WorkFolderRow: View {
             }
             if m.workDirRoot != Paths.defaultWorkDirRoot.path {
                 Button(L.build("Use Default", "По умолчанию")) { select(nil) }.controlSize(.small)
+            }
+            if !m.building {
+                ManagedStorageView(root: m.workDirRoot).id(m.workDirRoot)
             }
         }
         .disabled(m.building)
@@ -1083,7 +1136,8 @@ struct BuildView: View {
                     }
                 }
             }
-            if ProcessInfo.processInfo.operatingSystemVersion.majorVersion < 26 {
+            if !ProcessInfo.processInfo.isOperatingSystemAtLeast(
+                OperatingSystemVersion(majorVersion: 26, minorVersion: 6, patchVersion: 0)) {
                 Label(L.t("This Mac runs macOS \(ProcessInfo.processInfo.operatingSystemVersion.majorVersion). The launcher works here, but building and playing game apps needs macOS 26 or later (Metal 4). The nxnative engine also needs macOS 26.6+ and Xcode 27.2.",
                           "На этом Mac macOS \(ProcessInfo.processInfo.operatingSystemVersion.majorVersion). Лаунчер здесь работает, но для сборки и запуска игр нужна macOS 26 или новее (Metal 4). Движку nxnative также нужны macOS 26.6+ и Xcode 27.2."),
                       systemImage: "exclamationmark.triangle.fill")
@@ -1091,6 +1145,9 @@ struct BuildView: View {
             }
             if m.building || m.progress > 0 {
                 ProgressView(value: m.progress).progressViewStyle(.linear)
+                if m.building && (!m.progressDetails.stage.isEmpty || m.progressDetails.cacheChange != nil) {
+                    BuildProgressDetails(progress: m.progressDetails)
+                }
             }
             if let r = m.result, r != 0 {
                 Label(L.t("Build failed (exit \(r)). See the build log below.", "Сборка не удалась (код \(r)). Подробности — в журнале ниже."), systemImage: "xmark.octagon.fill").foregroundStyle(.red)
@@ -1101,6 +1158,10 @@ struct BuildView: View {
             if m.result == 0 {
                 Label(L.t("Ready — your native app is built", "Готово — нативное приложение собрано"), systemImage: "checkmark.seal.fill")
                     .font(.headline).foregroundStyle(.green)
+                if let warning = m.versionWarning {
+                    Label(warning.text, systemImage: "exclamationmark.triangle.fill")
+                        .font(.callout).foregroundStyle(.orange).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                }
             }
             if !m.log.isEmpty || m.logURL != nil {
                 HStack {
@@ -1128,6 +1189,7 @@ struct BuildView: View {
                         .onChange(of: m.logRevision) { _, _ in if !m.log.isEmpty { sv.scrollTo("logbody", anchor: .bottom) } }
                     }
                 }
+                .id("build-log")
             }
             if m.metal?.ok == false { MetalNoticeView(m: m, compact: true) }
         }
@@ -1357,5 +1419,31 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
+    }
+}
+
+private struct ShelfFolderMenu: View {
+    @ObservedObject var store: LibraryStore
+    var body: some View {
+        Menu {
+            Button(L.t("Choose a local folder…", "Выбрать локальную папку…")) {
+                let panel = NSOpenPanel()
+                panel.canChooseDirectories = true
+                panel.canChooseFiles = false
+                panel.allowsMultipleSelection = false
+                panel.resolvesAliases = false
+                if panel.runModal() == .OK { store.changeWatch(panel.url) }
+            }
+            if !store.watchedFolders.isEmpty {
+                Divider()
+                ForEach(store.watchedFolders, id: \.self) { path in
+                    Button { store.changeWatch(nil, remove: path) } label: {
+                        Label(L.t("Stop watching", "Прекратить наблюдение") + " · " + path, systemImage: "minus.circle")
+                    }
+                }
+            }
+        } label: {
+            Label(L.t("Watch game folders", "Следить за папками игр"), systemImage: "folder.badge.gearshape")
+        }
     }
 }

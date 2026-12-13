@@ -116,3 +116,38 @@ struct MetalToolchain: Equatable {
         return p.terminationStatus == 0 ? String(data: d, encoding: .utf8) : nil
     }
 }
+
+/// xcodebuild can leave the component download indeterminate for several minutes.
+/// Delayed events are scoped to one download, even if a later attempt is running.
+struct MetalDownloadWatch {
+    static let delay: TimeInterval = 60
+    private var attempt: UUID?
+    private var deadline: TimeInterval?
+    private(set) var showNotice = false
+
+    mutating func begin(now: TimeInterval) -> UUID {
+        let id = UUID()
+        attempt = id
+        deadline = now + Self.delay
+        showNotice = false
+        return id
+    }
+
+    mutating func check(_ id: UUID, now: TimeInterval) {
+        guard id == attempt, let deadline, now >= deadline else { return }
+        showNotice = true
+    }
+
+    mutating func progress(_ id: UUID, percent: Double?) -> Bool {
+        guard id == attempt else { return false }
+        if percent != nil { deadline = nil; showNotice = false }
+        return true
+    }
+
+    mutating func end(_ id: UUID) {
+        guard id == attempt else { return }
+        attempt = nil
+        deadline = nil
+        showNotice = false
+    }
+}

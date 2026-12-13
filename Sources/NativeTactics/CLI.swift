@@ -113,7 +113,13 @@ enum CLI {
             say("usage: NativeTactics --cli (--base game.nsp|.nup | --game-folder DIR) [--update u.nsp] [--dlc d.nsp]... --out DIR [--keys prod.keys] [--engine nxnative|macnativegames] [--firmware DIR]\n" +
                 "       (keys/firmware once: NativeTactics --cli --setup-keys prod.keys --setup-firmware DIR; Switch 2 .nup/dump: keys optional with --engine nxnative)"); return 64
         }
-        let keysOptionalInput = NxNativeInput.keysOptional(base)
+        dlc = PackageIdentity.unique(dlc)
+        let inputKind = NxNativeInput.kind(base)
+        if let message = NxNativeInput.engineProblem(inputKind, preferred: o["engine"]) {
+            say(message)
+            return 67
+        }
+        let keysOptionalInput = inputKind != .switch1
         let mt = MetalToolchain.detect()
         say("[env] " + mt.label + (mt.developerDir.map { " (\($0))" } ?? " — " + mt.detail))
         if !mt.ok {
@@ -203,6 +209,7 @@ enum CLI {
             say(L.t("ERROR: engine '\(pref)' is unknown or unavailable", "ОШИБКА: движок '\(pref)' неизвестен или недоступен"))
             return 67
         }
+        if case .missingRoute = compat { return 67 }
         // Persist override only after a successful compat that uses that checkout.
         if let ep = pendingEnginePath, let id = compat.engine?.id, reg.engine(id: id)?.available(at: ep) == true {
             Prefs.setEnginePath(id, ep)

@@ -1,0 +1,18 @@
+{
+  "description": "Invalidate LEGO City's macOS rewrite when its PC post-processing changes.",
+  "additional_files": [
+    {
+      "file": "scripts/build_ipa_from_nsp.py",
+      "replacements": [
+        {
+          "old": "    if pack_lego_pc:\n        key = fingerprint(key, 'lego-macos-pc-input')\n",
+          "new": "    if pack_lego_pc:\n        pc_profile = repo / 'dm/games/010085500130A000/patches.py'\n        key = fingerprint(key, 'lego-macos-pc-input', ('files', [Path(__file__), pc_profile]))\n"
+        },
+        {
+          "old": "        profile = repo / 'dm/games/010085500130A000/patches.py'\n        try:\n            if run_path(str(profile))['pack_mac_pc_main'](tmp / 'main.patched.bin'):\n",
+          "new": "        try:\n            if run_path(str(pc_profile))['pack_mac_pc_main'](tmp / 'main.patched.bin'):\n"
+        }
+      ]
+    }
+  ]
+}

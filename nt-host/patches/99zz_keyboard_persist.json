@@ -1,0 +1,41 @@
+{
+  "file": "dm/ios/Sources/LauncherSettings.swift",
+  "replacements": [
+    {
+      "old": "    private var clearPadPrefsOnApply = false",
+      "new": "    private var clearPadPrefsOnApply = false\n\n    // A reduced Mac menu may lack \"each\". Its fallback applies to this launch\n    // only, unless the player edits the keyboard row or resets the settings.\n    private var keepUnavailableEach = false\n\n    func setFromMenu(_ s: Setting, _ v: String) {\n        if s.env == \"DM_KBD_PLAYER\" { keepUnavailableEach = false }\n        values[s.env] = v\n    }"
+    },
+    {
+      "old": "                    if s.accepts(saved) {\n                        values[s.env] = saved\n                    } else {",
+      "new": "                    if s.accepts(saved) {\n                        values[s.env] = saved\n                    } else {\n                        #if os(macOS)\n                        if s.env == \"DM_KBD_PLAYER\", s.kind == \"choice\", saved == \"each\" { keepUnavailableEach = true }\n                        #endif"
+    },
+    {
+      "old": "    func reset() {",
+      "new": "    func reset() {\n        keepUnavailableEach = false"
+    },
+    {
+      "old": "            if persist { store(s, v) }",
+      "new": "            if persist && !(keepUnavailableEach && s.env == \"DM_KBD_PLAYER\" && s.isDefault(v)) { store(s, v) }"
+    },
+    {
+      "old": "        values[s.env] = v; store(s, v);",
+      "new": "        setFromMenu(s, v); store(s, v);"
+    }
+  ],
+  "description": "Keep a saved per-keyboard mode when a reduced Mac menu applies a fallback on Play. An explicit keyboard choice or Reset still takes effect.",
+  "additional_files": [
+    {
+      "file": "dm/ios/Sources/LauncherRow.swift",
+      "replacements": [
+        {
+          "old": "self.values[s.env] = $0",
+          "new": "self.setFromMenu(s, $0)"
+        },
+        {
+          "old": "m?.values[s.env] = $0",
+          "new": "m?.setFromMenu(s, $0)"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "file": "dm/gfx/nvn/hle_nvn.c",
+  "description": "Bound Darwin timer drift in opt-in paced deterministic measurements without advancing the next deadline.",
+  "replacements": [
+    {
+      "old": "static int g_det_pace = -1;",
+      "new": "// Only deterministic, explicitly paced benchmarks opt in. Darwin may coalesce\n// long waits. Shorten successive waits, then keep the original absolute target.\n// Bound the number of sleeps even on an interrupted or unchanged host clock.\nstatic void nt_det_wait(uint64_t target, int precise) {\n    if (precise) {\n        for (int i = 0; i < 6; ++i) {\n            uint64_t now = now_ns();\n            if (now >= target) return;\n            uint64_t left = target - now;\n            if (left <= 100000) break;\n            sleep_until_ns(target - left / 4);\n        }\n    }\n    sleep_until_ns(target);\n}\nstatic int g_nt_precise;\nstatic int g_det_pace = -1;"
+    },
+    {
+      "old": "    g_det_pace = e && atoi(e) && g_det_step;",
+      "new": "    g_det_pace = e && atoi(e) && g_det_step;\n    const char *exact = getenv(\"NT_BENCH_PRECISE\");\n    g_nt_precise = g_det_pace && exact && !strcmp(exact, \"1\");"
+    },
+    {
+      "old": "                sleep_until_ns(target);\n            }\n            g_det_last = now_ns();",
+      "new": "                nt_det_wait(target, g_nt_precise);\n            }\n            g_det_last = now_ns();"
+    }
+  ]
+}

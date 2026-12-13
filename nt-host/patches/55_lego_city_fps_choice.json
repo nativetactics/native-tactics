@@ -1,0 +1,19 @@
+{
+  "file": "dm/host/main.c",
+  "copy_into": [
+    {
+      "src": "headers/nt_lego_timing.h",
+      "dst": "dm/host/nt_lego_timing.h"
+    }
+  ],
+  "replacements": [
+    {
+      "old": "#include <CoreFoundation/CoreFoundation.h>\n",
+      "new": "#include <CoreFoundation/CoreFoundation.h>\n#include <TargetConditionals.h>\n#include \"nt_lego_timing.h\"\n"
+    },
+    {
+      "old": "int main(int argc, char **argv) {\n    if (argc == 2 && !strcmp(argv[1], \"--check-tables\")) { int dm_check_tables(void); return dm_check_tables(); }   // build-time check of the linked __DATA,swforce table (loader.c)\n",
+      "new": "int main(int argc, char **argv) {\n    if (argc == 2 && !strcmp(argv[1], \"--check-tables\")) { int dm_check_tables(void); return dm_check_tables(); }   // build-time check of the linked __DATA,swforce table (loader.c)\n#if TARGET_OS_OSX\n    if (nt_lego_display_pacing(DM_GAME_ID, getenv(\"DM_FPS_TARGET\"), getenv(\"DM_PRESENT_INTERVAL\")))\n        setenv(\"DM_PRESENT_INTERVAL\", \"display\", 0);\n#endif\n"
+    }
+  ]
+}

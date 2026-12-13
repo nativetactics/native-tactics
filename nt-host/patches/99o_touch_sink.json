@@ -1,0 +1,13 @@
+{
+  "file": "dm/host/tests/t_touch.c",
+  "replacements": [
+    {
+      "old": "void dm_touch_set(const dm_touch *t, int n);",
+      "new": "void dm_touch_set(const dm_touch *t, int n);\n// Observe the optional Mac frontend sink without linking a window into the unit test.\n#if defined(__APPLE__)\n#include <TargetConditionals.h>\n#if TARGET_OS_OSX\nstatic int nt_calls, nt_count;\nstatic dm_touch nt_last;\nvoid nt_lego_pda_submit(const dm_touch *t, int n) {\n    nt_calls++;\n    nt_count = n;\n    if (t && n > 0) nt_last = t[0];\n}\n#endif\n#endif"
+    },
+    {
+      "old": "    printf(\"== %d checks, %d failed ==\\n\", cases, fails);",
+      "new": "#if defined(__APPLE__) && TARGET_OS_OSX\n    {\n        const dm_touch point = { 1, 0.125f, 0.625f };\n        int before = nt_calls;\n        dm_touch_set(&point, 1);\n        int ok = nt_calls == before + 1 && nt_count == 1 && nt_last.id == point.id &&\n                 nt_last.x == point.x && nt_last.y == point.y;\n        dm_touch_set(NULL, 0);\n        ok = ok && nt_calls == before + 2 && nt_count == 0;\n        cases++;\n        if (!ok) { fails++; puts(\"FAIL Mac touch callback did not receive exactly one press and release\"); }\n    }\n#endif\n    printf(\"== %d checks, %d failed ==\\n\", cases, fails);"
+    }
+  ]
+}

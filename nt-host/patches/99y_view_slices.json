@@ -1,0 +1,14 @@
+{
+  "description": "Reject missing registered texture layer ranges before lookup or Metal view creation, including views of views.",
+  "file": "dm/gfx/nvn/nvn_mtl.m",
+  "replacements": [
+    {
+      "old": "        NSUInteger ns = base.textureType == MTLTextureType3D ? 1 : (r.v.set_layers && r.v.nlayers ? r.v.nlayers : base.arrayLength * (base.textureType == MTLTextureTypeCube || base.textureType == MTLTextureTypeCubeArray ? 6 : 1) - s0);",
+      "new": "        // Validate relative to this view's slices before subtracting or walking to its root.\n        NSUInteger available_slices = base.textureType == MTLTextureType3D ? 1 :\n            base.arrayLength * (base.textureType == MTLTextureTypeCube || base.textureType == MTLTextureTypeCubeArray ? 6 : 1);\n        if (s0 >= available_slices) return NULL;\n        NSUInteger ns = base.textureType == MTLTextureType3D ? 1 : (r.v.set_layers && r.v.nlayers ? r.v.nlayers : available_slices - s0);"
+    },
+    {
+      "old": "        vc_key k; memset(&k, 0, sizeof k); k.pf = pf; k.tt = (uint8_t)tt; k.l0 = (uint32_t)l0; k.nl = (uint32_t)nl; k.s0 = (uint32_t)s0; k.ns = (uint32_t)ns;",
+      "new": "        if (s0 >= available_slices || ns > available_slices - s0) return NULL;\n        vc_key k; memset(&k, 0, sizeof k); k.pf = pf; k.tt = (uint8_t)tt; k.l0 = (uint32_t)l0; k.nl = (uint32_t)nl; k.s0 = (uint32_t)s0; k.ns = (uint32_t)ns;"
+    }
+  ]
+}

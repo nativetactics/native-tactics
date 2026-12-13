@@ -1,0 +1,25 @@
+{
+  "file": "dm/gfx/tools/dmsh_build.py",
+  "replacements": [
+    {
+      "old": "def _nt_cache_dir(path):\n    try:\n        os.makedirs(path, exist_ok=True)\n    except FileExistsError:\n        # Remote directory entries can lag a successful mkdir from another client.\n        # Retry ENOENT only. A real file still raises EEXIST, and permission or I/O\n        # errors must be reported directly. No sleep in the common case.\n        import stat, time\n        for delay in (0, .005, .015, .030):\n            if delay:\n                time.sleep(delay)\n            try:\n                mode = os.stat(path).st_mode\n            except FileNotFoundError:\n                continue\n            if stat.S_ISDIR(mode):\n                return\n            break\n        raise",
+      "new": "def _nt_cache_dir(path):\n    # A peer's parent entry may still be missing when mkdir reaches the\n    # child. Once mkdir reports EEXIST, retry only the directory lookup.\n    # Both cases share one 50 ms sleep budget. Surface all other errors.\n    import stat, time\n    delays = (0, .005, .015, .030)\n    conflict = None\n    for attempt, delay in enumerate(delays):\n        if delay:\n            time.sleep(delay)\n        if conflict is None:\n            try:\n                os.makedirs(path, exist_ok=True)\n                return\n            except FileNotFoundError:\n                if not path or attempt + 1 == len(delays):\n                    raise\n                continue\n            except FileExistsError as error:\n                conflict = error\n        try:\n            mode = os.stat(path).st_mode\n        except FileNotFoundError:\n            continue\n        if stat.S_ISDIR(mode):\n            return\n        break\n    raise conflict"
+    }
+  ],
+  "description": "Retry a stale parent entry when creating nested shader cache paths. Apply the same bounded policy to the cache lock.",
+  "additional_files": [
+    {
+      "file": "dm/tools/shader_cache.py",
+      "replacements": [
+        {
+          "old": "def _nt_cache_dir(path):\n    try:\n        os.makedirs(path, exist_ok=True)\n    except FileExistsError:\n        # Remote directory entries can lag a successful mkdir from another client.\n        # Retry ENOENT only. A real file still raises EEXIST, and permission or I/O\n        # errors must be reported directly. No sleep in the common case.\n        import stat, time\n        for delay in (0, .005, .015, .030):\n            if delay:\n                time.sleep(delay)\n            try:\n                mode = os.stat(path).st_mode\n            except FileNotFoundError:\n                continue\n            if stat.S_ISDIR(mode):\n                return\n            break\n        raise",
+          "new": "def _nt_cache_dir(path):\n    # A peer's parent entry may still be missing when mkdir reaches the\n    # child. Once mkdir reports EEXIST, retry only the directory lookup.\n    # Both cases share one 50 ms sleep budget. Surface all other errors.\n    import stat, time\n    delays = (0, .005, .015, .030)\n    conflict = None\n    for attempt, delay in enumerate(delays):\n        if delay:\n            time.sleep(delay)\n        if conflict is None:\n            try:\n                os.makedirs(path, exist_ok=True)\n                return\n            except FileNotFoundError:\n                if not path or attempt + 1 == len(delays):\n                    raise\n                continue\n            except FileExistsError as error:\n                conflict = error\n        try:\n            mode = os.stat(path).st_mode\n        except FileNotFoundError:\n            continue\n        if stat.S_ISDIR(mode):\n            return\n        break\n    raise conflict"
+        },
+        {
+          "old": "    path = Path(path); path.parent.mkdir(parents=True, exist_ok=True)",
+          "new": "    path = Path(path); _nt_cache_dir(path.parent)"
+        }
+      ]
+    }
+  ]
+}

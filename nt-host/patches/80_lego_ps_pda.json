@@ -1,0 +1,13 @@
+{
+  "file": "dm/host/loader.c",
+  "replacements": [
+    {
+      "old": "    switch (nt_lego_ps_apply(raw, sz, DM_GAME_ID, m->name, m->build_id, getenv(\"DM_LEGO_PROMPTS\"))) {",
+      "new": "    const enum NtLegoPsResult lego_ps =\n        nt_lego_ps_apply(raw, sz, DM_GAME_ID, m->name, m->build_id, getenv(\"DM_LEGO_PROMPTS\"));\n    switch (lego_ps) {"
+    },
+    {
+      "old": "    memcpy(m->base, raw, sz); free(raw); install_key_page(m); undo_alias_cuts(m);\n",
+      "new": "    memcpy(m->base, raw, sz); free(raw); install_key_page(m); undo_alias_cuts(m);\n#if TARGET_OS_OSX\n    if (lego_ps == NT_LEGO_PS_OK) {\n        const bool active = m->patch_off == 0x25f0000 && nt_lego_ps_pda_apply(m->base, sz, m->size);\n        LOG(\"LEGO City: PlayStation PDA confirm and back %s\", active ? \"enabled\" : \"left unchanged\");\n    }\n#endif\n"
+    }
+  ]
+}

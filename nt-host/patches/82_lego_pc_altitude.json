@@ -1,0 +1,49 @@
+{
+  "file": "dm/host/input_map.h",
+  "replacements": [
+    {
+      "old": "#define NT_LEGO_PC_SHELL_CONFIRM (UINT64_C(1) << 54)",
+      "new": "#define NT_LEGO_PC_ALTITUDE_DOWN (UINT64_C(1) << 52)\n#define NT_LEGO_PC_ALTITUDE_UP (UINT64_C(1) << 53)\n#define NT_LEGO_PC_ALTITUDE_MASK (NT_LEGO_PC_ALTITUDE_DOWN | NT_LEGO_PC_ALTITUDE_UP)\n#define NT_LEGO_PC_SHELL_CONFIRM (UINT64_C(1) << 54)"
+    }
+  ],
+  "additional_files": [
+    {
+      "file": "dm/host/hle_hid.c",
+      "replacements": [
+        {
+          "old": "static _Atomic uint64_t g_lego_pc_peek[DM_PLAYERS + 1];",
+          "new": "static _Atomic uint64_t g_lego_pc_peek[DM_PLAYERS + 1];\n// Altitude uses held keyboard state only, with no guest button or latch.\nstatic _Atomic uint64_t g_lego_pc_altitude[DM_PLAYERS + 1];\n\nstatic uint64_t nt_lego_pc_store_altitude(int source, uint64_t buttons) {\n    atomic_store(&g_lego_pc_altitude[source], buttons & NT_LEGO_PC_ALTITUDE_MASK);\n    return buttons & ~NT_LEGO_PC_ALTITUDE_MASK;\n}"
+        },
+        {
+          "old": "void dm_input_set(uint64_t buttons, int32_t lx, int32_t ly, int32_t rx, int32_t ry) {\n",
+          "new": "void dm_input_set(uint64_t buttons, int32_t lx, int32_t ly, int32_t rx, int32_t ry) {\n    buttons = nt_lego_pc_store_altitude(0, buttons);\n"
+        },
+        {
+          "old": "void dm_pad_set_player(int p, uint64_t buttons, int32_t lx, int32_t ly, int32_t rx, int32_t ry) {\n    if (p < 0 || p >= DM_PLAYERS) return;\n",
+          "new": "void dm_pad_set_player(int p, uint64_t buttons, int32_t lx, int32_t ly, int32_t rx, int32_t ry) {\n    if (p < 0 || p >= DM_PLAYERS) return;\n    buttons = nt_lego_pc_store_altitude(p + 1, buttons);\n"
+        },
+        {
+          "old": "        for (int p = 0; p <= DM_PLAYERS; ++p) atomic_store(&g_lego_pc_peek[p], 0);\n",
+          "new": "        for (int p = 0; p <= DM_PLAYERS; ++p) {\n            atomic_store(&g_lego_pc_peek[p], 0);\n            atomic_store(&g_lego_pc_altitude[p], 0);\n        }\n"
+        },
+        {
+          "old": "        atomic_store(&g_lego_pc_peek[slot + 1], 0);\n",
+          "new": "        atomic_store(&g_lego_pc_peek[slot + 1], 0);\n        atomic_store(&g_lego_pc_altitude[slot + 1], 0);\n"
+        },
+        {
+          "old": "void dm_input_hold(int on) {\n    if (atomic_exchange(&g_hold, on) == on) return;\n",
+          "new": "uint64_t nt_lego_pc_held_altitude(int player) {\n    if (player < 0 || player >= NT_LEGO_LOCAL_PLAYERS || atomic_load(&g_hold)) return 0;\n    uint64_t held = atomic_load(&g_lego_pc_altitude[player + 1]);\n    if (player == 0) held |= atomic_load(&g_lego_pc_altitude[0]);\n    return held;\n}\n\nvoid dm_input_hold(int on) {\n    if (atomic_exchange(&g_hold, on) == on) return;\n    for (int p = 0; p <= DM_PLAYERS; ++p) atomic_store(&g_lego_pc_altitude[p], 0);\n"
+        }
+      ]
+    },
+    {
+      "file": "dm/host/tests/t_hid.c",
+      "replacements": [
+        {
+          "old": "    test_lego_mode_p2 = NT_LEGO_PC_UNSCOPED;\n    test_lego_mode = NT_LEGO_PC_MENU;\n    test_lego_shell_shortcuts = true;",
+          "new": "    (void)buttons_of(0, STYLE_FULLKEY);  // Consume the preceding test's J edge.\n    dm_input_set(NT_LEGO_PC_ALTITUDE_DOWN | DM_BTN_A, 0, 0, 0, 0);\n    dm_pad_set_player(1, NT_LEGO_PC_ALTITUDE_UP | DM_BTN_X, 0, 0, 0, 0);\n    CHECK(nt_lego_pc_held_altitude(0) == NT_LEGO_PC_ALTITUDE_DOWN, \"LEGO altitude reads only P1 keyboard state\");\n    CHECK(nt_lego_pc_held_altitude(1) == NT_LEGO_PC_ALTITUDE_UP, \"LEGO altitude reads only the P2 slot\");\n    NpadState altitude_p1 = npad_of(0, STYLE_FULLKEY), altitude_p2 = npad_of(1, STYLE_FULLKEY);\n    CHECK(altitude_p1.buttons == DM_BTN_A, \"LEGO altitude never publishes a guest button\");\n    CHECK(altitude_p2.buttons == DM_BTN_X, \"LEGO P2 altitude never publishes a guest button\");\n    dm_input_set(0, 0, 0, 0, 0);\n    CHECK(nt_lego_pc_held_altitude(0) == 0, \"LEGO altitude release has no latch\");\n    dm_input_hold(1);\n    CHECK(nt_lego_pc_held_altitude(1) == 0, \"LEGO altitude suppressed by the foreground applet\");\n    dm_input_hold(0);\n    CHECK(nt_lego_pc_held_altitude(1) == 0, \"LEGO altitude discarded across an applet\");\n    dm_pad_set_player(1, NT_LEGO_PC_ALTITUDE_UP, 0, 0, 0, 0);\n    nt_lego_pc_clear_delivery(1);\n    CHECK(nt_lego_pc_held_altitude(1) == 0, \"LEGO altitude clears when the keyboard slot resets\");\n    dm_pad_set_player(1, 0, 0, 0, 0, 0);\n    (void)buttons_of(0, STYLE_FULLKEY);\n    (void)buttons_of(1, STYLE_FULLKEY);\n    test_lego_mode_p2 = NT_LEGO_PC_UNSCOPED;\n    test_lego_mode = NT_LEGO_PC_MENU;\n    test_lego_shell_shortcuts = true;"
+        }
+      ]
+    }
+  ]
+}

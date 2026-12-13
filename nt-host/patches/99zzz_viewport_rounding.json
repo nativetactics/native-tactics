@@ -1,0 +1,10 @@
+{
+  "file": "dm/gfx/nvn/nvn_mtl.m",
+  "description": "Match the Mac drawable fit to pointer geometry at half-pixel ties, including changes of source resolution.",
+  "replacements": [
+    {
+      "old": "static MTLViewport present_viewport(double pw, double ph, double dw, double dh) {\n",
+      "new": "static MTLViewport present_viewport(double pw, double ph, double dw, double dh) {\n#if TARGET_OS_OSX\n    // The Mac pointer maps through width / height. Use the same operation order\n    // here so half-pixel edges stay fixed when the source resolution changes.\n    pw /= ph;\n    ph = 1.0;\n#endif\n"
+    }
+  ]
+}

@@ -1,0 +1,38 @@
+{
+  "file": "dm/gfx/tools/shader_split.py",
+  "replacements": [
+    {
+      "old": "_OODLE = None\n_OODLE_FIN = None",
+      "new": "class DecoderHostError(SystemExit):\n    \"\"\"No answer from a required service. Never cache this as a damaged input file.\"\"\"\n\n\n_OODLE = None\n_OODLE_FIN = None"
+    },
+    {
+      "old": "if not host or not mods: red('Oodle- or LZ5-compressed game files:",
+      "new": "if not host or not mods: raise DecoderHostError('[RED] Decoder unavailable. Oodle- or LZ5-compressed game files:"
+    },
+    {
+      "old": "        err = tempfile.TemporaryFile()\n        _OODLE = (subprocess.Popen([host, mods], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err, env=dict(os.environ, DM_OODLE_SERVE='1')), err)\n",
+      "new": "        try:\n            err = tempfile.TemporaryFile()\n            try:\n                proc = subprocess.Popen([host, mods], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err, env=dict(os.environ, DM_OODLE_SERVE='1'))\n            except BaseException:\n                err.close()\n                raise\n        except OSError as e:\n            raise DecoderHostError(f'[RED] Decoder unavailable. Could not start the Mac host ({e})') from e\n        _OODLE = (proc, err)\n"
+    },
+    {
+      "old": "        body = p.stdout.read(n)\n        if len(body) == n: return body, False",
+      "new": "        try: body = p.stdout.read(n)\n        except OSError: body = b''\n        if len(body) == n: return body, False"
+    },
+    {
+      "old": "def oodle_red(comp, n) -> NoReturn:\n    red(f'the game\\'s decoder in the Mac host failed on a {len(comp)} → {n} byte stream; ---- host output ----\\n' + oodle_said()[-3000:])\n\ndef oodle(comp, n, *, legacy_lzna=False):\n    s, _ = oodle_ask(comp, n, legacy_lzna=legacy_lzna)\n    if s is None: oodle_red(comp, n)\n",
+      "new": "def oodle_red(comp, n, *, gone=False) -> NoReturn:\n    diagnostic = oodle_said()\n    if gone:\n        reason = 'required decoder unavailable' if 'no streaming decoder to find' in diagnostic else 'decoder host stopped or sent an incomplete reply'\n        raise DecoderHostError(f\"[RED] the game's decoder in the Mac host failed on a {len(comp)} → {n} byte stream ({reason})\\n\" + diagnostic[-3000:])\n    red(f\"the game's decoder in the Mac host failed on a {len(comp)} → {n} byte stream; ---- host output ----\\n\" + diagnostic[-3000:])\n\ndef oodle(comp, n, *, legacy_lzna=False):\n    s, gone = oodle_ask(comp, n, legacy_lzna=legacy_lzna)\n    if s is None: oodle_red(comp, n, gone=gone)\n"
+    },
+    {
+      "old": "if gone and 'no streaming decoder to find' not in oodle_said(): oodle_red(comp, n)",
+      "new": "if gone and 'no streaming decoder to find' not in oodle_said(): oodle_red(comp, n, gone=True)"
+    },
+    {
+      "old": "try: return scan_file_in(args)\n    except (Exception, SystemExit)",
+      "new": "try: return scan_file_in(args)\n    except DecoderHostError: raise\n    except (Exception, SystemExit)"
+    },
+    {
+      "old": "try: ue_inline_shaders(read(), label, out)\n        except (Exception, SystemExit)",
+      "new": "try: ue_inline_shaders(read(), label, out)\n        except DecoderHostError: raise\n        except (Exception, SystemExit)"
+    }
+  ],
+  "description": "Stop the shader split when the decoder host cannot answer. Keep ordinary damaged files and optional probes on the existing path. Candidates 141 and 148."
+}

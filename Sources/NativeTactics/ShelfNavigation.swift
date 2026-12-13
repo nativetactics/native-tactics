@@ -6,6 +6,36 @@ enum ShelfNavDirection: Equatable {
     case left, right, up, down
 }
 
+// Use the shared map only. A per-game choice must never affect another shelf item.
+// The shelf uses GameController labels, with the bottom face button (Cross on PS) as A.
+enum ShelfPadRoutes {
+    private static let names: Set<String> = [
+        "A", "B", "X", "Y", "LS", "RS", "L", "R", "ZL", "ZR", "PLUS", "MINUS", "LEFT", "UP", "RIGHT", "DOWN"
+    ]
+
+    static func parse(_ spec: String) -> [String: String] {
+        guard spec.utf8.count < 1024, !spec.utf8.contains(0) else { return [:] }
+        var result: [String: String] = [:]
+        let trimmed = spec.last == "," ? spec.dropLast() : spec[...]
+        for pair in trimmed.split(separator: ",", omittingEmptySubsequences: false) {
+            let parts = pair.split(separator: "=", omittingEmptySubsequences: false)
+            guard parts.count == 2, pair.utf8.allSatisfy({ $0 < 128 }) else { return [:] }
+            let from = parts[0].uppercased(), to = parts[1].uppercased()
+            guard names.contains(from) || from == "GL" || from == "GR",
+                  names.contains(to) || to == "NONE" else { return [:] }
+            result[from] = to
+        }
+        return result
+    }
+
+    static func shared() -> [String: String] {
+        guard ProcessInfo.processInfo.environment["DM_SAVED_CHOICES"] != "0",
+              let spec = UserDefaults(suiteName: "org.nativetactics.controlmaps.v1")?
+                  .string(forKey: "launcher.DM_PAD_MAP") else { return [:] }
+        return parse(spec)
+    }
+}
+
 enum ShelfGridNav {
     /// Matches `GridItem(.adaptive(minimum: 176, maximum: 204), spacing: 18)` in `LibraryView`.
     static func columnsCount(forWidth width: CGFloat, minCardWidth: CGFloat = 176, spacing: CGFloat = 18) -> Int {
@@ -46,6 +76,7 @@ final class ShelfInputController {
     private var lastStickMove: TimeInterval = 0
     private var lastStickDir: ShelfNavDirection? = nil
     private var isStarted = false
+    private var sessions = [ObjectIdentifier: UUID]()
 
     func start() {
         guard !isStarted else { return }
@@ -75,6 +106,9 @@ final class ShelfInputController {
         observers.append(nc.addObserver(forName: .GCControllerDidConnect, object: nil, queue: .main) { [weak self] n in
             if let c = n.object as? GCController { self?.attach(c) }
         })
+        observers.append(nc.addObserver(forName: .GCControllerDidDisconnect, object: nil, queue: .main) { [weak self] n in
+            if let c = n.object as? GCController { self?.detach(c) }
+        })
         for c in GCController.controllers() {
             attach(c)
         }
@@ -83,6 +117,8 @@ final class ShelfInputController {
     func stop() {
         guard isStarted else { return }
         isStarted = false
+        sessions.removeAll()
+        lastStickDir = nil
         if let m = keyMonitor {
             NSEvent.removeMonitor(m)
             keyMonitor = nil
@@ -107,71 +143,61 @@ final class ShelfInputController {
         return true
     }
 
-    private func attach(_ controller: GCController) {
+    private func buttons(_ controller: GCController) -> [(String, GCControllerButtonInput)] {
+        var result: [(String, GCControllerButtonInput)] = []
         if let pad = controller.extendedGamepad {
-            pad.dpad.up.pressedChangedHandler = { [weak self] _, _, pressed in
-                guard pressed else { return }
-                DispatchQueue.main.async { self?.handleControllerMove(.up) }
+            result = [("A", pad.buttonA), ("B", pad.buttonB), ("X", pad.buttonX), ("Y", pad.buttonY),
+                      ("UP", pad.dpad.up), ("DOWN", pad.dpad.down), ("LEFT", pad.dpad.left), ("RIGHT", pad.dpad.right),
+                      ("L", pad.leftShoulder), ("R", pad.rightShoulder), ("ZL", pad.leftTrigger), ("ZR", pad.rightTrigger),
+                      ("PLUS", pad.buttonMenu)]
+            if let input = pad.buttonOptions { result.append(("MINUS", input)) }
+            if let input = pad.leftThumbstickButton { result.append(("LS", input)) }
+            if let input = pad.rightThumbstickButton { result.append(("RS", input)) }
+            // Never guess a rear button from an unrelated paddle, or bind an alias twice.
+            let profile = controller.physicalInputProfile.buttons
+            for name in ["GL", "GR"] {
+                guard let input = profile[name], !result.contains(where: { $0.1 === input }) else { continue }
+                result.append((name, input))
             }
-            pad.dpad.down.pressedChangedHandler = { [weak self] _, _, pressed in
+        } else if let pad = controller.microGamepad {
+            result = [("A", pad.buttonA), ("X", pad.buttonX), ("UP", pad.dpad.up), ("DOWN", pad.dpad.down),
+                      ("LEFT", pad.dpad.left), ("RIGHT", pad.dpad.right)]
+        }
+        return result
+    }
+
+    private func attach(_ controller: GCController) {
+        let id = ObjectIdentifier(controller), session = UUID()
+        sessions[id] = session
+        for (name, button) in buttons(controller) {
+            button.pressedChangedHandler = { [weak self] _, _, pressed in
                 guard pressed else { return }
-                DispatchQueue.main.async { self?.handleControllerMove(.down) }
+                DispatchQueue.main.async {
+                    guard let self, self.sessions[id] == session else { return }
+                    switch ShelfPadRoutes.shared()[name] ?? name {
+                    case "A": self.handleControllerActivate()
+                    case "UP": self.handleControllerMove(.up)
+                    case "DOWN": self.handleControllerMove(.down)
+                    case "LEFT": self.handleControllerMove(.left)
+                    case "RIGHT": self.handleControllerMove(.right)
+                    default: break
+                    }
+                }
             }
-            pad.dpad.left.pressedChangedHandler = { [weak self] _, _, pressed in
-                guard pressed else { return }
-                DispatchQueue.main.async { self?.handleControllerMove(.left) }
-            }
-            pad.dpad.right.pressedChangedHandler = { [weak self] _, _, pressed in
-                guard pressed else { return }
-                DispatchQueue.main.async { self?.handleControllerMove(.right) }
-            }
-            pad.leftThumbstick.valueChangedHandler = { [weak self] _, x, y in
-                DispatchQueue.main.async { self?.handleStick(x: x, y: y) }
-            }
-            pad.buttonA.pressedChangedHandler = { [weak self] _, _, pressed in
-                guard pressed else { return }
-                DispatchQueue.main.async { self?.handleControllerActivate() }
-            }
-        } else if let micro = controller.microGamepad {
-            micro.dpad.up.pressedChangedHandler = { [weak self] _, _, pressed in
-                guard pressed else { return }
-                DispatchQueue.main.async { self?.handleControllerMove(.up) }
-            }
-            micro.dpad.down.pressedChangedHandler = { [weak self] _, _, pressed in
-                guard pressed else { return }
-                DispatchQueue.main.async { self?.handleControllerMove(.down) }
-            }
-            micro.dpad.left.pressedChangedHandler = { [weak self] _, _, pressed in
-                guard pressed else { return }
-                DispatchQueue.main.async { self?.handleControllerMove(.left) }
-            }
-            micro.dpad.right.pressedChangedHandler = { [weak self] _, _, pressed in
-                guard pressed else { return }
-                DispatchQueue.main.async { self?.handleControllerMove(.right) }
-            }
-            micro.buttonA.pressedChangedHandler = { [weak self] _, _, pressed in
-                guard pressed else { return }
-                DispatchQueue.main.async { self?.handleControllerActivate() }
+        }
+        controller.extendedGamepad?.leftThumbstick.valueChangedHandler = { [weak self] _, x, y in
+            DispatchQueue.main.async {
+                guard let self, self.sessions[id] == session else { return }
+                self.handleStick(x: x, y: y)
             }
         }
     }
 
     private func detach(_ controller: GCController) {
-        if let pad = controller.extendedGamepad {
-            pad.dpad.up.pressedChangedHandler = nil
-            pad.dpad.down.pressedChangedHandler = nil
-            pad.dpad.left.pressedChangedHandler = nil
-            pad.dpad.right.pressedChangedHandler = nil
-            pad.leftThumbstick.valueChangedHandler = nil
-            pad.buttonA.pressedChangedHandler = nil
-        }
-        if let micro = controller.microGamepad {
-            micro.dpad.up.pressedChangedHandler = nil
-            micro.dpad.down.pressedChangedHandler = nil
-            micro.dpad.left.pressedChangedHandler = nil
-            micro.dpad.right.pressedChangedHandler = nil
-            micro.buttonA.pressedChangedHandler = nil
-        }
+        sessions.removeValue(forKey: ObjectIdentifier(controller))
+        lastStickDir = nil
+        for (_, button) in buttons(controller) { button.pressedChangedHandler = nil }
+        controller.extendedGamepad?.leftThumbstick.valueChangedHandler = nil
     }
 
     private func handleControllerMove(_ dir: ShelfNavDirection) {

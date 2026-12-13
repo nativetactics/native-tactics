@@ -46,23 +46,49 @@ typedef struct {
     bool have_position;
 } nt_mouse_history;
 
-/* AppKit points relative to the view's bounds origin, with Y up. The view's
- * drawable scale is deliberately absent. Outside the image there is no hit.
- */
+/* Match Metal present_viewport in physical pixels: round the size, then
+ * floor the top/left offsets. Opposite bars may differ by one pixel.
+ * Keep unbounded UVs for a map drag that started inside the picture. */
+static inline bool nt_mouse_uv(double x, double y, double vw, double vh,
+                               double dw, double dh, double aspect, bool pixels,
+                               double *u, double *v) {
+    if (!isfinite(x) || !isfinite(y) || !isfinite(vw) || !isfinite(vh) ||
+        !isfinite(dw) || !isfinite(dh) || !isfinite(aspect) ||
+        vw <= 0 || vh <= 0 || dw <= 0 || dh <= 0 || aspect <= 0 ||
+        (pixels && (dw < 1 || dh < 1))) return false;
+    double w = dw, h = dh;
+    if (fabs((dw / dh) / aspect - 1) >= 0.01) {
+        const double s = fmin(dw / aspect, dh);
+        w = pixels ? round(aspect * s) : aspect * s;
+        h = pixels ? round(s) : s;
+    }
+    if (w <= 0 || h <= 0) return false;
+    double left = (dw - w) * 0.5, top = (dh - h) * 0.5;
+    *u = (x / vw * dw - (pixels ? floor(left) : left)) / w;
+    *v = ((1 - y / vh) * dh - (pixels ? floor(top) : top)) / h;
+    return isfinite(*u) && isfinite(*v);
+}
+
+static inline bool nt_mouse_panel_uv(double u, double v, nt_mouse_point *hit) {
+    if (!hit || !(u >= 0 && u <= 1 && v >= 0 && v <= 1)) return false;
+    hit->x = (int)fmin(u * NT_MOUSE_PANEL_W, NT_MOUSE_PANEL_W - 1) + 0.5f;
+    hit->y = (int)fmin(v * NT_MOUSE_PANEL_H, NT_MOUSE_PANEL_H - 1) + 0.5f;
+    return true;
+}
+
+static inline bool nt_mouse_drawable_point(double x, double y, double vw, double vh,
+                                           double dw, double dh, double aspect,
+                                           nt_mouse_point *hit) {
+    double u, v;
+    return nt_mouse_uv(x, y, vw, vh, dw, dh, aspect, true, &u, &v) && nt_mouse_panel_uv(u, v, hit);
+}
+
+/* No drawable is available for this point-space API. */
 static inline bool nt_mouse_view_point(double x, double y, double width, double height,
                                       double aspect, nt_mouse_point *point) {
-    if (!isfinite(x) || !isfinite(y) || !isfinite(width) || !isfinite(height) ||
-        !isfinite(aspect) || width <= 0 || height <= 0 || aspect <= 0) return false;
-    double w = width, h = height;
-    if (w / h > aspect) w = h * aspect;
-    else h = w / aspect;
-    if (w <= 0 || h <= 0) return false;
-    double u = (x - (width - w) * 0.5) / w;
-    double v = 1.0 - (y - (height - h) * 0.5) / h;
-    if (!(u >= 0 && u <= 1 && v >= 0 && v <= 1)) return false;
-    point->x = (int)fmin(u * NT_MOUSE_PANEL_W, NT_MOUSE_PANEL_W - 1) + 0.5f;
-    point->y = (int)fmin(v * NT_MOUSE_PANEL_H, NT_MOUSE_PANEL_H - 1) + 0.5f;
-    return true;
+    double u, v;
+    return nt_mouse_uv(x, y, width, height, width, height, aspect, false, &u, &v) &&
+           nt_mouse_panel_uv(u, v, point);
 }
 
 static inline void nt_mouse_set(nt_mouse_capture *capture, nt_mouse_point point, uint8_t buttons) {

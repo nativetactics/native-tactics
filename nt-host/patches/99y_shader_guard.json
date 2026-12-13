@@ -1,0 +1,24 @@
+{
+  "description": "NVN compiler launcher: retire incomplete reflection on cache lookup and reject invalid layouts before publishing. No change to DMSH inputs.",
+  "additional_files": [
+    {
+      "file": "dm/gfx/tools/nt_shader_guard.py",
+      "create": true,
+      "replacements": [
+        {
+          "old": "",
+          "new": "\"\"\"Validate NVN reflection only inside the offline compiler launcher.\n\ndmsh_build.fin and the final build summary consume these fields. The host\nnvn_refl.m accepts an empty bindings array, but cannot load a missing one.\n\"\"\"\nimport json\nimport re\nimport runpy\n\n_BASE = re.compile(r'shader/[0-9a-f]{64}/(?:mac|ios)/([0-9a-f]{16}|rt_library)_b\\.json$')\n_REQUIRED = dict(route=str, stage=str, bindings=list, drv_reads=dict, drv_unfillable=list, notes=list)\n\n\nclass ReflectionError(RuntimeError):\n    pass\n\n\ndef check_layout(raw):\n    import dmsh_abi\n    value = json.loads(raw)\n    if not isinstance(value, dict):\n        raise ValueError('reflection is not an object')\n    for field, kind in _REQUIRED.items():\n        if field == 'drv_reads' and value.get('stage') == 'gs' and value.get('gs_slice') and value.get(field) == '':\n            continue  # gs_slice is the documented layer-only geometry case.\n        if field in value and not isinstance(value[field], kind):\n            raise ValueError(f'invalid {field} (expected {kind.__name__})')\n    if value.get('route', 'B') != 'B':\n        raise ValueError('invalid route (expected B)')\n    if 'stage' in value and value['stage'] not in ('vs', 'hs', 'ds', 'gs', 'ps', 'cs', 'ts', 'ms', 'rt'):\n        raise ValueError('invalid shader stage')\n    bindings = value.get('bindings', ())\n    if len(bindings) > 255:  # NVN_REFL_MAXB, nvn_refl.h\n        raise ValueError('too many bindings')\n    for b in bindings:\n        if not isinstance(b, dict) or not isinstance(b.get('kind'), str) or b['kind'] not in dmsh_abi.KINDS:\n            raise ValueError('invalid binding kind')\n    if any(not isinstance(n, str) for n in value.get('notes', ())):\n        raise ValueError('invalid notes')\n    return ', '.join(field for field in _REQUIRED if field not in value)\n\n\ndef run_checked(path):\n    import shader_cache as cache\n    store, remote = cache.Store, cache.Remote\n    rebuilding = set()\n\n    class Publish:\n        def put(self, name, data, when=None):\n            if match := _BASE.fullmatch(name):\n                try:\n                    if missing := check_layout(data):\n                        raise ValueError('missing ' + missing)\n                except ValueError as exc:\n                    raise ReflectionError(f'[RED] invalid translated reflection for {match[1]}: {exc}') from exc\n            return super().put(name, data, when)\n\n    class CheckedStore(Publish, store):\n        def names(self, prefix):\n            names = super().names(prefix)\n            if not prefix.startswith('shader/'):\n                return names\n            for name in tuple(names):\n                if not (match := _BASE.fullmatch(name)):\n                    continue\n                raw = self.get(name)\n                if raw is None:  # pruned during lookup\n                    names.discard(name)\n                    continue\n                try:\n                    missing = check_layout(raw)\n                except ValueError as exc:\n                    raise ReflectionError(f'[RED] invalid cached reflection for {match[1]}: {exc}') from exc\n                if missing:\n                    if match[1] not in rebuilding:\n                        print(f'shader cache: legacy reflection {match[1]} missing {missing}, rebuilding', flush=True)\n                    rebuilding.add(match[1])\n                    names.discard(name)\n            return names\n\n    class CheckedRemote(Publish, remote):\n        pass  # Remote.names is already served by CheckedStore in the parent.\n\n    # Preserve the shared Store API and DMSH chain. Only this invocation uses\n    # these classes, including for_chain and the fork workers of dmsh_build.\n    cache.Store, cache.Remote = CheckedStore, CheckedRemote\n    try:\n        result = runpy.run_path(path, run_name='__main__')\n        for key, status, _, _ in result['res']:\n            if key in rebuilding and status != 'ok':\n                raise ReflectionError(f'[RED] failed to rebuild shader {key}: {status}')\n    except ReflectionError as exc:\n        raise SystemExit(str(exc)) from None\n    finally:\n        cache.Store, cache.Remote = store, remote\n"
+        }
+      ]
+    },
+    {
+      "file": "dm/gfx/tools/own_compilers.py",
+      "replacements": [
+        {
+          "old": "    runpy.run_path(sys.argv[0], run_name='__main__')",
+          "new": "    from nt_shader_guard import run_checked\n    sys.path.insert(0, os.path.join(HERE, '../../tools'))\n    run_checked(sys.argv[0])"
+        }
+      ]
+    }
+  ]
+}

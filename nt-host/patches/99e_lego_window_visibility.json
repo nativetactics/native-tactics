@@ -1,0 +1,9 @@
+{
+  "file": "dm/host/front_mac.m",
+  "replacements": [
+    {
+      "old": "            if (v) { dm_fstep_settle(); LOG(\"front end: window visible\"); } else LOG(\"front end: window covered (its display link fires about once a second: presents follow the host's clock until it is visible)\"); };",
+      "new": "            if (v) { dm_fstep_settle(); LOG(\"front end: window visible\"); } else LOG(\"front end: window covered (its display link fires about once a second: presents follow the host's clock until it is visible)\");\n            const char *receipt_trace = getenv(\"DM_LEGO_METAL_RECEIPTS\");\n            if (!strcmp(DM_GAME_ID, \"010085500130A000\") && receipt_trace && !strcmp(receipt_trace, \"1\")) {\n                extern uint64_t dm_nvn_frame_count(void);\n                LOG(\"[lego-window] %s (frame %llu)\", v ? \"visible\" : \"covered\",\n                    (unsigned long long)dm_nvn_frame_count());\n            }\n        };"
+    }
+  ]
+}

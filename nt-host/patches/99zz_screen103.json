@@ -1,0 +1,81 @@
+{
+  "description": "Retire frame interpolation history on macOS display identity or drawable size change",
+  "additional_files": [
+    {
+      "file": "dm/host/front_mac.m",
+      "replacements": [
+        {
+          "old": "static void screen_refresh(NSScreen *screen) {",
+          "new": "void mtl_present_surface_changed(void);   // nvn_mtl.h\nstatic void screen_refresh(NSScreen *screen) {"
+        },
+        {
+          "old": "    g_screen_id = [screen.deviceDescription[@\"NSScreenNumber\"] unsignedIntValue];",
+          "new": "    CGDirectDisplayID next_screen = [screen.deviceDescription[@\"NSScreenNumber\"] unsignedIntValue];\n    if (atomic_exchange(&g_screen_id, next_screen) != next_screen) mtl_present_surface_changed();"
+        },
+        {
+          "old": "    l.drawableSize = px; dm_fstep_settle();",
+          "new": "    l.drawableSize = px; mtl_present_surface_changed(); dm_fstep_settle();"
+        }
+      ]
+    },
+    {
+      "file": "dm/gfx/nvn/nvn_mtl.h",
+      "replacements": [
+        {
+          "old": "void mtl_present_edr(float potential, float live);",
+          "new": "void mtl_present_surface_changed(void);   // After changing display or drawable size, retire interpolation history. Any thread.\nvoid mtl_present_edr(float potential, float live);"
+        }
+      ]
+    },
+    {
+      "file": "dm/gfx/nvn/nvn_mtl.m",
+      "replacements": [
+        {
+          "old": "void mtl_present_edr(float potential, float live) {",
+          "new": "// AppKit only advances this counter. The snapshot producer and display link own their textures.\nstatic _Atomic uint64_t g_fg_surface;\nvoid mtl_present_surface_changed(void) { atomic_fetch_add(&g_fg_surface, 1); }\nvoid mtl_present_edr(float potential, float live) {"
+        },
+        {
+          "old": "void *gen_src; unsigned flags; } pq_item;",
+          "new": "void *gen_src; unsigned flags; uint64_t surface; } pq_item;"
+        },
+        {
+          "old": "static uint64_t g_fg_late;",
+          "new": "static int fg_current(const pq_item *it) { return it->surface == atomic_load(&g_fg_surface); }\nstatic uint64_t g_fg_late;"
+        },
+        {
+          "old": "    if (g_fg_owed && (tick >= g_fg_owe_tick",
+          "new": "    if (g_fg_owed && !fg_current(&g_fg_owe)) fg_owe_clear_locked();\n    if (g_fg_owed && (tick >= g_fg_owe_tick"
+        },
+        {
+          "old": "int gen = it.gen && it.gen_src && hold_ticks >= 2;",
+          "new": "int gen = it.gen && it.gen_src && hold_ticks >= 2 && fg_current(&it);"
+        },
+        {
+          "old": "    uint64_t serial, gen_serial, seq;",
+          "new": "    uint64_t serial, gen_serial, seq, surface;"
+        },
+        {
+          "old": "    g_snap[k].gen_ok = 0;",
+          "new": "    g_snap[k].gen_ok = 0; g_snap[k].surface = atomic_load(&g_fg_surface);"
+        },
+        {
+          "old": "? g_fence : 0, 0, NULL, flags};",
+          "new": "? g_fence : 0, 0, NULL, flags, ss ? g_snap[slot].surface : 0};"
+        }
+      ]
+    },
+    {
+      "file": "dm/gfx/nvn/nvn_fg.inc",
+      "replacements": [
+        {
+          "old": "int follows = prev && g_snap[pk].seq + 1 == g_snap[k].seq",
+          "new": "int follows = prev && g_snap[pk].surface == g_snap[k].surface && g_snap[pk].seq + 1 == g_snap[k].seq"
+        },
+        {
+          "old": "i != k && i != pk && g_snap[i].seq + 2 == g_snap[k].seq",
+          "new": "i != k && i != pk && g_snap[i].surface == g_snap[k].surface && g_snap[i].seq + 2 == g_snap[k].seq"
+        }
+      ]
+    }
+  ]
+}

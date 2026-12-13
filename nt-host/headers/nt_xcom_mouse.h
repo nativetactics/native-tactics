@@ -34,6 +34,15 @@ typedef enum {
     NT_XCOM_EV_RESET,
 } NtXcomEventKind;
 
+static inline bool nt_xcom_is_mouse_up(NtXcomEventKind kind) {
+    return kind == NT_XCOM_EV_LMB_UP || kind == NT_XCOM_EV_RMB_UP || kind == NT_XCOM_EV_MMB_UP;
+}
+
+static inline bool nt_xcom_unmatched_mouse_up(NtXcomEventKind kind, bool left, bool right, bool middle) {
+    return (kind == NT_XCOM_EV_LMB_UP && !left) || (kind == NT_XCOM_EV_RMB_UP && !right) ||
+           (kind == NT_XCOM_EV_MMB_UP && !middle);
+}
+
 /* Native UE3 PC key identifiers (resolved via FName::Init on the game thread). */
 typedef enum {
     NT_XCOM_KEY_NONE = 0,

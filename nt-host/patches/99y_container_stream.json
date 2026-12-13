@@ -1,0 +1,18 @@
+{
+  "description": "Experimental bounded input scan for NXCX and isolated HSPK gzip records.",
+  "file": "dm/gfx/tools/shader_split.py",
+  "replacements": [
+    {
+      "old": "def nsgz_shaders(d, label, budget=None):",
+      "new": "def nt_hspk_shaders(f, label):\n    \"\"\"Top-level HSPK. Stream gzip both ways, spooling only large decoded records for random BNSH access.\"\"\"\n    import mmap, tempfile\n    block = 256 << 10\n    size = f.seek(0, 2)\n    left = max(NSGZ_MAX, 256 * size)\n    # Retain the general scanner when the package may contain other shader formats.\n    other = (b'BNSH\\0\\0\\0\\0', MGFX, NEEDLE, SUMO_NX, NVNSH, CTL_MAGIC, GLSLC_MAGIC, b'BAHS')\n    overlap = max(map(len, (*other, NSGZ))) - 1\n    out, pos = [], 0\n    while pos < size:\n        f.seek(pos)\n        data = f.read(min(block, size - pos))\n        i = data.find(NSGZ)\n        # Compressed bytes belong to the current record, even if a stored DEFLATE block contains literal BNSH.\n        if any(data.find(m, 0, len(data) if i < 0 else i) >= 0 for m in other): return None\n        if i < 0:\n            if len(data) < block: break\n            pos += len(data) - overlap\n            continue\n        pos += i\n        where = f'{label}#NSGZ@{pos:#x}'\n        f.seek(pos + len(NSGZ))\n        n, = field(f.read(8), '<Q', 0, where)\n        pos += 16 + n\n        if pos > size: red(f'{where}: compressed data runs past the package')\n        dec = zlib.decompressobj(31)\n        with tempfile.SpooledTemporaryFile(max_size=block) as tmp:\n            while n:\n                piece = f.read(min(n, block))\n                if not piece: red(f'{where}: truncated gzip record')\n                n -= len(piece)\n                while piece:\n                    try: decoded = dec.decompress(piece, min(block, left + 1))\n                    except zlib.error as e: red(f'{where}: invalid gzip stream ({e})')\n                    left -= len(decoded)\n                    if left < 0: red(f'{where}: decoded shaders exceed the expansion budget')\n                    tmp.write(decoded)\n                    if dec.unused_data or (dec.eof and n): red(f'{where}: gzip stream does not match its record length')\n                    piece = dec.unconsumed_tail\n            if not dec.eof: red(f'{where}: gzip stream does not match its record length')\n            length = tmp.tell()\n            tmp.seek(0)\n            with ExitStack() as stack:\n                member = tmp.read() if length <= block else stack.enter_context(mmap.mmap(tmp.fileno(), 0, access=mmap.ACCESS_READ))\n                if member[:8] != b'BNSH\\0\\0\\0\\0': red(f'{where}: decoded record is not BNSH')\n                if field(member, '<I', 0x1c, where)[0] != length: red(f'{where}: BNSH length does not match the decoded record')\n                out.extend(bnsh_shaders(member, 0, where))\n    return out or None\n\n\ndef nsgz_shaders(d, label, budget=None):"
+    },
+    {
+      "old": "    if head[:8] == BSA105:",
+      "new": "    if head[:4] == b'HSPK':\n        with open(path, 'rb') as f: found = nt_hspk_shaders(f, '/' + rel)\n        if found is not None: return rel, uniq_keys(found), var_pairs(found), {}\n    if head[:8] == BSA105:"
+    },
+    {
+      "old": "    while block := f.read(16 << 20):\n        chunk = tail + block",
+      "new": "    # Keep old and new input plus the overlap copy within the 16 MiB scratch budget.\n    while block := f.read(4 << 20):\n        chunk = tail + block"
+    }
+  ]
+}

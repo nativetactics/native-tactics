@@ -1,0 +1,33 @@
+{
+  "file": "dm/gfx/nvn/hle_nvn.c",
+  "replacements": [
+    {
+      "old": "#include \"../../host/hle.h\"\n",
+      "new": "#include \"../../host/hle.h\"\n#include \"../../host/nt_lego_timing.h\"\n"
+    },
+    {
+      "old": "static int fps_present_cap(void) {\n",
+      "new": "// Pace the host's queue independently of the guest's 60 Hz clock.\nstatic _Atomic int g_lego_host_hz;\n\nstatic void lego_host_pace_tick(int movie_hz) {\n#if TARGET_OS_OSX\n    static int enabled = -1;\n    if (enabled < 0) {\n        enabled = nt_lego_120_requested(DM_GAME_ID, dm_main_build(), getenv(\"DM_FPS_TARGET\"),\n                                        getenv(\"DM_LEGO_120\")) &&\n                  display_mode() && !dm_fps_state && !dm_fps_lock_engine() &&\n                  !dm_detclock_enabled() && !getenv(\"DM_PRESENT_HZ\") && !getenv(\"DM_PRESENT_LINK\");\n    }\n    if (!enabled) return;\n    bool fast_display = (!mtl_has_window() || front_screen_capable_fps() >= 120) &&\n                        !thermal_capped() && !dm_low_power_now();\n    int hz = nt_lego_host_presentation_rate(fast_display, movie_hz);\n    if (hz != atomic_load(&g_lego_host_hz)) {\n        atomic_store(&g_lego_host_hz, hz);\n        mtl_link_mode_set(hz == 120 ? 2 : 1);\n        LOG(\"[nvn] LEGO test host cadence %d Hz (movie %d Hz)\", hz, movie_hz);\n    }\n#else\n    (void)movie_hz;\n#endif\n}\n\nstatic int fps_present_cap(void) {\n"
+    },
+    {
+      "old": "int nvn_game_fps(void) { ",
+      "new": "int nvn_game_fps(void) { int lego = atomic_load(&g_lego_host_hz); if (lego) return lego; "
+    },
+    {
+      "old": "static int link_target_hz(void) { ",
+      "new": "static int link_target_hz(void) { int lego = atomic_load(&g_lego_host_hz); if (lego) return lego; "
+    },
+    {
+      "old": "    mtl_set_present_cap_fps(fps_present_cap());\n    if (atomic_load(&g_variable_due)) return 1000000000ull / 60;",
+      "new": "    int lego_hz = atomic_load(&g_lego_host_hz);\n    mtl_set_present_cap_fps(lego_hz ? lego_hz : fps_present_cap());\n    if (atomic_load(&g_variable_due)) return 1000000000ull / 60;\n    if (lego_hz) return 1000000000ull / (uint64_t)lego_hz;"
+    },
+    {
+      "old": "    int movie = dm_movie_hz();\n    if (dm_fps_state)",
+      "new": "    int movie = dm_movie_hz();\n    lego_host_pace_tick(movie);\n    if (dm_fps_state)"
+    },
+    {
+      "old": "g_vrr_ms_ring[o->presents % 16] = nvn_vrr_fps() ? period / 1e6 : 0;",
+      "new": "g_vrr_ms_ring[o->presents % 16] = (atomic_load(&g_lego_host_hz) || nvn_vrr_fps()) ? period / 1e6 : 0;"
+    }
+  ]
+}

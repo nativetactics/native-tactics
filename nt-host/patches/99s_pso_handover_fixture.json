@@ -1,0 +1,23 @@
+{
+  "description": "Model the non-returning successful hand-over required by 23b in the archive fixture. A failed transfer must still return to the real shutdown handler and exit 1.",
+  "additional_files": [
+    {
+      "file": "dm/gfx/tests/t_pso_archive.m",
+      "replacements": [
+        {
+          "old": "    [[NSString stringWithFormat:@\"%d\\n\", files] writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:nil];",
+          "new": "    // A successful execve never returns. Only a failed hand-over returns to exit_end.\n    if ([[NSString stringWithFormat:@\"%d\\n\", files] writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:nil]) _exit(0);\n    fprintf(stderr, \"test hand-over: could not write exec.txt\\n\");"
+        }
+      ]
+    },
+    {
+      "file": "dm/gfx/tests/test_pso_archive.py",
+      "replacements": [
+        {
+          "old": "    def test_write_cut_short_keeps_the_archive(self):",
+          "new": "    def test_failed_hand_over_reports_failure(self):\n        # Force the continuation to return after writing the archive by blocking its marker.\n        with tempfile.TemporaryDirectory(prefix='pso-exec-fail-') as folder:\n            env = dict(os.environ, DM_PSO_MTL4='1', MTL_DEBUG_LAYER='1', DM_PSO_ARCH_WARM_FLUSH_MS='0')\n            for name in ('DM_GPU_CAPTURE', 'MTL_CAPTURE_ENABLED', 'DM_TEST_ARCHIVE_CONSTANTS', 'DM_TEST_ARCHIVE_MIXED', 'DM_TEST_STUCK_DRAW'):\n                env.pop(name, None)\n            marker = Path(folder) / 'exec.txt'\n            marker.mkdir()\n            result = subprocess.run([executable, '--exec-seed', folder], env=env, capture_output=True, text=True, timeout=60)\n            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)\n            self.assertIn('test hand-over: could not write exec.txt', result.stderr)\n            self.assertTrue(marker.is_dir())\n            self.assertEqual(len(list(Path(folder).glob('*.mtl4a'))), 1)\n            self.assertEqual(list(Path(folder).glob('*.tmp')), [])\n\n    def test_write_cut_short_keeps_the_archive(self):"
+        }
+      ]
+    }
+  ]
+}

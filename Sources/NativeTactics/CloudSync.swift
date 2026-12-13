@@ -1260,6 +1260,7 @@ enum CloudSync {
 
     static func snapshotFD(dirFD: Int32, dirURL: URL, isLocal: Bool) throws -> (CloudManifest, [String: Data]) {
         var manifest = CloudManifest(device: device, timestamp: now()), files: [String: Data] = [:]
+        var paths = SavePathIndex()
         func walk(fd: Int32, url: URL, relPrefix: String) throws {
             for entry in try CloudGate.listDirFD(fd) {
                 let childURL = url.appendingPathComponent(entry.name)
@@ -1289,6 +1290,7 @@ enum CloudSync {
                     var st = stat()
                     let data = try CloudGate.readFD(fileFD, statOut: &st)
                     guard CloudGate.payload(data, relative: "saves/0000000000000000/" + relative) else { throw CloudError.invalid }
+                    try paths.insert(relative)
                     files[relative] = data
                     let mtime = Double(st.st_mtimespec.tv_sec) + Double(st.st_mtimespec.tv_nsec) / 1_000_000_000.0
                     manifest.files[relative] = CloudFile(size: data.count, mtime: mtime, sha256: hash(data))
@@ -1312,6 +1314,7 @@ enum CloudSync {
 
     static func verify(_ manifest: CloudManifest, _ files: [String: Data]) throws {
         guard manifest.schema == 1, manifest.files.count == files.count else { throw CloudError.invalid }
+        try SavePathIndex.validate(files)
         for (name, f) in manifest.files {
             guard CloudGate.saveName(name), let d = files[name], d.count == f.size, hash(d) == f.sha256, f.mtime.isFinite else { throw CloudError.invalid }
         }
@@ -1333,12 +1336,7 @@ enum CloudSync {
         }
         let manifest = try JSONDecoder().decode(CloudManifest.self, from: manifestData)
         if nxNative {
-            guard manifest.schema == 1, manifest.files.count == actual.1.count else { throw CloudError.invalid }
-            for (fname, f) in manifest.files {
-                guard CloudGate.nxSaveName(fname), let d = actual.1[fname], d.count == f.size, hash(d) == f.sha256, f.mtime.isFinite else {
-                    throw CloudError.invalid
-                }
-            }
+            try verifyNxNative(manifest, actual.1)
         } else {
             try verify(manifest, actual.1)
         }
@@ -1642,6 +1640,7 @@ enum CloudSync {
     @discardableResult
     static func cloudSet(_ id: String, _ set: (CloudManifest, [String: Data]), conflict: String? = nil, expectedRemote: CloudManifest? = nil, ctx: SyncContext) throws -> (CloudManifest, [String: Data])? {
         try ctx.verifyRoot()
+        try verify(set.0, set.1)
         let parentComponents = conflict != nil ? ["conflicts", id] : ["saves"]
         let dstName = conflict ?? id
         let relative = (parentComponents + [dstName]).joined(separator: "/")
@@ -1718,6 +1717,7 @@ enum CloudSync {
     }
 
     static func localSet(_ id: String, _ set: (CloudManifest, [String: Data])) throws {
+        try verify(set.0, set.1)
         let base = titleRoot(id); try CloudGate.noLinks(base); try SecureStore.privateDir(base)
         let baseFD = open(base.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
         guard baseFD >= 0 else { throw CloudError.unavailable }
@@ -1753,8 +1753,8 @@ enum CloudSync {
             do {
                 var displaced: (CloudManifest, [String: Data])?
                 if lc && cc && !local.0.same(cloud.0) {
-                    // Pre-launch pull must never push/overwrite cloud saves.
-                    if direction == "pull" { return conflicts }
+                    // Resolve divergence only during bidirectional sync.
+                    if direction == "pull" || direction == "push" { return conflicts }
                     let localWins = local.0.newest >= cloud.0.newest
                     let loser = localWins ? cloud : local
                     let tag = "\(Int(Date().timeIntervalSince1970 * 1000))-\(device)-\(UUID().uuidString)"
@@ -1767,21 +1767,26 @@ enum CloudSync {
                     if direction == "pull" { return conflicts }
                     let merged = union(local, cloud)
                     displaced = try cloudSet(id, merged, expectedRemote: cloud.0, ctx: ctx)
-                    if !merged.0.same(local.0) { try backup(id, local); try localSet(id, merged) }
+                    if direction != "push" && !merged.0.same(local.0) {
+                        try backup(id, local)
+                        try localSet(id, merged)
+                    }
                 } else if cc && !local.0.same(cloud.0) {
                     if direction == "push" { return conflicts }
                     let merged = union(cloud, local); try backup(id, local); try localSet(id, merged)
                     if direction != "pull" && !merged.0.same(cloud.0) { displaced = try cloudSet(id, merged, expectedRemote: cloud.0, ctx: ctx) }
                 }
                 if let displaced {
-                    // Displaced set already saved under conflicts/<id>/displaced-*; count the conflict and union any unique files.
+                    // The displaced set is already preserved under conflicts/<id>/displaced-*.
                     conflicts += 1
-                    let current = try snapshot(titleRoot(id))
-                    let reconciled = union(current, displaced)
-                    if !reconciled.0.same(current.0) {
-                        try backup(id, current)
-                        try localSet(id, reconciled)
-                        _ = try cloudSet(id, reconciled, expectedRemote: current.0, ctx: ctx)
+                    if direction != "push" {
+                        let current = try snapshot(titleRoot(id))
+                        let reconciled = union(current, displaced)
+                        if !reconciled.0.same(current.0) {
+                            try backup(id, current)
+                            try localSet(id, reconciled)
+                            _ = try cloudSet(id, reconciled, expectedRemote: current.0, ctx: ctx)
+                        }
                     }
                 }
                 break
@@ -1976,6 +1981,7 @@ enum CloudSync {
         func validateStageTree(stageFD: Int32, stageURL: URL, titleID: String, nxNative: Bool) throws -> (tmpChildren: [[String]], hasValidManifest: Bool) {
             var stageTmps: [[String]] = []
             var stageFiles: [String: Data] = [:]
+            var paths = SavePathIndex()
             var stageManifestData: Data?
             func walk(fd: Int32, url: URL, relParts: [String]) throws {
                 for entry in try CloudGate.listDirFD(fd) {
@@ -2030,6 +2036,7 @@ enum CloudSync {
                         if rel == "manifest.json" {
                             stageManifestData = data
                         } else {
+                            try paths.insert(rel)
                             stageFiles[rel] = data
                         }
                     } else {
@@ -2041,10 +2048,7 @@ enum CloudSync {
             if let md = stageManifestData {
                 let decoded = try JSONDecoder().decode(CloudManifest.self, from: md)
                 if nxNative {
-                    guard decoded.schema == 1, decoded.files.count == stageFiles.count else { throw CloudError.invalid }
-                    for (fname, f) in decoded.files {
-                        guard CloudGate.nxSaveName(fname), let d = stageFiles[fname], d.count == f.size, hash(d) == f.sha256, f.mtime.isFinite else { throw CloudError.invalid }
-                    }
+                    try verifyNxNative(decoded, stageFiles)
                 } else {
                     try verify(decoded, stageFiles)
                 }

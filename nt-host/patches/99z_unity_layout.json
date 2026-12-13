@@ -1,0 +1,14 @@
+{
+  "file": "dm/gfx/tools/unityfs.py",
+  "description": "Report Unity engine version and optional source alongside class/hash on missing layouts.",
+  "replacements": [
+    {
+      "old": "def serialized_objects(d, common, want=None, trees=None):",
+      "new": "def serialized_objects(d, common, want=None, trees=None, source=None):"
+    },
+    {
+      "old": "        if root is None: raise NoTree(f'class {cid} (type hash {h.hex()}) has no type tree available')",
+      "new": "        if root is None:\n            fmt, = struct.unpack_from('>I', d, 8)\n            engine, _ = _cstr(d, 48 if fmt >= 22 else 20)\n            where = f'{source}: ' if source else ''\n            raise NoTree(f'{where}Unity {engine or \"unknown\"}, class {cid} (type hash {h.hex()}) has no type tree available')"
+    }
+  ]
+}

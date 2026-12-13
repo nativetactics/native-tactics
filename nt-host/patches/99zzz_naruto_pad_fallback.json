@@ -1,0 +1,10 @@
+{
+  "file": "dm/host/front_mac.m",
+  "description": "Naruto Auto: allow an assigned P2 pad to restore shared prompts on button activity when P1 is vacant. Keep input slots, confirm mapping and explicit prompts unchanged.",
+  "replacements": [
+    {
+      "old": "            else nt_naruto_prompts_pad_live(controller);\n        }\n    }\n    /* R50:",
+      "new": "            else nt_naruto_prompts_pad_live(controller);\n        } else if (p == 1 && m && !g_merge && owner && nt_naruto_is_title(DM_GAME_ID) &&\n                   nt_naruto_prompts_is_auto() && !(pad_slot_mask(&g_slots) & 1) &&\n                   (__bridge const void *)g_held[p] == owner) {\n            // No P1 (including raw HID). A real P2 button, not stick drift, selects the shared hints.\n            nt_naruto_prompts_pad_live(g_held[p]);\n        }\n    }\n    /* R50:"
+    }
+  ]
+}

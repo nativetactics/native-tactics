@@ -27,6 +27,8 @@ codesign --verify --deep --strict "dist/Native Tactics.app"
 python3 -B scripts/build_receipt.py verify "dist/Native Tactics.app" --strict
 ```
 
+For a Sparkle build, set `NT_SPARKLE_DIST` to the same distribution when checking workspace inputs. Use `--skip-inputs` to check a distributed bundle's executable and receipt-listed outputs without the original workspace. Rebuild bundles with a version 1 receipt to get a verifiable executable digest.
+
 ## Adding a Translation
 
 Native Tactics uses an Apple String Catalog (`Resources/Localizable.xcstrings`) with live language switching:

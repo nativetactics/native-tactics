@@ -1,0 +1,87 @@
+{
+  "file": "dm/host/loader.c",
+  "copy_into": [
+    {
+      "src": "headers/nt_lego_pda.h",
+      "dst": "dm/host/nt_lego_pda.h"
+    },
+    {
+      "src": "headers/nt_lego_pda_host.inc",
+      "dst": "dm/host/nt_lego_pda_host.inc"
+    },
+    {
+      "src": "tests/test_lego_pda.c",
+      "dst": "dm/host/tests/test_lego_pda.c"
+    },
+    {
+      "src": "tests/test_lego_pda_host.c",
+      "dst": "dm/host/tests/test_lego_pda_host.c"
+    },
+    {
+      "src": "games/010085500130A000/patches.py",
+      "dst": "dm/games/010085500130A000/patches.py"
+    }
+  ],
+  "replacements": [
+    {
+      "old": "#include \"nt_xcom_mouse_host.inc\"\n",
+      "new": "#include \"nt_xcom_mouse_host.inc\"\n#include \"nt_lego_pda_host.inc\"\n"
+    },
+    {
+      "old": "    nt_xcom_mouse_post_load();\n",
+      "new": "    nt_xcom_mouse_post_load();\n    nt_lego_pda_post_load();\n"
+    }
+  ],
+  "additional_files": [
+    {
+      "file": "dm/host/hle_touch.c",
+      "replacements": [
+        {
+          "old": "#include \"front.h\"\n",
+          "new": "#include \"front.h\"\n#include <TargetConditionals.h>\n#if TARGET_OS_OSX\nextern void nt_lego_pda_submit(const dm_touch *touch, int count) __attribute__((weak_import));\n#endif\n"
+        },
+        {
+          "old": "    pthread_mutex_unlock(&g_tl);\n}\n// The front ends'",
+          "new": "    pthread_mutex_unlock(&g_tl);\n#if TARGET_OS_OSX\n    if (nt_lego_pda_submit) nt_lego_pda_submit(t, n);\n#endif\n}\n// The front ends'"
+        }
+      ]
+    },
+    {
+      "file": "dm/host/front_mac.m",
+      "replacements": [
+        {
+          "old": "#include \"nt_xcom_mouse.h\"\n",
+          "new": "#include \"nt_xcom_mouse.h\"\nextern bool nt_lego_pda_enabled(void);\nextern void nt_lego_pda_cancel(void);\n"
+        },
+        {
+          "old": "static void kbd_reset(void) {\n",
+          "new": "static void kbd_reset(void) {\n    nt_lego_pda_cancel();\n"
+        },
+        {
+          "old": "static void input_modal_begin(void) {\n",
+          "new": "static void input_modal_begin(void) {\n    nt_lego_pda_cancel();\n"
+        },
+        {
+          "old": "    case HQ_PROMPT: {\n        nt_mouse_look_release();",
+          "new": "    case HQ_PROMPT: {\n        nt_lego_pda_cancel();\n        nt_mouse_look_release();"
+        },
+        {
+          "old": "    [self addTrackingArea:[[NSTrackingArea alloc] initWithRect:self.bounds options:o owner:self userInfo:nil]];",
+          "new": "    if (nt_lego_pda_enabled()) o |= NSTrackingEnabledDuringMouseDrag;\n    [self addTrackingArea:[[NSTrackingArea alloc] initWithRect:self.bounds options:o owner:self userInfo:nil]];"
+        },
+        {
+          "old": "- (void)mouseExited:(NSEvent *)e {\n    (void)e;\n",
+          "new": "- (void)mouseExited:(NSEvent *)e {\n    (void)e;\n    if (g_mouse_down && nt_lego_pda_enabled()) {\n        nt_lego_pda_cancel();\n        g_mouse_down = 0;\n        dm_touch_set(NULL, 0);\n    }\n"
+        },
+        {
+          "old": "    double x0 = (b.width - w) / 2, y0 = (b.height - h) / 2;\n    dm_touch t = {0,",
+          "new": "    double x0 = (b.width - w) / 2, y0 = (b.height - h) / 2;\n    if (nt_lego_pda_enabled()) {\n        if (e.type != NSEventTypeLeftMouseDown && !g_mouse_down) return;\n        if (!(p.x >= x0 && p.x < x0 + w && p.y >= y0 && p.y < y0 + h)) {\n            nt_lego_pda_cancel();\n            if (g_mouse_down) { g_mouse_down = 0; dm_touch_set(NULL, 0); }\n            return;\n        }\n    }\n    dm_touch t = {0,"
+        },
+        {
+          "old": "    (void)e; if (g_mouse_down) { g_mouse_down = 0; dm_touch_set(NULL, 0); }\n}\n- (void)mouseMoved:",
+          "new": "    if (nt_lego_pda_enabled() && e.type == NSEventTypeLeftMouseUp && g_mouse_down) {\n        if (!g_in.kbd_on || e.window != self.window || !self.window.isKeyWindow)\n            nt_lego_pda_cancel();\n        else\n            [self mouseDragged:e];  // Inspect the final position, even when no drag event arrived.\n    }\n    if (g_mouse_down) { g_mouse_down = 0; dm_touch_set(NULL, 0); }\n}\n- (void)mouseMoved:"
+        }
+      ]
+    }
+  ]
+}

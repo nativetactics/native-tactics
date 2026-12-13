@@ -1,0 +1,37 @@
+{
+  "file": "dm/mac/Launcher.swift",
+  "replacements": [
+    {
+      "old": "    \"Keyboard\": \"Клавиатура\",",
+      "new": "    \"Keyboard\": \"Клавиатура\",\n    \"Keyboard mode\": \"Режим клавиатур\",\n    \"Shared\": \"Общий\",\n    \"Separate\": \"Отдельный слот\",\n    \"Per keyboard\": \"По игроку на клавиатуру\",\n    \"Two players on one keyboard\": \"Двое на одной клавиатуре\","
+    },
+    {
+      "old": "func ntLauncherTr(_ s: String) -> String {",
+      "new": "// Only describe choices advertised by this game's launcher.json. The launcher\n// is a different process from the game. A preflight here cannot certify its child.\nstruct NTKeyboardHelp: View {\n    let value: String\n    let hasEach: Bool\n    @State private var preflight: Bool?\n\n    static func explanation(_ value: String) -> String? {\n        switch value {\n        case \"default\":\n            return ntL(\"All keyboards share player 1 with the first controller.\",\n                       \"Все клавиатуры и первый геймпад управляют игроком 1.\")\n        case \"separate\":\n            return ntL(\"The first mapped key joins one player shared by all keyboards.\",\n                       \"Первое нажатие назначенной клавиши подключает одного игрока для всех клавиатур.\")\n        case \"each\":\n            return ntL(\"Press a mapped key on each keyboard to join separately. Enable Input Monitoring for the game, then restart it. Until then all keyboards share one separate player.\",\n                       \"Чтобы подключиться отдельно, нажмите назначенную клавишу на каждой клавиатуре. Разрешите игре мониторинг ввода и перезапустите её. До этого все клавиатуры занимают один отдельный слот.\")\n        case \"own\":\n            return ntL(\"Player 1 is reserved for the keyboard. Controllers start at player 2.\",\n                       \"Игрок 1 закреплён за клавиатурой. Геймпады подключаются с игрока 2.\")\n        case \"split\":\n            return ntL(\"LEGO City in keyboard and mouse mode lets two players share a keyboard. Keypad Enter joins player 2. Right Control brakes.\",\n                       \"В LEGO City при управлении мышью и клавиатурой можно играть вдвоём на одной клавиатуре. Игрок 2 подключается клавишей Enter цифрового блока и тормозит правой Control.\")\n        default: return nil\n        }\n    }\n\n    var body: some View {\n        VStack(alignment: .leading, spacing: 4) {\n            if let text = Self.explanation(value) { Text(text) }\n            if !hasEach {\n                Text(ntL(\"This build's menu does not offer a player per keyboard.\",\n                         \"В меню этой сборки нельзя назначить отдельного игрока каждой клавиатуре.\"))\n            } else if value == \"each\" {\n                Text(ntL(\"System Settings → Privacy & Security → Input Monitoring\",\n                         \"Системные настройки → Конфиденциальность и безопасность → Мониторинг ввода\"))\n                    .onAppear { preflight = CGPreflightListenEventAccess() }\n                    .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in\n                        preflight = CGPreflightListenEventAccess()\n                    }\n                if let preflight {\n                    Text(preflight\n                         ? ntL(\"The launcher has access. The game checks its own access at startup.\",\n                               \"У окна запуска есть доступ. Игра проверит свой доступ при старте.\")\n                         : ntL(\"Launcher access is unconfirmed. The game checks its own access at startup.\",\n                               \"Доступ окна запуска не подтверждён. Игра проверит свой доступ при старте.\"))\n                }\n            }\n        }\n        .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)\n    }\n}\n\nfunc ntLauncherTr(_ s: String) -> String {"
+    }
+  ],
+  "description": "Explain the existing Mac launcher keyboard choices and preflight only the launcher's access. Do not edit the selected value, request permission or change the runtime.",
+  "additional_files": [
+    {
+      "file": "dm/ios/Sources/LauncherRow.swift",
+      "replacements": [
+        {
+          "old": "    var body: some View {\n        HStack(spacing: 12) {\n            RowLabel(icon: Symbols.rows[s.env]",
+          "new": "    var body: some View {\n        #if os(macOS)\n        if s.env == \"DM_KBD_PLAYER\" {\n            VStack(alignment: .leading, spacing: 6) {\n                settingRow\n                NTKeyboardHelp(value: value, hasEach: options.contains { $0.first == \"each\" })\n            }\n        } else { settingRow }\n        #else\n        settingRow\n        #endif\n    }\n\n    private var settingRow: some View {\n        HStack(spacing: 12) {\n            RowLabel(icon: Symbols.rows[s.env]"
+        },
+        {
+          "old": "    private var differs: Bool { fixedBy == nil && !s.isDefault(value) }",
+          "new": "    private var infoText: String {\n        #if os(macOS)\n        if s.env == \"DM_KBD_PLAYER\" {\n            let modes = options.compactMap { option -> String? in\n                guard let text = NTKeyboardHelp.explanation(option[0]) else { return nil }\n                return option[1] + \"\\n\" + text\n            }\n            if !modes.isEmpty {\n                let join = ntL(\"To choose player order, also enable Press a button to join.\",\n                               \"Чтобы выбрать порядок игроков, включите подключение геймпадов по нажатию кнопки.\")\n                return (modes + [join]).joined(separator: \"\\n\\n\")\n            }\n        }\n        #endif\n        return Self.tr(s.note)\n    }\n    private var differs: Bool { fixedBy == nil && !s.isDefault(value) }"
+        },
+        {
+          "old": "InfoButton(title: Self.tr(s.label), text: Self.tr(s.note))",
+          "new": "InfoButton(title: Self.tr(s.label), text: infoText)"
+        },
+        {
+          "old": "                    if peersInControls && section == \"Controls\" { LanPeersRow(m: m) }",
+          "new": "                    #if os(macOS)\n                    if section == \"Controls\" && !m.settings.contains(where: { $0.env == \"DM_KBD_PLAYER\" }) {\n                        NTKeyboardHelp(value: \"\", hasEach: false)\n                    }\n                    #endif\n                    if peersInControls && section == \"Controls\" { LanPeersRow(m: m) }"
+        }
+      ]
+    }
+  ]
+}

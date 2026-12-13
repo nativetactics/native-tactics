@@ -1,0 +1,72 @@
+{
+  "file": "dm/host/input_map.h",
+  "replacements": [
+    {
+      "old": "IM_LEGO_SPACE, IM_LEGO_CTRL\n",
+      "new": "IM_LEGO_SPACE, IM_LEGO_CTRL, IM_LEGO_SHELL\n"
+    },
+    {
+      "old": "#define NT_LEGO_PC_MASK (NT_LEGO_PC_J | NT_LEGO_PC_K | NT_LEGO_PC_SPACE | NT_LEGO_PC_CTRL | NT_LEGO_PC_PEDAL_MASK)",
+      "new": "#define NT_LEGO_PC_SHELL_CONFIRM (UINT64_C(1) << 54)\n#define NT_LEGO_PC_SHELL_BACK (UINT64_C(1) << 55)\n#define NT_LEGO_PC_SHELL_MASK (NT_LEGO_PC_SHELL_CONFIRM | NT_LEGO_PC_SHELL_BACK)\n#define NT_LEGO_PC_MASK (NT_LEGO_PC_J | NT_LEGO_PC_K | NT_LEGO_PC_SPACE | NT_LEGO_PC_CTRL | NT_LEGO_PC_PEDAL_MASK | NT_LEGO_PC_SHELL_MASK)"
+    }
+  ],
+  "additional_files": [
+    {
+      "file": "dm/host/front_mac.m",
+      "replacements": [
+        {
+          "old": "key_state_event(&g_key_state, &g_keys, c, down, (e.modifierFlags & NSEventModifierFlagShift) != 0)",
+          "new": "nt_lego_pc_key_event(&g_key_state, &g_keys, c, down, (e.modifierFlags & NSEventModifierFlagShift) != 0,\n                                  nt_lego_shell_shortcuts_active())"
+        }
+      ]
+    },
+    {
+      "file": "dm/host/kbd_hid_mac.h",
+      "replacements": [
+        {
+          "old": "key_state_event(&d->st, g_kbd_front.keys, (unsigned)code, down, d->shift_left || d->shift_right)",
+          "new": "nt_lego_pc_key_event(&d->st, g_kbd_front.keys, (unsigned)code, down, d->shift_left || d->shift_right,\n                             nt_lego_shell_shortcuts_active())"
+        }
+      ]
+    },
+    {
+      "file": "dm/host/hle_hid.c",
+      "replacements": [
+        {
+          "old": "extern NtLegoPcMode nt_lego_pc_poll_mode(int player) __attribute__((weak_import));",
+          "new": "extern NtLegoPcMode nt_lego_pc_poll_mode(int player) __attribute__((weak_import));\nextern bool nt_lego_shell_shortcuts_active(void) __attribute__((weak_import));"
+        },
+        {
+          "old": "    const uint64_t buttons = nt_lego_pc_route(route, mode, held, edges);",
+          "new": "    // Confirm and Back are discrete UI actions. A key held across a page transition\n    // must not activate the next page, and player 2 must not drive player 1's Shell.\n    held &= ~NT_LEGO_PC_SHELL_MASK;\n    if ((edges & NT_LEGO_PC_SHELL_MASK) &&\n        (player != 0 || !nt_lego_shell_shortcuts_active || !nt_lego_shell_shortcuts_active()))\n        edges &= ~NT_LEGO_PC_SHELL_MASK;\n    const uint64_t buttons = nt_lego_pc_route(route, mode, held, edges);"
+        }
+      ]
+    },
+    {
+      "file": "dm/host/tests/t_kbd_hid_mac.m",
+      "replacements": [
+        {
+          "old": "static bool g_test_lego_vehicle_hints;",
+          "new": "static bool g_test_lego_shell_shortcuts;\nbool nt_lego_shell_shortcuts_active(void) { return g_test_lego_shell_shortcuts; }\nstatic bool g_test_lego_vehicle_hints;"
+        },
+        {
+          "old": "        g_test_lego_vehicle_hints = false;\n",
+          "new": "        g_test_lego_vehicle_hints = false;\n\n        send_key(kb2, 0x28, 1);  // Return on the title screen is still Plus.\n        assert(g_tbtn[0] == DM_BTN_PLUS);\n        g_test_lego_shell_shortcuts = true;\n        send_key(kb2, 0x28, 1);\n        assert(g_tbtn[0] == DM_BTN_PLUS);\n        send_key(kb2, 0x28, 0);\n        send_key(kb2, 0x28, 1);\n        assert(g_tbtn[0] == NT_LEGO_PC_SHELL_CONFIRM);\n        send_key(kb2, 0x29, 1);  // Escape\n        send_key(kb2, 0x2a, 1);  // Backspace\n        send_key(kb2, 0x29, 0);\n        assert(g_tbtn[0] == NT_LEGO_PC_SHELL_MASK);\n        g_test_lego_shell_shortcuts = false;\n        send_key(kb2, 0x2a, 0);\n        send_key(kb2, 0x28, 0);\n        assert(g_tbtn[0] == 0);\n        send_key(kb2, 0x29, 1);\n        assert(g_tbtn[0] == 0);\n        send_key(kb2, 0x29, 0);\n\n        const key_map before_pc_default = g_tkeys;\n        nt_lego_pc_context_map(&g_tkeys, \"010085500130A000\", \"1\");\n        send_key(kb2, 0x08, 1);  // E\n        assert(g_tbtn[0] == DM_BTN_LEFT);\n        send_key(kb2, 0x50, 1);  // Left arrow\n        send_key(kb2, 0x08, 0);\n        assert(g_tbtn[0] == DM_BTN_LEFT);\n        send_key(kb2, 0x50, 0);\n        assert(g_tbtn[0] == 0);\n        g_tkeys = before_pc_default;\n"
+        }
+      ]
+    },
+    {
+      "file": "dm/host/tests/t_hid.c",
+      "replacements": [
+        {
+          "old": "static NtLegoPcMode test_lego_mode;",
+          "new": "static bool test_lego_shell_shortcuts;\nbool nt_lego_shell_shortcuts_active(void) { return test_lego_shell_shortcuts; }\nstatic NtLegoPcMode test_lego_mode;"
+        },
+        {
+          "old": "    test_lego_mode_p2 = NT_LEGO_PC_UNSCOPED;\n",
+          "new": "    test_lego_mode_p2 = NT_LEGO_PC_UNSCOPED;\n    test_lego_mode = NT_LEGO_PC_MENU;\n    test_lego_shell_shortcuts = true;\n    dm_input_set(NT_LEGO_PC_SHELL_CONFIRM, 0, 0, 0, 0);\n    CHECK(buttons_of(0, STYLE_FULLKEY) == DM_BTN_A, \"LEGO Shell Return tap reaches confirm\");\n    CHECK(buttons_of(0, STYLE_FULLKEY) == 0, \"LEGO held Shell Return cannot confirm across two polls\");\n    dm_input_set(0, 0, 0, 0, 0);\n    dm_input_set(NT_LEGO_PC_SHELL_BACK, 0, 0, 0, 0);\n    dm_input_set(0, 0, 0, 0, 0);\n    CHECK(buttons_of(0, STYLE_FULLKEY) == DM_BTN_B, \"LEGO Shell Escape tap reaches back\");\n    dm_pad_set_player(1, NT_LEGO_PC_SHELL_CONFIRM, 0, 0, 0, 0);\n    dm_pad_set_player(1, 0, 0, 0, 0, 0);\n    CHECK(buttons_of(1, STYLE_FULLKEY) == 0, \"LEGO second player cannot operate the Shell shortcuts\");\n    dm_input_set(NT_LEGO_PC_SHELL_CONFIRM, 0, 0, 0, 0);\n    dm_input_set(0, 0, 0, 0, 0);\n    test_lego_shell_shortcuts = false;\n    CHECK(buttons_of(0, STYLE_FULLKEY) == 0, \"LEGO Shell tap is dropped when its page closes\");\n    test_lego_shell_shortcuts = true;\n    test_lego_mode = NT_LEGO_PC_WALK;\n    dm_input_set(NT_LEGO_PC_SHELL_CONFIRM | NT_LEGO_PC_SHELL_BACK, 0, 0, 0, 0);\n    dm_input_set(0, 0, 0, 0, 0);\n    CHECK(buttons_of(0, STYLE_FULLKEY) == 0, \"LEGO Shell shortcuts cannot become world actions\");\n    test_lego_shell_shortcuts = false;\n"
+        }
+      ]
+    }
+  ]
+}

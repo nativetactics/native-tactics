@@ -7,6 +7,34 @@
 
 typedef enum { NT_RDR_MINIUI_NONE, NT_RDR_MINIUI_MENU, NT_RDR_MINIUI_EULA } NtRdrMiniUI;
 typedef enum { NT_RDR_MENU_NONE, NT_RDR_MENU_START, NT_RDR_MENU_FUI, NT_RDR_MENU_SWF } NtRdrMenu;
+typedef enum { NT_RDR_SCREEN_NONE, NT_RDR_SCREEN_PAUSE, NT_RDR_SCREEN_MAP, NT_RDR_SCREEN_SATCHEL } NtRdrConfirmScreen;
+
+typedef struct {
+    uint64_t held, blocked;
+    NtRdrConfirmScreen screen;
+} NtRdrConfirmPadRoute;
+
+static inline NtRdrConfirmScreen nt_rdr_confirm_screen(bool blocked, bool pause, bool map, bool satchel) {
+    if (blocked || (map && satchel)) return NT_RDR_SCREEN_NONE;
+    if (map) return NT_RDR_SCREEN_MAP;
+    if (satchel) return NT_RDR_SCREEN_SATCHEL;
+    return pause ? NT_RDR_SCREEN_PAUSE : NT_RDR_SCREEN_NONE;
+}
+
+static inline uint64_t nt_rdr_confirm_pad_bits(NtRdrConfirmPadRoute *route, NtRdrConfirmScreen screen,
+                                               uint64_t held, uint64_t edges) {
+    const uint64_t pair = DM_BTN_A | DM_BTN_B;
+    if (screen != route->screen) {
+        route->blocked |= route->held;
+        route->screen = screen;
+    }
+    uint64_t buttons = (held | edges) & ~route->blocked;
+    route->held = held & pair;
+    route->blocked &= route->held;
+    if (screen == NT_RDR_SCREEN_NONE) return buttons;
+    return (buttons & ~pair) | ((buttons & DM_BTN_A) ? DM_BTN_B : 0) |
+           ((buttons & DM_BTN_B) ? DM_BTN_A : 0);
+}
 
 static inline bool nt_rdr_pc_keys_requested(const char *title, const char *pc, const char *look) {
     const char *enabled = pc ? pc : look;
@@ -72,6 +100,7 @@ bool nt_rdr_camera_pad_active(void);
 void nt_rdr_clear_front_edges(void);
 NtRdrMiniUI nt_rdr_miniui_mode(void);
 NtRdrMenu nt_rdr_fui_mode(void);
+NtRdrConfirmScreen nt_rdr_fui_confirm_screen(void);
 void nt_rdr_eula_wheel(float units);
 void nt_rdr_eula_wheel_clear(void);
 void nt_rdr_map_toggle_trigger(uint64_t now, NtRdrMiniUI mini, NtRdrMenu menu, bool on_map);
@@ -96,6 +125,7 @@ typedef enum {
 static atomic_bool g_nt_rdr_pc_keys;
 static _Atomic NtRdrMiniUI g_nt_rdr_miniui;
 static _Atomic NtRdrMenu g_nt_rdr_fui;
+static _Atomic NtRdrConfirmScreen g_nt_rdr_fui_confirm_screen;
 static pthread_mutex_t g_nt_rdr_eula_lock = PTHREAD_MUTEX_INITIALIZER;
 static float g_nt_rdr_eula_units;
 static struct {
@@ -184,6 +214,7 @@ uint64_t nt_rdr_map_toggle_buttons(uint64_t now, NtRdrMenu menu, bool on_map, bo
 bool nt_rdr_pc_keys_active(void) { return atomic_load(&g_nt_rdr_pc_keys); }
 NtRdrMiniUI nt_rdr_miniui_mode(void) { return atomic_load(&g_nt_rdr_miniui); }
 NtRdrMenu nt_rdr_fui_mode(void) { return atomic_load(&g_nt_rdr_fui); }
+NtRdrConfirmScreen nt_rdr_fui_confirm_screen(void) { return atomic_load(&g_nt_rdr_fui_confirm_screen); }
 
 /* Return addresses of the EULA, terms of service and privacy-policy callers
  * of MiniUI::Run. The language selector and subtitle prompt use the menu mode. */

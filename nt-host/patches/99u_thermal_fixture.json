@@ -1,0 +1,9 @@
+{
+  "file": "dm/gfx/tests/t_thermal.c",
+  "replacements": [
+    {
+      "old": "int main(void) {\n    target(60);",
+      "new": "int main(void) {\n    // The test models a 60 Hz device. A game profile can independently request 30.\n    setenv(\"DM_FPS_TARGET\", \"60\", 1);\n    target(60);"
+    }
+  ]
+}

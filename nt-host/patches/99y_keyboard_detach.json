@@ -1,0 +1,18 @@
+{
+  "file": "dm/host/kbd_hid_mac.h",
+  "description": "Ignore stale keyboard reports after detach and reconnect by resolving each callback registration against the live keyboard list on its owner run loop.",
+  "replacements": [
+    {
+      "old": "typedef struct kbd_hid_dev {\n    IOHIDDeviceRef dev;",
+      "new": "typedef struct kbd_hid_dev {\n    IOHIDDeviceRef dev;\n    uintptr_t registration;"
+    },
+    {
+      "old": "    kbd_hid_dev *d = (kbd_hid_dev *)ctx;\n    if (!d) return;",
+      "new": "    // Device and manager callbacks run on the same main run loop. A queued\n    // value can outlive its registration, even if the device has rejoined.\n    kbd_hid_dev *d = g_kbd_hid_devs;\n    while (d && d->registration != (uintptr_t)ctx) d = d->next;\n    if (!d) return;"
+    },
+    {
+      "old": "    IOHIDDeviceRegisterInputValueCallback(d->dev, kbd_hid_input, d);",
+      "new": "    static uintptr_t sequence;\n    if (!++sequence) ++sequence;\n    d->registration = sequence;\n    IOHIDDeviceRegisterInputValueCallback(d->dev, kbd_hid_input, (void *)d->registration);"
+    }
+  ]
+}

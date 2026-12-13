@@ -1,0 +1,18 @@
+{
+  "description": "Exercise a real staged RGBA16Float Metal upload at width 129. Check the actual row pitch before commit, every last texel after readback and the full reference. Candidate 9.",
+  "file": "dm/gfx/tests/t_direct_upload.m",
+  "replacements": [
+    {
+      "old": "CHECK(\"texture resolves\",image!=nil);finish();",
+      "new": "CHECK(\"texture resolves\",image!=nil);\n        if (width == 129) {\n            CHECK(\"odd-width RGBA16Float texture\", image.pixelFormat == MTLPixelFormatRGBA16Float);\n            CHECK(\"one staged upload before commit\", g_nup_blits == 1);\n            if (g_nup_blits == 1) {\n                const up_blit *b = &g_up_blits[0];\n                CHECK(\"pitch belongs to this buffer-to-texture upload\", b->dst == image && b->src && !b->tsrc && !b->t2b &&\n                      b->size.width == width && b->size.height == height && b->size.depth == 1);\n                CHECK(\"source row holds all texels and is aligned\", b->row >= width * 8 && !(b->row & 7));\n                CHECK(\"source image holds all rows\", b->image >= b->row * height);\n                printf(\"RGBA16Float %ux%u round=%u sourceBytesPerRow=%zu sourceBytesPerImage=%zu\\n\", width, height, round, b->row, b->image);\n            }\n        }\n        finish();"
+    },
+    {
+      "old": "        CHECK(\"readback prefix guard\"",
+      "new": "        if (width == 129) {\n            unsigned matches = 0;\n            for (unsigned y = 0; y < height; y++) {\n                size_t last = ((size_t)(y + 1) * width - 1) * 8;\n                matches += !memcmp((uint8_t *)readback.contents + 256 + last, expected + last, 8);\n            }\n            CHECK(\"last RGBA16Float texel on every row\", matches == height);\n            printf(\"RGBA16Float last texels=%u/%u\\n\", matches, height);\n        }\n        CHECK(\"readback prefix guard\""
+    },
+    {
+      "old": "    printf(\"t_direct_upload: ",
+      "new": "    run(NVN_TEXTURE_TARGET_2D,129,7,1,1,1);\n    printf(\"t_direct_upload: "
+    }
+  ]
+}

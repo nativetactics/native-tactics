@@ -134,6 +134,20 @@ static void test_keys_and_queue(void) {
     assert(nt_xcom_queue_push(&q, NT_XCOM_EV_RESET, NT_XCOM_KEY_NONE, 0.f, 0.f, 0.f, 0.f));
     assert(q.count == 1 && q.items[0].kind == NT_XCOM_EV_RESET && q.focus_epoch == 1);
 
+    /* A late up after reset is discarded, while a fresh click still completes. */
+    assert(nt_xcom_is_mouse_up(NT_XCOM_EV_LMB_UP));
+    assert(nt_xcom_is_mouse_up(NT_XCOM_EV_RMB_UP));
+    assert(nt_xcom_is_mouse_up(NT_XCOM_EV_MMB_UP));
+    assert(!nt_xcom_is_mouse_up(NT_XCOM_EV_MOVE));
+    assert(!nt_xcom_is_mouse_up(NT_XCOM_EV_KEY_UP));
+    assert(nt_xcom_unmatched_mouse_up(NT_XCOM_EV_LMB_UP, false, false, false));
+    assert(nt_xcom_unmatched_mouse_up(NT_XCOM_EV_RMB_UP, true, false, true));
+    assert(nt_xcom_unmatched_mouse_up(NT_XCOM_EV_MMB_UP, true, true, false));
+    assert(!nt_xcom_unmatched_mouse_up(NT_XCOM_EV_LMB_DOWN, false, false, false));
+    assert(!nt_xcom_unmatched_mouse_up(NT_XCOM_EV_LMB_UP, true, false, false));
+    assert(!nt_xcom_unmatched_mouse_up(NT_XCOM_EV_RMB_UP, false, true, false));
+    assert(!nt_xcom_unmatched_mouse_up(NT_XCOM_EV_MMB_UP, false, false, true));
+
     /* Out-of-range key IDs rejected */
     assert(!nt_xcom_queue_push(&q, NT_XCOM_EV_KEY_DOWN, (NtXcomKeyId)-1, 0.f, 0.f, 0.f, 0.f));
     assert(!nt_xcom_queue_push(&q, NT_XCOM_EV_KEY_UP, NT_XCOM_KEY_COUNT, 0.f, 0.f, 0.f, 0.f));

@@ -1,0 +1,10 @@
+{
+  "file": "dm/host/front_mac.m",
+  "description": "Keep Command-Shift-P on the overlay only. Reassign Players stays accessible through Controls.",
+  "replacements": [
+    {
+      "old": "action:@selector(reassignPlayers:) keyEquivalent:@\"p\"];\n        reassign.target = v;\n        reassign.keyEquivalentModifierMask = NSEventModifierFlagCommand | NSEventModifierFlagShift;",
+      "new": "action:@selector(reassignPlayers:) keyEquivalent:@\"\"];\n        reassign.target = v;   // Command-Shift-P belongs to the game overlay."
+    }
+  ]
+}

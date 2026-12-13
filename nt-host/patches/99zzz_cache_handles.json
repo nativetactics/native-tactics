@@ -1,0 +1,37 @@
+{
+  "file": "dm/tools/shader_cache.py",
+  "description": "Release the connection rejected on opening a read-only cache, unwind failed store setup and close the parent store of the fork test.",
+  "replacements": [
+    {
+      "old": "            if not os.path.isfile(p): continue\n            try:\n                db = sqlite3.connect(",
+      "new": "            if not os.path.isfile(p): continue\n            db = None\n            try:\n                db = sqlite3.connect("
+    },
+    {
+      "old": "            except sqlite3.Error as e: self.say(f'[RED] the read-only shader cache {p} cannot be read and is ignored: {e}')",
+      "new": "            except sqlite3.Error as e:\n                if db is not None:\n                    with contextlib.suppress(sqlite3.Error): db.close()\n                self.say(f'[RED] the read-only shader cache {p} cannot be read and is ignored: {e}')"
+    },
+    {
+      "old": "        self.use_lock = None\n        if source:\n            # The writer keeps its own lease, independent of the harness: a killed harness may leave its builder (and forked workers) alive.\n            _nt_cache_dir(os.path.dirname(os.path.abspath(self.path)))\n            self.use_lock = open(self.path + '.lock', 'a')\n            fcntl.flock(self.use_lock, fcntl.LOCK_SH)\n        own = os.path.realpath(self.path)\n        sources = generations(source) if source and os.path.isdir(source) else [source] if source else []\n        self.readonly = _ReadOnly([p for p in sources if os.path.realpath(p) != own], say) if source else None\n        older = [p for p in map(os.fspath, older) if os.path.realpath(p) != own]\n        self.older = _ReadOnly(older, say, ('metallib/',)) if older else None\n        self._open()",
+      "new": "        self.use_lock = self.readonly = self.older = self.db = None\n        try:\n            if source:\n                # The writer keeps its own lease, independent of the harness: a killed harness may leave its builder (and forked workers) alive.\n                _nt_cache_dir(os.path.dirname(os.path.abspath(self.path)))\n                self.use_lock = open(self.path + '.lock', 'a')\n                fcntl.flock(self.use_lock, fcntl.LOCK_SH)\n            own = os.path.realpath(self.path)\n            sources = generations(source) if source and os.path.isdir(source) else [source] if source else []\n            self.readonly = _ReadOnly([p for p in sources if os.path.realpath(p) != own], say) if source else None\n            older = [p for p in map(os.fspath, older) if os.path.realpath(p) != own]\n            self.older = _ReadOnly(older, say, ('metallib/',)) if older else None\n            self._open()\n        except BaseException:\n            # The constructor cannot hand a partially opened store to the caller.\n            self.close()\n            raise"
+    },
+    {
+      "old": "            with contextlib.suppress(sqlite3.Error): self.db.close()\n        for r in (self.readonly, self.older):",
+      "new": "            if self.db is not None:\n                with contextlib.suppress(sqlite3.Error): self.db.close()\n        for r in (self.readonly, self.older):"
+    }
+  ],
+  "additional_files": [
+    {
+      "file": "dm/tools/tests/test_shader_cache.py",
+      "replacements": [
+        {
+          "old": "    WORK = work; store = shader_cache.Store(path); store.put('before', b'0'); SERVED = shader_cache.Served(store, 4)\n    with multiprocessing.get_context('fork').Pool(4, initializer=worker_start) as pool:   # every worker forked here, on any Python (an executor of Python 3.9 forks them as work comes)\n        SERVED.start()\n        got = pool.map(forked_work, range(4), 1)\n    store.put('after', b'1')   # this process's connection still works\n    return got, len(store.names('f')), store.has('f0/undone'), store.get('after')",
+          "new": "    WORK = work\n    with contextlib.closing(shader_cache.Store(path)) as store:\n        store.put('before', b'0'); SERVED = shader_cache.Served(store, 4)\n        with multiprocessing.get_context('fork').Pool(4, initializer=worker_start) as pool:   # every worker forked here, on any Python (an executor of Python 3.9 forks them as work comes)\n            SERVED.start()\n            got = pool.map(forked_work, range(4), 1)\n        store.put('after', b'1')   # this process's connection still works\n        return got, len(store.names('f')), store.has('f0/undone'), store.get('after')"
+        },
+        {
+          "old": "class Entries(Base):",
+          "new": "class OpenFailure(Base):\n    def test_bad_read_only_source_releases_its_connection(self):\n        bad = self.root / 'bad.db'\n        original = b'not a database' * 200\n        bad.write_bytes(original)\n        opened = []\n        connect = sqlite3.connect\n        def remember(*a, **k):\n            db = connect(*a, **k)\n            opened.append(db)\n            return db\n        with mock.patch.object(sqlite3, 'connect', remember):\n            readers = shader_cache._ReadOnly([self.path, bad], self.said.append)\n        self.addCleanup(readers.close)\n        self.assertEqual(len(opened), 2)\n        self.assertEqual(opened[0].execute('SELECT 1').fetchone(), (1,))\n        with self.assertRaises(sqlite3.ProgrammingError):\n            opened[1].execute('SELECT 1')\n        self.assertEqual(bad.read_bytes(), original)\n\n    def test_failed_setup_releases_store_and_lease(self):\n        owners = []\n        def fail(store):\n            owners.append(store)\n            raise sqlite3.OperationalError('test interrupted setup')\n        with mock.patch.object(shader_cache.Store, '_prepare', fail):\n            with self.assertRaisesRegex(sqlite3.OperationalError, 'interrupted setup'):\n                shader_cache.Store(self.root / 'failed.db', readonly=self.path)\n        self.assertEqual(len(owners), 1)\n        s = owners[0]\n        self.assertIsNone(s.use_lock)\n        with self.assertRaises(sqlite3.ProgrammingError):\n            s.db.execute('SELECT 1')\n        self.assertEqual(self.store.db.execute('SELECT 1').fetchone(), (1,))\n\n\nclass Entries(Base):"
+        }
+      ]
+    }
+  ]
+}

@@ -36,7 +36,7 @@ if [ "${NATIVETACTICS_RELEASE_BUILD:-0}" = 1 ] && [ -f scripts/sparkle-release.e
   source scripts/sparkle-release.env
 fi
 sparkle="${NT_SPARKLE_DIST:-}"
-app_version="${NT_APP_VERSION:-0.4.25}"
+app_version="${NT_APP_VERSION:-0.4.26}"
 if [ -n "$sparkle${NT_SPARKLE_FEED_URL:-}${NT_SPARKLE_PUBLIC_KEY:-}" ]; then
   : "${NT_SPARKLE_DIST:?Set to the verified official Sparkle distribution directory}"
   : "${NT_SPARKLE_FEED_URL:?Set an HTTPS appcast URL}"
@@ -65,6 +65,8 @@ if [ -n "$sparkle" ]; then
   mkdir -p "$APP/Contents/Resources/Licenses"
   cp "$sparkle/LICENSE" "$APP/Contents/Resources/Licenses/Sparkle.txt"
 fi
+nt_host_payload=(nt-host/apply_nt_host.py nt-host/UPSTREAM_PIN nt-host/patches nt-host/headers
+                 nt-host/include nt-host/games nt-host/tests)
 if [ "${NATIVETACTICS_RELEASE_BUILD:-0}" = 1 ]; then
   git archive "$release_ref" -- Resources/engines Resources/tools Resources/profiles \
     | tar -x -C "$APP/Contents/Resources" --strip-components=1
@@ -76,7 +78,7 @@ if [ "${NATIVETACTICS_RELEASE_BUILD:-0}" = 1 ]; then
   fi
   if git cat-file -e "$release_ref":nt-host/apply_nt_host.py 2>/dev/null; then
     mkdir -p "$APP/Contents/Resources/nt-host"
-    git archive "$release_ref" -- nt-host/apply_nt_host.py nt-host/UPSTREAM_PIN nt-host/patches nt-host/headers \
+    git archive "$release_ref" -- "${nt_host_payload[@]}" \
       | tar -x -C "$APP/Contents/Resources/nt-host" --strip-components=1
   fi
 else
@@ -85,9 +87,7 @@ else
   [ -f Resources/nt-intro-glow.mp4 ] && cp Resources/nt-intro-glow.mp4 "$APP/Contents/Resources/"
   if [ -f nt-host/apply_nt_host.py ]; then
     mkdir -p "$APP/Contents/Resources/nt-host"
-    cp nt-host/apply_nt_host.py "$APP/Contents/Resources/nt-host/"
-    [ -f nt-host/UPSTREAM_PIN ] && cp nt-host/UPSTREAM_PIN "$APP/Contents/Resources/nt-host/"
-    cp -R nt-host/patches nt-host/headers "$APP/Contents/Resources/nt-host/"
+    cp -R "${nt_host_payload[@]}" "$APP/Contents/Resources/nt-host/"
   fi
 fi
 if [ "${NATIVETACTICS_RELEASE_BUILD:-0}" = 1 ] && [ -f "scripts/report/make_report_app.sh" ]; then
@@ -154,6 +154,8 @@ find "$APP" -name '__pycache__' -prune -exec rm -rf {} +
 if [ -f scripts/build_receipt.py ]; then
   python3 -B scripts/build_receipt.py write "$APP"
 fi
+# Inspect the actual staged bundle, including the report app and generated assets.
+python3 -B scripts/check_payload.py "$APP"
 if [ -n "$sparkle" ]; then
   # Preserve the signatures and entitlements of the official Sparkle helpers.
   # Do not deep-sign: it would rewrite nested Sparkle code.

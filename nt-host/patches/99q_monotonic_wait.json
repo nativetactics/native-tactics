@@ -1,0 +1,70 @@
+{
+  "file": "dm/host/hle_thread.c",
+  "replacements": [
+    {
+      "old": "// Wait on cv holding G (dl: CLOCK_REALTIME deadline, NULL none); as pthread_cond_wait, it may return early, and every caller rechecks its condition in a loop",
+      "new": "// Wait on cv holding G (dl: CLOCK_MONOTONIC deadline, NULL none); as pthread_cond_wait, it may return early, and every caller rechecks its condition in a loop"
+    },
+    {
+      "old": "        clock_gettime(CLOCK_REALTIME, &dl);",
+      "new": "        clock_gettime(CLOCK_MONOTONIC, &dl);"
+    },
+    {
+      "old": "    if (ns > 0) { clock_gettime(CLOCK_REALTIME, &dl); dl.tv_sec += ns / 1000000000; dl.tv_nsec += ns % 1000000000;",
+      "new": "    if (ns > 0) { clock_gettime(CLOCK_MONOTONIC, &dl); dl.tv_sec += ns / 1000000000; dl.tv_nsec += ns % 1000000000;"
+    },
+    {
+      "old": "                        struct timespec dl; clock_gettime(CLOCK_REALTIME, &dl); dl.tv_nsec += 100000; if (dl.tv_nsec >= 1000000000) { dl.tv_sec++; dl.tv_nsec -= 1000000000; }",
+      "new": "                        struct timespec dl; clock_gettime(CLOCK_MONOTONIC, &dl); dl.tv_nsec += 100000; if (dl.tv_nsec >= 1000000000) { dl.tv_sec++; dl.tv_nsec -= 1000000000; }"
+    },
+    {
+      "old": "    return dl ? pthread_cond_timedwait(cv, &G, dl) : pthread_cond_wait(cv, &G);",
+      "new": "    if (!dl) return pthread_cond_wait(cv, &G);\n    // Keep a single monotonic deadline across early wakes and system clock changes.\n    struct timespec now, remaining;\n    clock_gettime(CLOCK_MONOTONIC, &now);\n    remaining.tv_sec = dl->tv_sec - now.tv_sec;\n    remaining.tv_nsec = dl->tv_nsec - now.tv_nsec;\n    if (remaining.tv_nsec < 0) { remaining.tv_nsec += 1000000000L; --remaining.tv_sec; }\n    if (remaining.tv_sec < 0 || (!remaining.tv_sec && !remaining.tv_nsec)) return ETIMEDOUT;\n    return pthread_cond_timedwait_relative_np(cv, &G, &remaining);"
+    }
+  ],
+  "description": "Use the Mach host monotonic timebase for timed condition waits after spurious wakeups.",
+  "additional_files": [
+    {
+      "file": "dm/host/tests/t_pollwait.c",
+      "replacements": [
+        {
+          "old": "static _Thread_local struct timespec wait_start;\nstatic int test_clock_gettime(clockid_t clock, struct timespec *ts) {\n    int r = clock_gettime(clock, ts);\n    if (!r && clock == CLOCK_REALTIME) wait_start = *ts;\n    return r;\n}\nstatic int signal_wait, waiter_ready;   // signal_wait is set before starting the signaller; waiter_ready is protected by G\n",
+          "new": "static int signal_wait, waiter_ready;\nstatic int test_clock_gettime(clockid_t clock, struct timespec *ts) {\n    // Freeze only the signalled case, to observe the exact requested backoff.\n    if (signal_wait && clock == CLOCK_MONOTONIC) { *ts = (struct timespec){1, 0}; return 0; }\n    return clock_gettime(clock, ts);\n}\n"
+        },
+        {
+          "old": "    int64_t ns = (deadline->tv_sec - wait_start.tv_sec) * 1000000000ll + deadline->tv_nsec - wait_start.tv_nsec;",
+          "new": "    int64_t ns = deadline->tv_sec * 1000000000ll + deadline->tv_nsec;"
+        },
+        {
+          "old": "    if (!signal_wait) return pthread_cond_timedwait(cv, mutex, deadline);\n",
+          "new": "    if (!signal_wait) return pthread_cond_timedwait_relative_np(cv, mutex, deadline);\n"
+        },
+        {
+          "old": "#define pthread_cond_timedwait test_timedwait\n",
+          "new": "#define pthread_cond_timedwait_relative_np test_timedwait\n"
+        },
+        {
+          "old": "#undef pthread_cond_timedwait\n",
+          "new": "#undef pthread_cond_timedwait_relative_np\n"
+        }
+      ]
+    },
+    {
+      "file": "dm/host/tests/t_handoff_wait.c",
+      "replacements": [
+        {
+          "old": "#define pthread_cond_timedwait observe_handoff_wait\n",
+          "new": "#define pthread_cond_timedwait_relative_np observe_handoff_wait\n"
+        },
+        {
+          "old": "#undef pthread_cond_timedwait\n",
+          "new": "#undef pthread_cond_timedwait_relative_np\n"
+        },
+        {
+          "old": "    return pthread_cond_timedwait(cv, mu, deadline);\n",
+          "new": "    return pthread_cond_timedwait_relative_np(cv, mu, deadline);\n"
+        }
+      ]
+    }
+  ]
+}

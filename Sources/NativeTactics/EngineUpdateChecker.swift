@@ -1,5 +1,108 @@
+import CryptoKit
 import Foundation
 import SwiftUI
+
+struct EngineBuildSource: Equatable {
+    let repo: URL
+    let root: URL
+    let revision: String
+    let patchRecipe: String
+
+    static func git(_ repo: URL, _ args: [String]) -> String? {
+        var lines: [String] = []
+        var env = ProcessInfo.processInfo.environment
+        env["GIT_OPTIONAL_LOCKS"] = "0"
+        let status = Sh.run(["/usr/bin/git", "-C", repo.path] + args, env: env, onLine: { lines.append($0) })
+        return status == 0 ? lines.joined(separator: "\n") : nil
+    }
+
+    static func resolve(_ ref: String, in repo: URL) -> String? {
+        guard ref.range(of: #"^[0-9a-f]{7,64}$"#, options: .regularExpression) != nil,
+              let revision = git(repo, ["rev-parse", "--verify", "\(ref)^{commit}"]),
+              revision.range(of: #"^[0-9a-f]{40}([0-9a-f]{24})?$"#, options: .regularExpression) != nil else { return nil }
+        return revision
+    }
+
+    static func capture(at buildRoot: URL) -> Self? {
+        let root = buildRoot.resolvingSymlinksInPath().standardizedFileURL
+        let stamp = root.appendingPathComponent(".nt-host-stamp")
+        let repo: URL
+        let recipe: String
+        let expectedRevision: String?
+        if FileManager.default.fileExists(atPath: stamp.path) {
+            guard let text = try? String(contentsOf: stamp, encoding: .utf8) else { return nil }
+            let lines = text.split(whereSeparator: \.isNewline).map(String.init)
+            guard lines.count >= 3, lines[0].hasPrefix("upstream="),
+                  lines[1].range(of: #"^layer=nt-host(-[a-z0-9]+)*$"#, options: .regularExpression) != nil,
+                  lines.dropFirst(2).contains(where: { $0.hasPrefix("patch ") }),
+                  lines.dropFirst(2).allSatisfy({
+                      $0.range(of: #"^(patch|header|payload) \S+ sha256=[0-9a-f]{64}$"#, options: .regularExpression) != nil
+                  }) else { return nil }
+            expectedRevision = String(lines[0].dropFirst("upstream=".count))
+            let recipeBytes = Data(lines.dropFirst().joined(separator: "\n").utf8)
+            recipe = SHA256.hash(data: recipeBytes).map { String(format: "%02x", $0) }.joined()
+            repo = root.deletingLastPathComponent().appendingPathComponent("upstream-nxnative", isDirectory: true)
+        } else {
+            expectedRevision = nil
+            recipe = "stock"
+            repo = root
+        }
+        guard let top = git(repo, ["rev-parse", "--show-toplevel"]),
+              URL(fileURLWithPath: top).resolvingSymlinksInPath().path == repo.path,
+              let head = git(repo, ["rev-parse", "--verify", "HEAD"]),
+              resolve(head, in: repo) == head,
+              expectedRevision == nil || expectedRevision == head,
+              git(repo, ["status", "--porcelain=v1", "--untracked-files=no", "--ignore-submodules=none"]) == "" else {
+            return nil
+        }
+        return Self(repo: repo, root: root, revision: head, patchRecipe: recipe)
+    }
+}
+
+enum EngineBuildProvenance {
+    static let guestCommit = "DMGuestEngineCommit"
+    static let hostCommit = "DMHostEngineCommit"
+    static let patchRecipe = "DMEnginePatchRecipe"
+    static let hostProfileDigest = "DMHostProfileSHA256"
+
+    static func generatedProfileDigest(at root: URL, titleID: String) -> String? {
+        guard titleID.count == 16, titleID.allSatisfy(\.isHexDigit),
+              let header = try? String(contentsOf: root.appendingPathComponent("dm/host/gen/\(titleID.uppercased())/game_profile.h"),
+                                       encoding: .utf8),
+              let body = header.range(of: "#pragma once"),
+              header.utf8.count <= 256 * 1024 else { return nil }
+        return SHA256.hash(data: Data(header[body.lowerBound...].utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    static func profileDigest(in plist: [String: Any]) -> String? {
+        guard let digest = plist[hostProfileDigest] as? String,
+              digest.range(of: #"^[0-9a-f]{64}$"#, options: .regularExpression) != nil else { return nil }
+        return digest
+    }
+
+    static func read(from app: URL) throws -> [String: Any] {
+        let url = app.appendingPathComponent("Contents/Info.plist")
+        guard let plist = try PropertyListSerialization.propertyList(from: Data(contentsOf: url), format: nil) as? [String: Any] else {
+            throw CocoaError(.propertyListReadCorrupt)
+        }
+        return plist
+    }
+
+    static func record(_ source: EngineBuildSource, in app: URL, fullBuild: Bool, profileDigest: String? = nil) throws {
+        let url = app.appendingPathComponent("Contents/Info.plist")
+        guard url.resolvingSymlinksInPath().path == url.path else { throw CocoaError(.fileWriteInvalidFileName) }
+        var plist = try read(from: app)
+        if fullBuild {
+            plist[guestCommit] = source.revision
+            plist[patchRecipe] = source.patchRecipe
+            plist[hostProfileDigest] = profileDigest
+            ShaderTableProof.stamp(app, plist: &plist)
+        }
+        plist[hostCommit] = source.revision
+        let data = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
+        try data.write(to: url, options: .atomic)
+    }
+}
 
 struct EngineCommitSummary: Equatable, Identifiable {
     let sha: String
@@ -14,6 +117,7 @@ struct EngineUpdateReport: Equatable {
         case hostOnly
         case profileUpdated
         case shadersChanged
+        case fullRebuild
     }
 
     let gameTitle: String
@@ -25,15 +129,17 @@ struct EngineUpdateReport: Equatable {
     let profileCommits: [EngineCommitSummary]
     let hostCommits: [EngineCommitSummary]
     let shaderCommits: [EngineCommitSummary]
-    let usedTimestampFallback: Bool
+    var requiresFullRebuild = false
+    var fastSource: EngineBuildSource? = nil
 
     var hasUpdates: Bool {
-        !profileCommits.isEmpty || !hostCommits.isEmpty || !shaderCommits.isEmpty
+        requiresFullRebuild || !profileCommits.isEmpty || !hostCommits.isEmpty || !shaderCommits.isEmpty
     }
 
     var recommendation: Recommendation {
         if !profileCommits.isEmpty { return .profileUpdated }
         if !shaderCommits.isEmpty { return .shadersChanged }
+        if requiresFullRebuild { return .fullRebuild }
         if !hostCommits.isEmpty { return .hostOnly }
         return .upToDate
     }
@@ -44,7 +150,7 @@ struct EngineUpdateReport: Equatable {
         if !profileCommits.isEmpty { tags.append(L.t("Profile", "Профиль")) }
         if !hostCommits.isEmpty { tags.append(L.t("Host", "Хост")) }
         if !shaderCommits.isEmpty { tags.append(L.t("Shaders", "Шейдеры")) }
-        return tags.joined(separator: " · ")
+        return tags.isEmpty ? L.t("Rebuild", "Пересборка") : tags.joined(separator: " · ")
     }
 
     var recommendationTitle: String {
@@ -57,6 +163,8 @@ struct EngineUpdateReport: Equatable {
             return L.t("Shader compiler updated", "Обновлена шейдерная цепочка")
         case .hostOnly:
             return L.t("Shared host updated", "Обновлён общий хост движка")
+        case .fullRebuild:
+            return L.t("Full rebuild required", "Нужна полная пересборка")
         }
     }
 
@@ -82,6 +190,11 @@ struct EngineUpdateReport: Equatable {
                 "Shared runtime fixes (NVN/Metal, audio, controllers, threads). Shaders stay valid — a fast host rebuild is enough.",
                 "Есть правки общего хоста (NVN/Metal, звук, контроллеры, потоки). Кэш шейдеров остаётся валидным — пересборка будет быстрой."
             )
+        case .fullRebuild:
+            return L.t(
+                "The installed game and local engine do not have a verified host-only update path. Rebuild the game to apply changes.",
+                "Для установленной игры и локального движка нельзя подтвердить совместимость быстрой замены хоста. Для обновления пересоберите игру."
+            )
         }
     }
 
@@ -91,6 +204,7 @@ struct EngineUpdateReport: Equatable {
         case .profileUpdated: return .blue
         case .shadersChanged: return .purple
         case .hostOnly: return .orange
+        case .fullRebuild: return .orange
         }
     }
 
@@ -100,6 +214,7 @@ struct EngineUpdateReport: Equatable {
         case .profileUpdated: return "sparkles"
         case .shadersChanged: return "wand.and.stars"
         case .hostOnly: return "arrow.triangle.2.circlepath.circle.fill"
+        case .fullRebuild: return "hammer"
         }
     }
 }
@@ -108,33 +223,10 @@ enum EngineUpdateChecker {
     private static let recordSep = "\u{1E}"
     private static let fieldSep = "\u{1F}"
 
-    static func locateGitRepo() -> URL? {
-        let fm = FileManager.default
-        var candidates: [URL] = []
-        if let configured = Prefs.enginePath("nxnative"), !configured.isEmpty {
-            let expanded = (configured as NSString).expandingTildeInPath
-            let u = URL(fileURLWithPath: expanded, isDirectory: true).standardizedFileURL
-            candidates.append(u)
-            if u.lastPathComponent == "derived-nxnative" {
-                candidates.append(u.deletingLastPathComponent().appendingPathComponent("upstream-nxnative", isDirectory: true))
-            }
-        }
-        if let manifest = EngineRegistry.shared.engines.first(where: { $0.id == "nxnative" }) {
-            let u = URL(fileURLWithPath: manifest.path, isDirectory: true).standardizedFileURL
-            candidates.append(u)
-            if u.lastPathComponent == "derived-nxnative" {
-                candidates.append(u.deletingLastPathComponent().appendingPathComponent("upstream-nxnative", isDirectory: true))
-            }
-        }
-        var seen = Set<String>()
-        for dir in candidates {
-            let p = dir.path
-            guard seen.insert(p).inserted else { continue }
-            if fm.fileExists(atPath: dir.appendingPathComponent(".git").path) {
-                return dir
-            }
-        }
-        return nil
+    static func buildRoot(for engine: EngineManifest) -> URL? {
+        let configured = engine.path
+        guard !configured.isEmpty, engine.staleDerivedReason(from: configured) == nil else { return nil }
+        return URL(fileURLWithPath: engine.preferredBuildPath(from: configured), isDirectory: true)
     }
 
     static func parseGitLog(_ raw: String) -> [(sha: String, date: String, subject: String, files: [String])] {
@@ -153,142 +245,121 @@ enum EngineUpdateChecker {
         return out
     }
 
+    private enum Change: Hashable { case profile, host, shaders, fullRebuild }
+
+    private static func change(for path: String, titleID: String, multiProgram: Bool) -> Change? {
+        let file = path.lowercased()
+        let name = file.split(separator: "/").last ?? ""
+        if file.hasPrefix("docs/") || name.hasPrefix("readme") || name.hasPrefix("license") { return nil }
+        let parts = file.split(separator: "/")
+        if file.hasPrefix("dm/games/") || file.hasPrefix("games/") {
+            let index = file.hasPrefix("dm/") ? 2 : 1
+            guard parts.count > index + 1,
+                  parts[index].count == 16 && parts[index].allSatisfy(\.isHexDigit) else { return .profile }
+            let family = titleID.lowercased().dropLast(3)
+            return multiProgram || parts[index].hasPrefix(family) ? .profile : nil
+        }
+        if file.hasPrefix("dm/host/") || file.hasPrefix("dm/gfx/msl/") ||
+           file == "dm/gfx/tools/host_msl.py" || file.hasPrefix("dm/mac/launcher") {
+            return .host
+        }
+        if file.hasPrefix("chain/") || file.hasPrefix("dm/gfx/") {
+            return .shaders
+        }
+        return .fullRebuild
+    }
+
     static func classify(
         commits: [(sha: String, date: String, subject: String, files: [String])],
         titleID: String,
-        gameTitle: String
+        multiProgram: Bool = false
     ) -> (profile: [EngineCommitSummary], host: [EngineCommitSummary], shaders: [EngineCommitSummary]) {
-        let tidLower = titleID.lowercased()
-        let titleTokens = gameTitle
-            .lowercased()
-            .components(separatedBy: CharacterSet.alphanumerics.inverted)
-            .filter { $0.count >= 4 && !["edition", "collection", "the", "ultimate", "super"].contains($0) }
-
         var profile: [EngineCommitSummary] = []
         var host: [EngineCommitSummary] = []
         var shaders: [EngineCommitSummary] = []
 
         for c in commits {
             let summary = EngineCommitSummary(sha: c.sha, date: c.date, subject: c.subject)
-            let subjLower = c.subject.lowercased()
-            let filesLower = c.files.map { $0.lowercased() }
-
-            let touchesThisTitle = (!tidLower.isEmpty && (
-                filesLower.contains(where: { $0.contains(tidLower) }) ||
-                subjLower.contains(tidLower)
-            )) || (
-                !titleTokens.isEmpty &&
-                filesLower.contains(where: { $0.hasPrefix("games/") || $0.contains("profiles/") }) &&
-                titleTokens.allSatisfy { tok in
-                    subjLower.contains(tok) || filesLower.contains(where: { $0.contains(tok) })
-                }
-            )
-            if touchesThisTitle {
-                profile.append(summary)
-                continue
-            }
-
-            let touchesShaders = filesLower.contains(where: { f in
-                f.hasPrefix("chain/") ||
-                f.hasPrefix("dm/gfx/gl/") ||
-                f.hasPrefix("dm/gfx/vk/") ||
-                f.contains("shader_split") ||
-                f.contains("shader_recomp") ||
-                f.contains("glsl") ||
-                f.contains("nvn/gpuarchiver")
-            })
-            if touchesShaders {
-                shaders.append(summary)
-                continue
-            }
-
-            let touchesHost = filesLower.contains(where: { f in
-                f.hasPrefix("dm/host/") ||
-                f.hasPrefix("dm/gfx/nvn/") ||
-                f.hasPrefix("dm/mac/") ||
-                f.hasPrefix("dm/audio/") ||
-                f.hasPrefix("dm/rewriter/")
-            })
-            if touchesHost {
-                host.append(summary)
-            }
+            let changes = Set(c.files.compactMap { change(for: $0, titleID: titleID, multiProgram: multiProgram) })
+            if changes.contains(.profile) { profile.append(summary) }
+            if changes.contains(.shaders) { shaders.append(summary) }
+            if changes.contains(.host) { host.append(summary) }
         }
         return (profile, host, shaders)
     }
 
-    static func inspect(entry: LibraryEntry, repoOverride: URL? = nil) -> EngineUpdateReport? {
+    static func inspect(entry: LibraryEntry, buildRootOverride: URL? = nil) -> EngineUpdateReport? {
         guard entry.engine == "nxnative",
-              let titleID = entry.titleID, !titleID.isEmpty,
+              let titleID = entry.titleID, titleID.count == 16, titleID.allSatisfy(\.isHexDigit),
               !entry.missing,
-              let repo = repoOverride ?? locateGitRepo() else { return nil }
+              let root = buildRootOverride ?? EngineRegistry.shared.engine(id: "nxnative").flatMap({ buildRoot(for: $0) }),
+              let source = EngineBuildSource.capture(at: root) else { return nil }
 
-        let latest = runGit(repo: repo, args: ["rev-parse", "--short", "HEAD"])?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        guard !latest.isEmpty else { return nil }
-
-        let infoURL = entry.url.appendingPathComponent("Contents/Info.plist")
-        let plist = (try? Data(contentsOf: infoURL))
-            .flatMap { try? PropertyListSerialization.propertyList(from: $0, format: nil) as? [String: Any] }
-        let rawCommit = (plist?["DMUpstreamCommit"] as? String) ?? (plist?["DMCommit"] as? String)
-        let cleanCommit = rawCommit?.split(separator: "+").first.map(String.init)
-
-        var resolvedCommit: String? = nil
-        if let c = cleanCommit, c.count >= 7, c.allSatisfy(\.isHexDigit) {
-            if let verified = runGit(repo: repo, args: ["rev-parse", "--verify", "\(c)^{commit}"])?.trimmingCharacters(in: .whitespacesAndNewlines),
-               !verified.isEmpty {
-                resolvedCommit = String(verified.prefix(7))
+        let latest = source.revision
+        let repo = source.repo
+        let app = entry.url.resolvingSymlinksInPath()
+        let plist = (try? EngineBuildProvenance.read(from: app)) ?? [:]
+        let legacyStock = plist["DMUpstreamCommit"] == nil && source.patchRecipe == "stock"
+        let rawGuest = plist[EngineBuildProvenance.guestCommit]
+        let rawHost = plist[EngineBuildProvenance.hostCommit]
+        let guest = ((rawGuest ?? (legacyStock ? plist["DMCommit"] : nil)) as? String)
+            .flatMap { EngineBuildSource.resolve($0, in: repo) }
+        let host = ((rawHost as? String) ?? (rawHost == nil ? guest : nil))
+            .flatMap { EngineBuildSource.resolve($0, in: repo) }
+        let recipe: String? = if let declared = plist[EngineBuildProvenance.patchRecipe] {
+            declared as? String
+        } else {
+            legacyStock && rawGuest == nil ? "stock" : nil
+        }
+        let builtDate = (try? app.appendingPathComponent("Contents/MacOS/dmhost")
+            .resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+        let latestShort = String(latest.prefix(9))
+        var report = EngineUpdateReport(gameTitle: entry.title, titleID: titleID,
+                                        builtCommit: guest.map { String($0.prefix(9)) }, builtDate: builtDate,
+                                        latestCommit: latestShort, totalCommits: 0, profileCommits: [],
+                                        hostCommits: [], shaderCommits: [],
+                                        requiresFullRebuild: true)
+        let multiProgram = FileManager.default.fileExists(atPath: app.appendingPathComponent("Contents/Resources/dm/programs.tsv").path)
+        func ancestor(_ old: String, of new: String) -> Bool {
+            EngineBuildSource.git(repo, ["merge-base", "--is-ancestor", old, new]) != nil
+        }
+        func fileChanges(from base: String) -> Set<Change>? {
+            guard let paths = EngineBuildSource.git(repo, ["diff", "--no-renames", "--name-only", "-z", base, latest, "--"]) else { return nil }
+            return Set(paths.split(separator: "\0").compactMap {
+                change(for: String($0), titleID: titleID, multiProgram: multiProgram)
+            })
+        }
+        guard let guest, let host, ancestor(guest, of: host), ancestor(host, of: latest),
+              let gameChanges = fileChanges(from: guest),
+              let hostChanges = guest == host ? gameChanges : fileChanges(from: host) else { return report }
+        let historyArgs = ["log", "--max-count=120", "--name-only", "--date=short", "--pretty=format:\(recordSep)%h\(fieldSep)%ad\(fieldSep)%s"]
+        guard let guestLog = EngineBuildSource.git(repo, historyArgs + ["\(guest)..\(latest)", "--"]),
+              let hostLog = guest == host ? guestLog : EngineBuildSource.git(repo, historyArgs + ["\(host)..\(latest)", "--"]) else { return report }
+        let guestHistory = parseGitLog(guestLog)
+        let gameHistory = classify(commits: guestHistory, titleID: titleID, multiProgram: multiProgram)
+        let hostHistory = classify(commits: parseGitLog(hostLog), titleID: titleID, multiProgram: multiProgram)
+        let net = EngineCommitSummary(sha: latestShort, date: "", subject: L.t(
+            "Changes between the installed and local revisions", "Изменения между установленной и локальной ревизиями"))
+        func changes(_ kind: Change, in paths: Set<Change>, history: [EngineCommitSummary]) -> [EngineCommitSummary] {
+            paths.contains(kind) ? (history.isEmpty ? [net] : history) : []
+        }
+        report = EngineUpdateReport(
+            gameTitle: entry.title, titleID: titleID, builtCommit: report.builtCommit, builtDate: builtDate,
+            latestCommit: latestShort, totalCommits: guestHistory.count,
+            profileCommits: changes(.profile, in: gameChanges, history: gameHistory.profile),
+            hostCommits: changes(.host, in: hostChanges, history: hostHistory.host),
+            shaderCommits: changes(.shaders, in: gameChanges, history: gameHistory.shaders),
+            requiresFullRebuild: recipe != source.patchRecipe || gameChanges.contains(.fullRebuild) ||
+                (hostChanges.contains(.host) && EngineBuildProvenance.profileDigest(in: plist) == nil))
+        if report.recommendation == .hostOnly {
+            if ShaderTableProof.reusable(app, plist: plist),
+               FastHostUpdater.matchingShaderChain(plist["DMChain"] as? String, in: root, app: app) != nil {
+                report.fastSource = source
+            } else {
+                report.requiresFullRebuild = true
             }
         }
-
-        let dmhostURL = entry.url.appendingPathComponent("Contents/MacOS/dmhost")
-        let builtDate = (try? dmhostURL.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
-        let stampURL = repo.deletingLastPathComponent().appendingPathComponent("derived-nxnative/.nt-host-stamp")
-        let stampDate = (try? stampURL.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
-        let ntHostUpdated = (builtDate != nil && stampDate != nil && stampDate! > builtDate!.addingTimeInterval(60))
-
-        var gitArgs = ["log", "--max-count=120", "--name-only", "--date=short", "--pretty=format:\(recordSep)%h\(fieldSep)%ad\(fieldSep)%s"]
-        var usedFallback = false
-        if let base = resolvedCommit {
-            gitArgs.append("\(base)..HEAD")
-        } else if let dt = builtDate {
-            usedFallback = true
-            let iso = ISO8601DateFormatter()
-            iso.formatOptions = [.withInternetDateTime]
-            // Add 60s grace so the exact build commit isn't double-counted.
-            gitArgs.append("--since=\(iso.string(from: dt.addingTimeInterval(60)))")
-            gitArgs.append("HEAD")
-        } else {
-            return nil
-        }
-
-        let rawLog = runGit(repo: repo, args: gitArgs) ?? ""
-        let parsed = parseGitLog(rawLog)
-        var buckets = classify(commits: parsed, titleID: titleID, gameTitle: entry.title)
-        if ntHostUpdated {
-            let stampEntry = EngineCommitSummary(
-                sha: "nt-host",
-                date: ISO8601DateFormatter().string(from: stampDate ?? Date()).prefix(10).description,
-                subject: L.t("Updated Native Tactics host patches (derived-nxnative)", "Обновлены патчи хоста Native Tactics (derived-nxnative)")
-            )
-            buckets.host.insert(stampEntry, at: 0)
-        }
-        return EngineUpdateReport(
-            gameTitle: entry.title,
-            titleID: titleID,
-            builtCommit: resolvedCommit,
-            builtDate: builtDate,
-            latestCommit: latest,
-            totalCommits: parsed.count + (ntHostUpdated ? 1 : 0),
-            profileCommits: buckets.profile,
-            hostCommits: buckets.host,
-            shaderCommits: buckets.shaders,
-            usedTimestampFallback: usedFallback
-        )
-    }
-
-    private static func runGit(repo: URL, args: [String]) -> String? {
-        var out: [String] = []
-        let rc = Sh.run(["/usr/bin/git", "-C", repo.path] + args, onLine: { out.append($0) })
-        return rc == 0 ? out.joined(separator: "\n") : nil
+        return report
     }
 }
 
@@ -297,6 +368,7 @@ struct EngineUpdateSheet: View {
     @ObservedObject private var fastUpdater = FastHostUpdater.shared
     let entry: LibraryEntry
     let report: EngineUpdateReport?
+    let openBuilder: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -311,7 +383,7 @@ struct EngineUpdateSheet: View {
                             .font(.subheadline.weight(.medium))
                             .foregroundStyle(r.recommendationColor)
                     } else {
-                        Text(L.t("Engine repository not configured", "Репозиторий движка не найден"))
+                        Text(L.t("Engine source could not be verified", "Не удалось проверить исходники движка"))
                             .font(.subheadline).foregroundStyle(.secondary)
                     }
                 }
@@ -358,8 +430,8 @@ struct EngineUpdateSheet: View {
                     .frame(minHeight: 140, maxHeight: 280)
                 }
             } else {
-                Text(L.t("Connect a local nxnative git checkout in Settings → Engines to inspect engine updates per game.",
-                         "Укажите локальный git-репозиторий nxnative в Настройках → Движки, чтобы проверять обновления движка для каждой игры."))
+                Text(L.t("Select a clean local nxnative checkout in Settings → Engines and prepare its patches before checking updates.",
+                         "Укажите чистый локальный репозиторий nxnative в Настройках → Движки и подготовьте его патчи перед проверкой обновлений."))
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
@@ -392,21 +464,27 @@ struct EngineUpdateSheet: View {
             }
 
             HStack {
-                if report != nil {
+                if report?.recommendation == .fullRebuild {
+                    Button(L.t("Open builder", "Открыть мастер")) {
+                        store.engineUpdateEntry = nil
+                        openBuilder()
+                    }
+                    .disabled(fastUpdater.isRunning)
+                } else if report?.fastSource != nil {
                     Button {
                         fastUpdater.update(entry: entry) {
                             store.reload(syncCloud: false)
                         }
                     } label: {
                         Label(
-                            L.t("Fast Host Update (~15s)", "Быстрое обновление хоста (~15 сек)"),
+                            L.t("Fast Host Update", "Быстрое обновление хоста"),
                             systemImage: "bolt.fill"
                         )
                     }
                     .disabled(fastUpdater.isRunning)
                     .help(L.t(
-                        "Rebuilds only dmhost, launcher, and settings while keeping your existing shader bank (no multi-GB backup).",
-                        "Пересобирает только dmhost, лаунчер и настройки, сохраняя текущий банк шейдеров (без многогигабайтных бэкапов)."
+                        "Rebuilds dmhost and the launcher while keeping your game profile, settings and shader bank.",
+                        "Пересобирает dmhost и лаунчер, сохраняя игровой профиль, настройки и банк шейдеров."
                     ))
                 }
                 Spacer()

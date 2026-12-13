@@ -1,0 +1,17 @@
+{
+  "file": "dm/host/front_mac.m",
+  "replacements": [
+    {
+      "old": "- (void)mouseDown:(NSEvent *)e {\n    if (nt_lego_prompts_active()) nt_lego_prompts_input(true);\n",
+      "new": "- (void)mouseDown:(NSEvent *)e {\n"
+    },
+    {
+      "old": "            if ((e.deltaX || e.deltaY) && nt_lego_prompts_active()) nt_lego_prompts_input(true);\n            nt_lego_camera_mouse_drag(e.deltaX, e.deltaY);",
+      "new": "            nt_lego_camera_mouse_drag(e.deltaX, e.deltaY);"
+    },
+    {
+      "old": "    if ([self nt_lego_pda_scroll_event:e]) {\n        if (nt_lego_prompts_active()) nt_lego_prompts_input(true);\n        return;\n    }",
+      "new": "    if ([self nt_lego_pda_scroll_event:e]) return;"
+    }
+  ]
+}

@@ -1,0 +1,68 @@
+{
+  "file": "scripts/build_ipa_from_nsp.py",
+  "replacements": [
+    {
+      "old": "def mac_pso(py, repo, work, lib, g, gpus, env, logs, host=None):",
+      "new": "def mac_build_prewarm_manifest(g, patched):\n    \"\"\"Build-only prewarm rows, selected by the actual rewritten main's build ID.\"\"\"\n    tables = g.table('shader_map.tsv').parent\n    if not any(tables.glob('pso_build_*.tsv.gz')): return None\n    try:\n        with (Path(patched) / 'main.fixups.tsv').open(errors='replace') as fixes:\n            for line in fixes:\n                line = line.rstrip()\n                if line and not line.startswith('#'): break\n                m = re.fullmatch(r'# BUILD_ID\\t([0-9a-f]{32})', line, re.I)\n                if m:\n                    seed = tables / f'pso_build_{m[1].lower()}.tsv.gz'\n                    return seed if seed.is_file() else None\n    except OSError:\n        pass\n    return None\n\n\ndef mac_pso(py, repo, work, lib, g, gpus, env, logs, host=None, patched=None):"
+    },
+    {
+      "old": "    if host: cmd += ['--prewarm-host', host]\n    pso_lines = PsoLines()",
+      "new": "    if host:\n        cmd += ['--prewarm-host', host]\n        if patched is not None and (seed := mac_build_prewarm_manifest(g, patched)):\n            cmd += ['--prewarm-manifest', seed]\n    pso_lines = PsoLines()"
+    },
+    {
+      "old": "    pso = mac_pso(py, repo, work, lib, g, gpus, env, logs, host=host if prebake else None) if gfx == 'nvn' and g.table('shader_pairs.tsv').is_file() else None   # a stage of its own, before the app's",
+      "new": "    pso = None\n    if gfx == 'nvn' and g.table('shader_pairs.tsv').is_file():\n        pso = mac_pso(py, repo, work, lib, g, gpus, env, logs, host=host if prebake else None, patched=patched)"
+    }
+  ],
+  "additional_files": [
+    {
+      "file": "dm/gfx/tools/pso_offline.py",
+      "replacements": [
+        {
+          "old": "    rows = prewarm_rows(a.manifest) if a.prewarm_host else ''",
+          "new": "    rows = prewarm_rows([*(a.manifest or ()), *a.prewarm_manifest]) if a.prewarm_host else ''"
+        },
+        {
+          "old": "    ap.add_argument('--manifest', action='append', help='pso_manifest.tsv: its C rows first (default: the profile\\'s)')",
+          "new": "    ap.add_argument('--manifest', action='append', help='pso_manifest.tsv: its C rows first (default: the profile\\'s)')\n    ap.add_argument('--prewarm-manifest', action='append', default=[], help='additional R/M rows for offline prewarm export only')"
+        }
+      ]
+    },
+    {
+      "file": "dm/tools/tests/test_nsp_mac_app.py",
+      "replacements": [
+        {
+          "old": "    def test_stale_prewarm_and_prewarm_only_without_base_archive(self):",
+          "new": "    def test_build_only_seed_requires_matching_main_and_prebake(self):\n        tmp = Path(tempfile.mkdtemp(dir=TEST_ROOT)); self.addCleanup(shutil.rmtree, tmp)\n        profile = tmp / 'profile'; profile.mkdir()\n        (profile / 'shader_pairs.tsv').write_text('v\\tf\\n')\n        patched = tmp / 'patched'; patched.mkdir()\n        build_id = '32c590b06495654696eb5f2bdfadddd0'\n        seed = profile / f'pso_build_{build_id}.tsv.gz'; seed.touch()\n        for mode, main, prebake, gpu, selected in (\n            ('local', build_id, True, '', True),\n            ('foreign', build_id, True, 'g18p', True),\n            ('old main', '0' * 32, True, '', False),\n            ('no prebake', build_id, False, '', False),\n            ('no archive', build_id, True, 'none', False),\n        ):\n            with self.subTest(mode=mode):\n                (patched / 'main.fixups.tsv').write_text(f'# BUILD_ID\\t{main}\\n')\n                packed, _ = self.pack_cmd('nvn', work=tmp, prebake=prebake, gpus=gpu)\n                cmd = self.pso_cmd or []\n                self.assertEqual('--prewarm-manifest' in cmd, selected)\n                self.assertNotIn('--manifest', cmd)\n                self.assertNotIn(str(seed), self.pack_cli)\n                if selected:\n                    self.assertEqual(cmd[cmd.index('--prewarm-manifest') + 1], str(seed))\n                    self.assertEqual(cmd[cmd.index('--gpu') + 1], gpu or 'applegpu_g14s')\n                if gpu == 'none':\n                    self.assertEqual(cmd, [])\n                    self.assertNotIn('--pso', packed)\n\n    def test_stale_prewarm_and_prewarm_only_without_base_archive(self):"
+        },
+        {
+          "old": "    def test_the_record_can_live_in_the_build_folder(self):",
+          "new": "    def test_build_only_seed_stays_out_of_runtime_tables(self):\n        tables = Path(self.args.tables)\n        seed = tables / 'pso_build_32c590b06495654696eb5f2bdfadddd0.tsv.gz'; seed.touch()\n        runtime = tables / 'pso_manifest.tsv'; runtime.write_text('R\\t00aa\\n')\n        archive = self.args.pso\n        contents = Path(self.args.out) / 'Contents'\n        for pso in (archive, None):\n            self.args.pso = pso\n            self.pack()\n            dm = contents / 'Resources/dm'\n            self.assertFalse((dm / seed.name).exists())\n            self.assertEqual((dm / runtime.name).read_bytes(), runtime.read_bytes())\n            self.assertEqual((contents / 'PlugIns/PipelineArchive.bundle').is_dir(), pso is not None)\n\n    def test_the_record_can_live_in_the_build_folder(self):"
+        },
+        {
+          "old": "        for name in ('msl/k.metal', 'msl/_b_build.json', 'msl/analysis/report.txt', 'patched/main.sites.tsv', 'profile/game.tsv',",
+          "new": "        for name in ('msl/k.metal', 'msl/_b_build.json', 'msl/analysis/report.txt', 'patched/main.sites.tsv',"
+        },
+        {
+          "old": "        (self.tmp / 'split.tsv').unlink(); self.assert_reused()\n\n    def test_split_pairs_fallback_is_selected_only_without_profile_pairs(self):",
+          "new": "        (self.tmp / 'split.tsv').unlink(); self.assert_reused()\n        (self.tmp / 'profile/game.tsv').write_text('modules\\tmain\\n')\n        self.assert_repacked()  # the profile participates in validation even though it is not copied\n\n    def test_split_pairs_fallback_is_selected_only_without_profile_pairs(self):"
+        }
+      ]
+    },
+    {
+      "file": "dm/tools/tests/test_pso_offline.py",
+      "replacements": [
+        {
+          "old": "    def test_macos_prewarm_only_bundle(self):",
+          "new": "    def test_build_only_rows_merge_and_refresh_on_pair_fast_path(self):\n        seed = self.t / 'build.tsv'\n        seed.write_text('C\\tshould_not_be_a_compute\\nR\\tr1\\nR\\tlego\\n')\n        args = ('--prewarm-host', str(self.host), '--prewarm-manifest', str(seed))\n        po.shader_lib.pack(str(self.lib))\n        with mock.patch.object(po, 'read_computes', wraps=po.read_computes) as compute:\n            self.main(*args)\n        self.assertNotIn(str(seed), [str(p) for p in compute.call_args.args[1]])\n        rows = Path(self.host_runs[-1]['DM_PSO_MANIFEST'])\n        self.assertEqual(rows.read_text(), 'R\\tr1\\nM\\t-\\tm1\\nR\\tr2\\nR\\tlego\\n')\n        self.host_runs.clear(); self.tt.clear()\n        with mock.patch.object(po, 'plan', side_effect=AssertionError('pair archive must stay on its fast path')):\n            self.main(*args)\n            self.assertEqual((self.host_runs, self.tt), ([], []))\n            seed.write_text('R\\tlego_update\\n')\n            self.main(*args)\n        self.assertEqual(len(self.host_runs), 1)\n        self.assertTrue(rows.read_text().endswith('R\\tlego_update\\n'))\n\n    def test_macos_prewarm_only_bundle(self):"
+        }
+      ]
+    }
+  ],
+  "copy_into": [
+    {
+      "src": "games/010085500130A000/pso_build_32c590b06495654696eb5f2bdfadddd0.tsv.gz",
+      "dst": "dm/games/010085500130A000/pso_build_32c590b06495654696eb5f2bdfadddd0.tsv.gz"
+    }
+  ]
+}

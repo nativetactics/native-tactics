@@ -1,0 +1,73 @@
+{
+  "file": "dm/games/settings.tsv",
+  "replacements": [
+    {
+      "old": "DM_PAUSE_ON_FOCUS_LOSS\ttoggle",
+      "new": "DM_WINDOW_TOP\ttoggle\t-\t0\tplatform:mac\tGame\tKeep window on top\tFloats the game on all desktops and starts it in windowed mode.\nDM_PAUSE_ON_FOCUS_LOSS\ttoggle"
+    }
+  ],
+  "description": "Mac settings: expose floating window, explain unavailable game upscaling and avoid conflicting active options without losing saved choices.",
+  "additional_files": [
+    {
+      "file": "dm/ios/Sources/LauncherSettings.swift",
+      "replacements": [
+        {
+          "old": "    var sections: [String] {",
+          "new": "    // Resolve only the launch value. Keep the saved choice so turning the other switch off restores it.\n    var ntHasGameUpscaler: Bool {\n        settings.contains { $0.env == \"DM_UPSCALER\" && ($0.options ?? []).contains { $0.first == \"metalfx\" } }\n    }\n\n    func ntExclusion(_ key: String) -> (value: String, reason: String)? {\n        #if os(macOS)\n        guard !fixed.contains(key) else { return nil }\n        // UserDefaults must never override an explicit launch or file setting.\n        func conflict(_ primary: String, _ secondary: String, _ on: String, _ firstOff: String,\n                      _ secondOff: String, _ why: String) -> (String, String)? {\n            if key == primary && fixed.contains(secondary) && values[secondary] == on {\n                return (firstOff, \"Conflicting option fixed at launch\")\n            }\n            if key == secondary && values[primary] == on { return (secondOff, why) }\n            return nil\n        }\n        if let r = conflict(\"DM_PAD_BACKGROUND\", \"DM_PAUSE_ON_FOCUS_LOSS\", \"1\", \"0\", \"0\",\n                            \"Controllers stay active in the background\") { return r }\n        if let r = conflict(\"DM_WINDOW_TOP\", \"DM_FULLSCREEN\", \"1\", \"0\", \"0\",\n                            \"Window stays on top\") { return r }\n        if ntHasGameUpscaler {\n            return conflict(\"DM_UPSCALER\", \"DM_PRESENT_UPSCALE\", \"metalfx\", \"game\", \"off\",\n                            \"MetalFX already replaces the game’s upscaler\")\n        }\n        #endif\n        return nil\n    }\n\n    var sections: [String] {"
+        },
+        {
+          "old": "            setenv(s.env, v, 1)\n            let tag =",
+          "new": "            if let override = ntExclusion(s.env) {\n                setenv(s.env, override.value, 1)\n                fputs(\"launcher: \\(s.env)=\\(override.value) (\\(override.reason))\\n\", stderr)\n                continue\n            }\n            setenv(s.env, v, 1)\n            let tag ="
+        }
+      ]
+    },
+    {
+      "file": "dm/ios/Sources/LauncherRow.swift",
+      "replacements": [
+        {
+          "old": "        let v = m.values[s.env] ?? s.def",
+          "new": "        let exclusion = m.ntExclusion(s.env)\n        let v = exclusion?.value ?? m.values[s.env] ?? s.def"
+        },
+        {
+          "old": "fixedBy = m.fixed.contains(s.env) ? Self.tr(m.fromLaunch.contains(s.env) ? \"Set at launch\" : \"Set by an env file\") : nil",
+          "new": "fixedBy = m.fixed.contains(s.env) ? Self.tr(m.fromLaunch.contains(s.env) ? \"Set at launch\" : \"Set by an env file\") : exclusion.map { Self.tr($0.reason) }"
+        },
+        {
+          "old": "                    if section == \"Controls\" && !m.settings.contains(where: { $0.env == \"DM_KBD_PLAYER\" }) {",
+          "new": "                    if section == \"Game\" && !m.ntHasGameUpscaler && m.values[\"DM_PRESENT_UPSCALE\"] != nil {\n                        Text(ntL(\"This build has no replaceable game upscaler. Upscaling in Basic applies to the finished frame.\",\n                                 \"В этой сборке нельзя заменить встроенное масштабирование игры. В основных настройках можно увеличить готовый кадр.\"))\n                            .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)\n                    }\n                    if section == \"Controls\" && !m.settings.contains(where: { $0.env == \"DM_KBD_PLAYER\" }) {"
+        }
+      ]
+    },
+    {
+      "file": "dm/mac/Launcher.swift",
+      "replacements": [
+        {
+          "old": "    \"Set at launch\":",
+          "new": "    \"Keep window on top\": \"Поверх других окон\",\n    \"Floats the game on all desktops and starts it in windowed mode.\": \"Игра откроется в окне поверх остальных на всех рабочих столах.\",\n    \"Game's upscaler\": \"Масштабирование внутри игры\",\n    \"Game's own\": \"Встроенное\",\n    \"Conflicting option fixed at launch\": \"Несовместимо с заданным параметром запуска\",\n    \"Controllers stay active in the background\": \"Геймпады работают в фоне\",\n    \"Window stays on top\": \"Окно закреплено поверх остальных\",\n    \"MetalFX already replaces the game’s upscaler\": \"MetalFX уже включён внутри игры\",\n    \"Controllers in the background\": \"Геймпады в фоне\",\n    \"Pause when the game window loses focus\": \"Пауза при потере фокуса окна\",\n    \"Controllers keep playing the game while another window is in front. The keyboard and the mouse still stop.\": \"Геймпад остаётся активным при переходе в другое окно. Клавиатура и мышь отключаются. При сворачивании отключается и геймпад.\",\n    \"Suspends the game, graphics, and audio until its window is active again.\": \"Останавливает игру, графику и звук до возвращения в окно.\",\n    \"Set at launch\":"
+        }
+      ]
+    },
+    {
+      "file": "dm/tools/tests/test_launcher_settings.py",
+      "replacements": [
+        {
+          "old": "'DM_KBD_PLAYER', 'DM_PAUSE_ON_FOCUS_LOSS'})",
+          "new": "'DM_KBD_PLAYER', 'DM_PAUSE_ON_FOCUS_LOSS', 'DM_WINDOW_TOP'})"
+        },
+        {
+          "old": "        s = mac['DM_FULLSCREEN']",
+          "new": "        self.assertEqual((mac['DM_WINDOW_TOP']['kind'], mac['DM_WINDOW_TOP']['default']), ('toggle','0'))\n        s = mac['DM_FULLSCREEN']"
+        }
+      ]
+    },
+    {
+      "file": "docs/env_switches.tsv",
+      "replacements": [
+        {
+          "old": "DM_WINDOW_TOP\tdiagnostic\t",
+          "new": "DM_WINDOW_TOP\tplayer\t"
+        }
+      ]
+    }
+  ]
+}

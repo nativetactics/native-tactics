@@ -1,0 +1,30 @@
+{
+  "file": "dm/host/front_mac.m",
+  "description": "Capture short A/B taps for the current text panel before re-entering the main run loop. Ignore callbacks from an expired modal session.",
+  "replacements": [
+    {
+      "old": "static BOOL nt_text_pad_event(GCExtendedGamepad *g, BOOL event) {",
+      "new": "// Even outside text entry, odd inside one invocation of runModal (including a retry).\n// The GameController callback may run on a serial queue while the main loop is busy.\nstatic _Atomic uint64_t nt_text_generation;\nstatic BOOL nt_text_pad_sample(GCExtendedGamepad *g, BOOL event, BOOL ok, BOOL cancel) {"
+    },
+    {
+      "old": "    BOOL ok = g.buttonA.isPressed, cancel = g.buttonB.isPressed;\n    if (!ok && !cancel) {",
+      "new": "    if (!ok && !cancel) {"
+    },
+    {
+      "old": "static void pad_read(GCExtendedGamepad *g) {",
+      "new": "static BOOL nt_text_pad_event(GCExtendedGamepad *g, BOOL event) {\n    if (!nt_text_window && !nt_text_held.count) return NO;\n    return nt_text_pad_sample(g, event, g.buttonA.isPressed, g.buttonB.isPressed);\n}\nstatic void pad_read(GCExtendedGamepad *g) {"
+    },
+    {
+      "old": "        // The text dialog runs inside dispatch_sync(main). Its nested run loop cannot drain another main-queue block.",
+      "new": "        // Copy the press before the next valueChangedHandler can overwrite it.\n        // Leave controller ownership, focus and all AppKit state on the main thread.\n        uint64_t generation = atomic_load(&nt_text_generation);\n        BOOL modal = (generation & 1) != 0;\n        BOOL ok = modal && g.buttonA.isPressed, cancel = modal && g.buttonB.isPressed;\n        // The text dialog runs inside dispatch_sync(main). Its nested run loop cannot drain another main-queue block."
+    },
+    {
+      "old": "            if (g.controller.extendedGamepad == g && g.valueChangedHandler &&\n                [GCController.controllers containsObject:g.controller]) pad_read(g);",
+      "new": "            if (g.controller.extendedGamepad != g || !g.valueChangedHandler ||\n                ![GCController.controllers containsObject:g.controller]) return;\n            if (generation != atomic_load(&nt_text_generation)) {\n                // A late release may clear a latch but must never answer another dialog.\n                if (!nt_text_window && nt_text_held.count && !g.buttonA.isPressed && !g.buttonB.isPressed)\n                    [nt_text_held removeObject:g.controller];\n                return;\n            }\n            if (modal) { nt_text_pad_sample(g, YES, ok, cancel); return; }\n            pad_read(g);"
+    },
+    {
+      "old": "            r = [a runModal] == NSAlertFirstButtonReturn;\n            nt_text_window = nil;",
+      "new": "            atomic_fetch_add(&nt_text_generation, 1);\n            r = [a runModal] == NSAlertFirstButtonReturn;\n            atomic_fetch_add(&nt_text_generation, 1);\n            // Handle a release already pending when the nested loop stopped, or\n            // another controller still held when the keyboard closed the panel.\n            for (GCController *c in GCController.controllers)\n                if (c.extendedGamepad && !pad_gc_unread(c)) nt_text_pad_event(c.extendedGamepad, NO);\n            nt_text_window = nil;"
+    }
+  ]
+}

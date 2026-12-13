@@ -1,0 +1,10 @@
+{
+  "file": "dm/host/front_mac.m",
+  "description": "Cancel unconsumed remote P2 presses on disconnect, replacement or overlay. Keep physical P2 and live taps.",
+  "replacements": [
+    {
+      "old": "    /* R72: when overlay opens, zero already-published Remote P2 HID before returning (keep physical P2). */\n    if (blocked) {\n        if (!dm_pad_p2_physical()) dm_pad_set_player(1, 0, 0, 0, 0, 0);\n        return;\n    }\n    if (dm_pad_p2_physical()) { dm_pad_remote_p2_set(0); return; }\n    uint64_t b = 0; int32_t ax[4] = {0,0,0,0};\n    if (!runtime_remote_p2_snapshot(&b, ax, NULL)) { dm_pad_remote_p2_set(0); return; }\n",
+      "new": "    /* The HID latch outlives a neutral sample. Cancel it only for an outgoing remote seat.\n     * A guest can leave and another join between two polls, so compare snapshot epochs too. */\n    static int published;\n    static uint64_t published_epoch;\n    if (dm_pad_p2_physical()) { published = 0; dm_pad_remote_p2_set(0); return; }\n    uint64_t b = 0, epoch = 0; int32_t ax[4] = {0,0,0,0};\n    int online = runtime_remote_p2_snapshot(&b, ax, &epoch);\n    if (published && (blocked || !online || epoch != published_epoch)) {\n        nt_lego_mac_detach_pad(1);\n        published = 0;\n    }\n    if (!online) { dm_pad_remote_p2_set(0); return; }\n    if (blocked) return;\n    published = 1;\n    published_epoch = epoch;\n"
+    }
+  ]
+}

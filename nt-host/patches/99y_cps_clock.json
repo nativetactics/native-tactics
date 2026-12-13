@@ -1,0 +1,10 @@
+{
+  "description": "Only read the compute archive clock if a lookup will run. Keep independent build, residency and CPUPROF timings.",
+  "file": "dm/gfx/nvn/nvn_mtl.m",
+  "replacements": [
+    {
+      "old": "    MTL4FunctionDescriptor *fd = fn4_of_b(f, off); MTL4ComputePipelineDescriptor *d = nil; id<MTLComputePipelineState> ps = nil; uint64_t t0 = bp_now();\n    if ([fd isKindOfClass:MTL4LibraryFunctionDescriptor.class] || fd_host_fc(fd)) {   // a specialized one: fn_spec's or fn_off's, of a function with only host-specialized constants (pso_offline.py HOST_CONSTANTS)\n",
+      "new": "    MTL4FunctionDescriptor *fd = fn4_of_b(f, off); MTL4ComputePipelineDescriptor *d = nil; id<MTLComputePipelineState> ps = nil;\n    if ([fd isKindOfClass:MTL4LibraryFunctionDescriptor.class] || fd_host_fc(fd)) {   // a specialized one: fn_spec's or fn_off's, of a function with only host-specialized constants (pso_offline.py HOST_CONSTANTS)\n        uint64_t t0 = bp_now();\n"
+    }
+  ]
+}

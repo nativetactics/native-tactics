@@ -1,0 +1,46 @@
+{
+  "description": "Check the English Windows pedal order in the LEGO HID regression.",
+  "additional_files": [
+    {
+      "file": "dm/host/tests/t_hid.c",
+      "replacements": [
+        {
+          "old": "    dm_pad_set_player(0, DM_BTN_X, 0, 0, 0, 0);\n    test_lego_mode = NT_LEGO_PC_REPEAT;",
+          "new": "    setenv(\"DM_LANG\", \"en-GB\", 1);\n    dm_pad_set_player(0, DM_BTN_X, 0, 0, 0, 0);\n    test_lego_mode = NT_LEGO_PC_REPEAT;"
+        },
+        {
+          "old": "does not accelerate with J already held",
+          "new": "does not reverse with J already held"
+        },
+        {
+          "old": "DM_BTN_ZL | DM_BTN_X), \"LEGO driver gets brake without losing the controller\"",
+          "new": "DM_BTN_ZR | DM_BTN_X), \"LEGO driver gets gas from K without losing the controller\""
+        },
+        {
+          "old": "DM_BTN_ZR | DM_BTN_X), \"LEGO driver gets accelerator on a new J\"",
+          "new": "DM_BTN_ZL | DM_BTN_X), \"LEGO driver gets reverse on a new J\""
+        },
+        {
+          "old": "dm_pad_set_player(1, NT_LEGO_PC_J | DM_BTN_Y",
+          "new": "dm_pad_set_player(1, NT_LEGO_PC_K | DM_BTN_Y"
+        },
+        {
+          "old": "DM_BTN_ZR, \"LEGO J is gas while no mission prompt is active\"",
+          "new": "DM_BTN_ZL, \"LEGO J is reverse while no mission prompt is active\""
+        },
+        {
+          "old": "LEGO opening mission does not reuse held gas as confirm",
+          "new": "LEGO opening mission does not reuse held reverse as confirm"
+        },
+        {
+          "old": "    dm_pad_set_player(1, NT_LEGO_PC_J, 0, 0, 0, 0);\n    CHECK(buttons_of(1, STYLE_FULLKEY) == DM_BTN_ZR, \"LEGO player 1 mission",
+          "new": "    dm_pad_set_player(1, NT_LEGO_PC_K, 0, 0, 0, 0);\n    CHECK(buttons_of(1, STYLE_FULLKEY) == DM_BTN_ZR, \"LEGO player 1 mission"
+        },
+        {
+          "old": "LEGO closing mission does not reuse held K as reverse",
+          "new": "LEGO closing mission does not reuse held K as gas"
+        }
+      ]
+    }
+  ]
+}

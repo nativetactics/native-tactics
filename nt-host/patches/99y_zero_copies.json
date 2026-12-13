@@ -1,0 +1,22 @@
+{
+  "description": "Drop zero-width or zero-height guest texture copies before recording or flagging GPU writes. Internal resolves and depth defaults are unchanged.",
+  "additional_files": [
+    {
+      "file": "dm/gfx/nvn/hle_nvn.c",
+      "replacements": [
+        {
+          "old": "NVN(nvnCommandBufferCopyBufferToTexture, void, NVNcommandBuffer *c, NVNbufferAddress src, const NVNtexture *t, const NVNtextureView *v,\n    const NVNcopyRegion *r, int flags) {",
+          "new": "NVN(nvnCommandBufferCopyBufferToTexture, void, NVNcommandBuffer *c, NVNbufferAddress src, const NVNtexture *t, const NVNtextureView *v,\n    const NVNcopyRegion *r, int flags) {\n    if (!r->width || !r->height) return;"
+        },
+        {
+          "old": "NVN(nvnCommandBufferCopyTextureToBuffer, void, NVNcommandBuffer *c, const NVNtexture *t, const NVNtextureView *v, const NVNcopyRegion *r,\n    NVNbufferAddress dst, int flags) {",
+          "new": "NVN(nvnCommandBufferCopyTextureToBuffer, void, NVNcommandBuffer *c, const NVNtexture *t, const NVNtextureView *v, const NVNcopyRegion *r,\n    NVNbufferAddress dst, int flags) {\n    if (!r->width || !r->height) return;"
+        },
+        {
+          "old": "NVN(nvnCommandBufferCopyTextureToTexture, void, NVNcommandBuffer *c, const NVNtexture *s, const NVNtextureView *sv, const NVNcopyRegion *sr,\n    const NVNtexture *d, const NVNtextureView *dv, const NVNcopyRegion *dr, int flags) {",
+          "new": "NVN(nvnCommandBufferCopyTextureToTexture, void, NVNcommandBuffer *c, const NVNtexture *s, const NVNtextureView *sv, const NVNcopyRegion *sr,\n    const NVNtexture *d, const NVNtextureView *dv, const NVNcopyRegion *dr, int flags) {\n    if (!sr->width || !sr->height || !dr->width || !dr->height) return;"
+        }
+      ]
+    }
+  ]
+}

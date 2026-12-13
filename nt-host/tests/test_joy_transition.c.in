@@ -1,0 +1,243 @@
+#include <assert.h>
+#include "switch2_proto.h"
+#include "input_map.h"
+static pad_map mapping;
+static s2_pad_state pair;
+static int player,channel;
+static uint32_t interleave;
+static uint64_t early;
+static uint32_t logical,source;
+static void route(int down) {
+    // The pair is connected, both sticks neutral. Invoke both outputs in
+    // pad_switch2_apple.m order: g_front.read() first, then dm_joy_set().
+    s2_dev *d=channel?&pair.right:&pair.left;
+    d->r.buttons=down?source:0;
+    uint64_t raw;
+    int32_t axes[4];
+    assert(s2_pad_input(&pair,&raw,axes));
+    uint64_t whole=pad_map_apply(&mapping,raw);
+    dm_pad_set_player(player,whole,axes[0],axes[1],axes[2],axes[3]);
+    if(interleave) early=buttons_of(player,interleave);
+    int32_t st[2];s2_joy_stick(d,channel,st);
+    uint64_t side=pad_map_apply_back(&mapping,s2_joy_buttons(d->r.buttons,channel));
+    dm_joy_set(player,channel,side,st[0],st[1]);
+    assert(side==(down?logical:0));
+    assert(whole==((pair.left.r.buttons||pair.right.r.buttons)?logical:0));
+}
+static uint64_t sample(uint32_t style) {
+    assert(style_of(player)&style);
+    return buttons_of(player,style);
+}
+static void setup(uint32_t style){
+    nt_lego_mac_detach_pad(player);
+    h_hid_SetStyles(style);
+    assert(!sample(style));
+}
+static int exercise(uint32_t from,uint32_t to){
+    int wrong=0;
+    // A normal short tap is consumed once. The inactive style cannot read it.
+    setup(from);route(1);route(0);
+    assert(buttons_of(player,to)==0);
+    assert(sample(from)==logical && sample(from)==0);
+    // Keep a pending tap across switches before the first matching read.
+    setup(from);route(1);route(0);
+    h_hid_SetStyles(to);
+    assert(sample(to)==logical && sample(to)==0);
+    // Changing style during a hold must keep held state. A release must silence it.
+    setup(from);route(1);
+    assert(sample(from)==logical);
+    h_hid_SetStyles(to);assert(sample(to)==logical && sample(to)==logical);
+    route(0);assert(sample(to)==0);
+    h_hid_SetStyles(from);assert(sample(from)==0);
+    for(int tap=0;tap<2;tap++){
+        setup(from);
+        // Independent, unread press on another slot must survive all transitions.
+        dm_pad_set_player(1-player,DM_BTN_Y,0,0,0,0);
+        dm_pad_set_player(1-player,0,0,0,0,0);
+        route(1);if(tap)route(0);
+        assert(sample(from)==logical);
+        if(!tap)route(0);
+        assert(!sample(from));
+        h_hid_SetStyles(to);
+        uint64_t replay=sample(to);
+        assert(!sample(to));
+        if(replay)wrong++;
+        printf("%s P%d %s=%s %s->%s prior=%s after=%llu\n",replay?"DUP":"OK",player+1,
+            channel?"GR":"GL",logical==DM_BTN_A?"A":logical==DM_BTN_B?"B":"none",
+            from==STYLE_FULLKEY?"Full":"Dual",to==STYLE_FULLKEY?"Full":"Dual",
+            tap?"tap":"press/release",(unsigned long long)replay);
+        assert(buttons_of(1-player,pad_style(1-player))==DM_BTN_Y);
+        assert(buttons_of(1-player,pad_style(1-player))==0);
+        route(1);route(0);assert(sample(to)==logical && !sample(to));
+    }
+    return wrong;
+}
+static int gap(uint32_t from,uint32_t to){
+    setup(from);
+    interleave=from;route(1);interleave=0;route(0);
+    h_hid_SetStyles(to);
+    uint64_t later=sample(to);
+    int fail=early+later!=logical || sample(to);
+    printf("%s GAP P%d %s %s->%s early=%llu later=%llu\n",fail?"FAIL":"OK",player+1,
+           channel?"GR":"GL",from==STYLE_FULLKEY?"Full":"Dual",to==STYLE_FULLKEY?"Full":"Dual",
+           (unsigned long long)early,(unsigned long long)later);
+    return fail;
+}
+static void split_joy(void){
+    // Both halves intentionally map to the same action. One poll cannot drain a sibling.
+    dm_pad_players(1);player=0;
+    h_hid_SetStyles(STYLE_JOYLEFT|STYLE_JOYRIGHT|STYLE_JOYDUAL);
+    dm_joy_attach(0,3|DM_JOY_2);h_hid_JoySingle(&(uint32_t){0});
+    assert(style_of(0)==STYLE_JOYLEFT && style_of(1)==STYLE_JOYRIGHT);
+    pad_map_default(&mapping);
+    assert(!pad_map_parse(&mapping,"GL=A,GR=A"));
+    logical=DM_BTN_A;
+    channel=0;source=S2_GL;route(1);
+    channel=1;source=S2_GR;route(1);
+    channel=0;source=S2_GL;route(0);
+    channel=1;source=S2_GR;route(0);
+    assert(buttons_of(0,STYLE_JOYLEFT)==DM_BTN_A && !buttons_of(0,STYLE_JOYLEFT));
+    assert(buttons_of(1,STYLE_JOYRIGHT)==DM_BTN_A && !buttons_of(1,STYLE_JOYRIGHT));
+    h_hid_JoyDual(&(uint32_t){0});dm_joy_attach(0,0);
+    puts("PASS independent split JoyLeft and JoyRight, both mapped to A");
+}
+static int pair_driver(int argc,char **argv){
+    assert(argc==2);
+    if(!strcmp(argv[1],"replay"))return replay_driver();
+    if(!strcmp(argv[1],"upstream"))return upstream_hid_main();
+    setbuf(stdout,NULL);
+    g_mode=1;ids((uint32_t[]){0,1,2,3},4);dm_pad_players(3);
+    pair.left.pid=S2_PID_JOYCON_L;pair.right.pid=S2_PID_JOYCON_R;
+    pair.left.have=pair.right.have=1;
+    s2_cal_default(&pair.left.cal[0]);s2_cal_default(&pair.right.cal[0]);
+    pair.left.r.lx=pair.left.r.ly=pair.right.r.rx=pair.right.r.ry=2048;
+    int wrong=0, gaps=0;
+    for(player=0;player<2;player++){
+        dm_joy_attach(player,3|DM_JOY_2);
+        for(channel=0;channel<2;channel++){
+            source=channel?S2_GR:S2_GL;
+            for(int active=0;active<=1;active++){
+                pad_map_default(&mapping);
+                if(active)assert(pad_map_parse(&mapping,"A=B,B=A,GL=B,GR=A")==0);
+                logical=active?(channel?DM_BTN_A:DM_BTN_B):0;
+                wrong+=exercise(STYLE_FULLKEY,STYLE_JOYDUAL2);
+                wrong+=exercise(STYLE_JOYDUAL2,STYLE_FULLKEY);
+                if(active) {
+                    gaps+=gap(STYLE_FULLKEY,STYLE_JOYDUAL2);
+                    gaps+=gap(STYLE_JOYDUAL2,STYLE_FULLKEY);
+                }
+            }
+        }
+        nt_lego_mac_detach_pad(player);dm_joy_attach(player,0);
+    }
+    printf("duplicates=%d/16 mapped, controls PASS unassigned/short tap/unread/held/release/new tap/other player\n",wrong);
+    split_joy();
+    printf("interleaved failures=%d/8\n",gaps);
+    return (wrong||gaps)?21:0;
+}
+
+// No Bluetooth or platform callbacks. Reproduce the
+// input calls of pad_switch2_apple.m for a pad whose player never changes.
+static s2_dev *device(int right){return right?&pair.right:&pair.left;}
+static uint32_t lone_style(int right){return right?STYLE_JOYRIGHT2:STYLE_JOYLEFT2;}
+static void sync_sides(void){
+    dm_joy_attach(player,(pair.left.have?1:0)|(pair.right.have?2:0)|DM_JOY_2);
+}
+static void front_read(void){
+    int32_t a[4];uint64_t raw;
+    assert(s2_pad_input(&pair,&raw,a));
+    dm_pad_set_player(player,pad_map_apply(&mapping,raw),a[0],a[1],a[2],a[3]);
+}
+static void attach_half(int right) {
+    // attachPad: the second half of an existing pad causes a read BEFORE sync.
+    int fresh=!pair.left.have&&!pair.right.have;
+    s2_dev *d=device(right);
+    assert(!d->have);
+    memset(d,0,sizeof *d);
+    d->have=1;d->pid=right?S2_PID_JOYCON_R:S2_PID_JOYCON_L;
+    s2_cal_default(&d->cal[0]);
+    if(!fresh)front_read();
+    sync_sides();
+    // A real neutral report follows the connection.
+    d->r.lx=d->r.ly=d->r.rx=d->r.ry=2048;
+    front_read();dm_joy_set(player,right,0,0,0);
+}
+static void remove_half(int right){
+    // teardown when the other side is still present: clear, release side,
+    // sync_sides, read. No full pad detach or slot cancellation here.
+    assert(pair.left.have&&pair.right.have);
+    memset(device(right),0,sizeof(s2_dev));
+    dm_motion_clear_hid(player);
+    dm_joy_set(player,right,0,0,0);
+    dm_motion_clear_joy(player,right);
+    sync_sides();
+    front_read();
+    assert(atomic_load(&g_joy_sides[player])==(right?1:2));
+}
+static void config(int active){
+    source=channel?S2_GR:S2_GL;
+    logical=active?(channel?DM_BTN_A:DM_BTN_B):0;
+    pad_map_default(&mapping);
+    if(active)assert(pad_map_parse(&mapping,"A=B,B=A,GL=B,GR=A")==0);
+}
+static void clear_fixture(void){
+    nt_lego_mac_detach_pad(player);dm_joy_attach(player,0);
+    memset(&pair,0,sizeof pair);
+}
+static int hotplug(uint32_t before,int inspectRemaining,int removed) {
+    const uint32_t single=lone_style(!removed);
+    setup(before);route(1);route(0);
+    assert(sample(before)==logical && sample(before)==0);
+    remove_half(removed);
+    uint64_t stale=0;
+    if(inspectRemaining){
+        h_hid_SetStyles(single);stale|=sample(single);
+        h_hid_SetStyles(STYLE_FULLKEY);stale|=sample(STYLE_FULLKEY);
+    }
+    attach_half(removed);
+    assert(atomic_load(&g_joy_sides[player])==3);
+    h_hid_SetStyles(STYLE_JOYDUAL2);stale|=sample(STYLE_JOYDUAL2);
+    h_hid_SetStyles(STYLE_FULLKEY);stale|=sample(STYLE_FULLKEY);
+    h_hid_SetStyles(before);route(1);route(0);
+    assert(sample(before)==logical && !sample(before));
+    h_hid_SetStyles(before==STYLE_FULLKEY?STYLE_JOYDUAL2:STYLE_FULLKEY);
+    stale|=sample(before==STYLE_FULLKEY?STYLE_JOYDUAL2:STYLE_FULLKEY);
+    printf("%s hotplug P%d %s removed=%s from=%s pollWhileAbsent=%d stale=%llu new=once\n",stale?"FAIL":"PASS",
+        player+1,channel?"GR":"GL",removed?"R":"L",before==STYLE_FULLKEY?"Full":"Dual",inspectRemaining,
+        (unsigned long long)stale);
+    return stale!=0;
+}
+int main(int argc,char **argv){
+    assert(argc==2);
+    if(strcmp(argv[1],"solo"))
+        return pair_driver(argc,argv);
+    setbuf(stdout,NULL);
+    g_mode=1;ids((uint32_t[]){0,1,2,3},4);dm_pad_players(3);
+    int duplicate=0,gaps=0,stale=0,partner=0;
+    for(player=0;player<2;player++)for(channel=0;channel<2;channel++){
+        uint32_t single=lone_style(channel);
+        printf("SOLO P%d %s (%s) style 0x%x\n",
+            player+1,channel?"GR":"GL",channel?"Right2":"Left2",single);
+        config(0);attach_half(channel);
+        for(int active=0;active<=1;active++){
+            config(active);
+            duplicate+=exercise(STYLE_FULLKEY,single);
+            duplicate+=exercise(single,STYLE_FULLKEY);
+            if(active) {
+                gaps+=gap(STYLE_FULLKEY,single);
+                gaps+=gap(single,STYLE_FULLKEY);
+            }
+        }
+        clear_fixture();
+        attach_half(!channel);attach_half(channel);
+        for(int inspect=0;inspect<=1;inspect++){
+            stale+=hotplug(STYLE_FULLKEY,inspect,channel);
+            stale+=hotplug(STYLE_JOYDUAL2,inspect,channel);
+            partner+=hotplug(STYLE_FULLKEY,inspect,!channel);
+            partner+=hotplug(STYLE_JOYDUAL2,inspect,!channel);
+        }
+        clear_fixture();
+    }
+    printf("SINGLE duplicate=%d/16 gapFailures=%d/8; PAIR staleAfterReattach=%d/16 oppositeReattached=%d/16\n",duplicate,gaps,stale,partner);
+    return duplicate||gaps||stale||partner?21:0;
+}

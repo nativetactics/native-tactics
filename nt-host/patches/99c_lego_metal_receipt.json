@@ -1,0 +1,30 @@
+{
+  "file": "dm/gfx/nvn/hle_nvn.c",
+  "replacements": [
+    {
+      "old": "#include \"nvn_queue.inc\"",
+      "new": "#include \"nt_lego_metal_receipt.h\"\nstatic nt_lego_receipts nt_lego_metal_receipts = NT_LEGO_RECEIPTS_INIT;\nstatic pthread_once_t nt_lego_metal_trace_once = PTHREAD_ONCE_INIT;\nstatic int nt_lego_metal_trace;\nstatic void nt_lego_metal_trace_init(void) {\n    const char *opt = getenv(\"DM_LEGO_METAL_RECEIPTS\");\n    nt_lego_metal_trace = !strcmp(DM_GAME_ID, \"010085500130A000\") && opt && !strcmp(opt, \"1\");\n}\nstatic int nt_lego_metal_trace_on(void) {\n    pthread_once(&nt_lego_metal_trace_once, nt_lego_metal_trace_init);\n    return nt_lego_metal_trace;\n}\n#include \"nvn_queue.inc\""
+    },
+    {
+      "old": "    if (f >= 8 && slow_on()) slow_emit(f - 8);",
+      "new": "    // Diagnostic only: bind Metal to the actual host frame ID (the job's\n    // pre-present frame, not the VI API's one-based frame number).\n    if (g_tsv && f >= 8 && nt_lego_metal_trace_on()) {\n        nt_lego_receipt s = nt_lego_receipt_get(&nt_lego_metal_receipts, f - 8);\n        double shown = s.valid && s.ticket ? mtl_presented_time(s.ticket) : 0;\n        // 0 pending/unknown; 1 no drawable ticket; 2 negative/untimed\n        // receipt; 3 positive Metal timestamp. A negative is not a drop count.\n        trow(f - 8, \"@metal_receipt_state\", !s.valid ? 0 : !s.ticket ? 1 : shown > 0 ? 3 : shown < 0 ? 2 : 0);\n        if (shown > 0) trow(f - 8, \"@metal_at_ms\", shown * 1e3 - g_t0_ns / 1e6);\n    }\n    if (f >= 8 && slow_on()) slow_emit(f - 8);"
+    }
+  ],
+  "additional_files": [
+    {
+      "file": "dm/gfx/nvn/nvn_queue.inc",
+      "replacements": [
+        {
+          "old": "                { void dm_vi_frame_ticket(uint64_t,uint64_t); dm_vi_frame_ticket(j->frame+1,present); }",
+          "new": "                { void dm_vi_frame_ticket(uint64_t,uint64_t); dm_vi_frame_ticket(j->frame+1,present); }\n                if (nt_lego_metal_trace_on()) nt_lego_receipt_put(&nt_lego_metal_receipts, j->frame, present);"
+        }
+      ]
+    }
+  ],
+  "copy_into": [
+    {
+      "src": "headers/nt_lego_metal_receipt.h",
+      "dst": "dm/gfx/nvn/nt_lego_metal_receipt.h"
+    }
+  ]
+}

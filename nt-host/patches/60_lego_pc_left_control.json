@@ -1,0 +1,65 @@
+{
+  "file": "dm/host/front_mac.m",
+  "replacements": [
+    {
+      "old": "#include \"nt_lego_pc_keys.h\"\n",
+      "new": "#include \"nt_lego_pc_keys.h\"\nstatic NtLegoPcControlTap g_lego_ctrl;\nstatic NSString *g_lego_ctrl_source;\n"
+    },
+    {
+      "old": "static void kbd_reset(void) {\n    nt_lego_pda_cancel();",
+      "new": "static void kbd_reset(void) {\n    g_lego_ctrl = (NtLegoPcControlTap){0};\n    g_lego_ctrl_source = nil;\n    nt_lego_pda_cancel();"
+    },
+    {
+      "old": "        if (nt_rdr_pc_keys_active() || nt_xcom_mouse_enabled() || nt_sb_kbm_active() || nt_nier_kbm_active()) {\n            [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskFlagsChanged handler:^NSEvent *(NSEvent *e) {\n",
+      "new": "        const bool lego_ctrl = key_map_fn(&g_keys, 59) == IM_LEGO_CTRL;\n        if (lego_ctrl) {\n            [NSNotificationCenter.defaultCenter addObserverForName:NSTextInputContextKeyboardSelectionDidChangeNotification\n                       object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {\n                (void)note;\n                g_lego_ctrl.armed = false;\n                kbd_hid_cancel_lego_ctrl();\n            }];\n            [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskLeftMouseDown | NSEventMaskRightMouseDown |\n                NSEventMaskOtherMouseDown handler:^NSEvent *(NSEvent *e) {\n                g_lego_ctrl.armed = false;\n                kbd_hid_cancel_lego_ctrl();\n                return e;\n            }];\n        }\n        if (lego_ctrl || nt_rdr_pc_keys_active() || nt_xcom_mouse_enabled() || nt_sb_kbm_active() || nt_nier_kbm_active()) {\n            [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskFlagsChanged handler:^NSEvent *(NSEvent *e) {\n                if (lego_ctrl && !kbd_hid_active()) {\n                    if (e.keyCode != 59 || e.window != win || !win.isKeyWindow || !NSApp.isActive ||\n                        !g_in.kbd_on || cp_blocks_input(g_cp.phase) || s2pad_blocked() || nt_overlay_input_blocked()) {\n                        g_lego_ctrl.armed = false;\n                    } else {\n                        const NSEventModifierFlags flags = e.modifierFlags;\n                        const bool down = (flags & NX_DEVICELCTLKEYMASK) != 0;\n                        NSString *source = NSTextInputContext.currentInputContext.selectedKeyboardInputSource;\n                        if (down && !g_lego_ctrl.down) g_lego_ctrl_source = source;\n                        const NSUInteger other = flags & (NX_DEVICERCTLKEYMASK | NSEventModifierFlagCommand |\n                            NSEventModifierFlagOption | NSEventModifierFlagShift | NSEventModifierFlagFunction);\n                        const bool unchanged = !g_lego_ctrl_source || [source isEqualToString:g_lego_ctrl_source];\n                        if (nt_lego_pc_control_event(&g_lego_ctrl, down, !other && unchanged)) {\n                            on_key(e, 1);\n                            on_key(e, 0);\n                        }\n                        if (!down) g_lego_ctrl_source = nil;\n                    }\n                }\n"
+    },
+    {
+      "old": "            if (e.window != win) return e;   // Only swallow keys for the game window; other windows such as the software keyboard input box receive typing as usual\n",
+      "new": "            if (e.window != win) return e;   // Only swallow keys for the game window; other windows such as the software keyboard input box receive typing as usual\n            if (lego_ctrl && e.type == NSEventTypeKeyDown) {\n                g_lego_ctrl.armed = false;\n                if (e.modifierFlags & NSEventModifierFlagControl) {\n                    kbd_hid_cancel_lego_ctrl();\n                    return e;\n                }\n            }\n"
+    }
+  ],
+  "additional_files": [
+    {
+      "file": "dm/host/kbd_hid_mac.h",
+      "replacements": [
+        {
+          "old": "#include \"ctrl_prompt.h\"\n#include \"dm_input.h\"\n#include \"input_map.h\"\n\n// Front-end callbacks (all required, invoked on the main run loop).\ntypedef struct {\n",
+          "new": "#include \"ctrl_prompt.h\"\n#include \"dm_input.h\"\n#include \"input_map.h\"\n#include \"nt_lego_pc_keys.h\"\n\n// Front-end callbacks (all required, invoked on the main run loop).\ntypedef struct {\n"
+        },
+        {
+          "old": "    IOHIDDeviceRef dev;\n    key_state st;\n    int shift_left, shift_right, cmd_left, cmd_right;\n    char name[64];\n    struct kbd_hid_dev *next;\n} kbd_hid_dev;\n",
+          "new": "    IOHIDDeviceRef dev;\n    key_state st;\n    int shift_left, shift_right, cmd_left, cmd_right;\n    NtLegoPcControlTap lego_ctrl;\n    uint8_t lego_ctrl_modifiers;\n    char name[64];\n    struct kbd_hid_dev *next;\n} kbd_hid_dev;\n"
+        },
+        {
+          "old": "    g_kbd_front.publish(p, key_state_buttons(d->st.held), lx, ly, rx, ry);\n}\n\nstatic void kbd_hid_process_key(kbd_hid_dev *d, uint32_t usage, int down) {\n    if (usage == 0xE1) d->shift_left = down;    // Shift for Shift+arrow, and a key of its own (below)\n    if (usage == 0xE5) d->shift_right = down;\n    if (usage == 0xE3) { d->cmd_left = down; return; }\n    if (usage == 0xE7) { d->cmd_right = down; return; }\n    if (down && (d->cmd_left || d->cmd_right)) return;   // ignore Command shortcuts (⌘Q, ⌘⇧R, ⌃⌘F) so menu keys do not leak to the game\n    int code = kbd_hid_usage_to_keycode(usage);\n    if (code < 0) return;\n    cp_phase phase = g_kbd_front.prompt_phase();\n    if (cp_blocks_input(phase) && (code == 53 || code == 36)) {   // controller prompt owns Return (done) and Escape (cancel): never join on them or leak Plus to the game\n        if (down && phase == CP_OPEN) g_kbd_front.prompt_key(code == 36, code == 53);\n",
+          "new": "    g_kbd_front.publish(p, key_state_buttons(d->st.held), lx, ly, rx, ry);\n}\n\nstatic void kbd_hid_process_keycode(kbd_hid_dev *d, int code, int down) {\n    cp_phase phase = g_kbd_front.prompt_phase();\n    if (cp_blocks_input(phase) && (code == 53 || code == 36)) {   // controller prompt owns Return (done) and Escape (cancel): never join on them or leak Plus to the game\n        if (down && phase == CP_OPEN) g_kbd_front.prompt_key(code == 36, code == 53);\n"
+        },
+        {
+          "old": "    kbd_hid_publish_dev(d, p);\n}\n\nstatic void kbd_hid_input(void *ctx, IOReturn res, void *sender, IOHIDValueRef val) {\n    (void)sender;\n    if (res != kIOReturnSuccess || !val || !g_kbd_front.can_input()) return;\n",
+          "new": "    kbd_hid_publish_dev(d, p);\n}\n\nstatic void kbd_hid_cancel_lego_ctrl(void) {\n    for (kbd_hid_dev *d = g_kbd_hid_devs; d; d = d->next) d->lego_ctrl.armed = false;\n}\n\nstatic bool kbd_hid_lego_ctrl_down(const kbd_hid_dev *device) {\n    for (const kbd_hid_dev *d = g_kbd_hid_devs; d; d = d->next)\n        if (d != device && d->lego_ctrl.down) return true;\n    return false;\n}\n\nstatic void kbd_hid_process_key(kbd_hid_dev *d, uint32_t usage, int down) {\n    if (key_map_fn(g_kbd_front.keys, 59) == IM_LEGO_CTRL) {\n        if (usage == 0xE0) {\n            const bool peer_ctrl = kbd_hid_lego_ctrl_down(d);\n            if (down && peer_ctrl) kbd_hid_cancel_lego_ctrl();\n            const bool alone = !peer_ctrl && !d->lego_ctrl_modifiers && !cp_blocks_input(g_kbd_front.prompt_phase());\n            if (nt_lego_pc_control_event(&d->lego_ctrl, down, alone)) {\n                kbd_hid_process_keycode(d, 59, 1);\n                kbd_hid_process_keycode(d, 59, 0);\n            }\n            return;\n        }\n        if (usage >= 0xE1 && usage <= 0xE7) {\n            const uint8_t bit = 1u << (usage - 0xE1);\n            if (down) d->lego_ctrl_modifiers |= bit;\n            else d->lego_ctrl_modifiers &= ~bit;\n        }\n        if (down) {\n            const bool control_down = d->lego_ctrl.down || kbd_hid_lego_ctrl_down(d);\n            if (control_down) {\n                kbd_hid_cancel_lego_ctrl();\n                if (usage < 0xE0) return;\n            }\n        }\n    }\n    if (usage == 0xE1) { d->shift_left = down; return; }\n    if (usage == 0xE5) { d->shift_right = down; return; }\n    if (usage == 0xE3) { d->cmd_left = down; return; }\n    if (usage == 0xE7) { d->cmd_right = down; return; }\n    if (down && (d->cmd_left || d->cmd_right)) return;   // ignore Command shortcuts\n    const int code = kbd_hid_usage_to_keycode(usage);\n    if (code >= 0) kbd_hid_process_keycode(d, code, down);\n}\n\nstatic void kbd_hid_input(void *ctx, IOReturn res, void *sender, IOHIDValueRef val) {\n    (void)sender;\n    if (res != kIOReturnSuccess || !val || !g_kbd_front.can_input()) return;\n"
+        },
+        {
+          "old": "static void kbd_hid_release_keys(int clear_mods) {\n    for (kbd_hid_dev *d = g_kbd_hid_devs; d; d = d->next) {\n        key_state_clear(&d->st);\n        if (clear_mods) d->shift_left = d->shift_right = d->cmd_left = d->cmd_right = 0;\n        int p = g_kbd_front.slot_of(d);\n        if (p >= 0) g_kbd_front.publish(p, 0, 0, 0, 0, 0);\n    }\n",
+          "new": "static void kbd_hid_release_keys(int clear_mods) {\n    for (kbd_hid_dev *d = g_kbd_hid_devs; d; d = d->next) {\n        key_state_clear(&d->st);\n        d->lego_ctrl.armed = false;\n        if (clear_mods) {\n            d->shift_left = d->shift_right = d->cmd_left = d->cmd_right = 0;\n            d->lego_ctrl = (NtLegoPcControlTap){0};\n            d->lego_ctrl_modifiers = 0;\n        }\n        int p = g_kbd_front.slot_of(d);\n        if (p >= 0) g_kbd_front.publish(p, 0, 0, 0, 0, 0);\n    }\n"
+        }
+      ]
+    },
+    {
+      "file": "dm/host/tests/t_kbd_hid_mac.m",
+      "replacements": [
+        {
+          "old": "static uint64_t g_tbtn[DM_PLAYERS];\n",
+          "new": "static uint64_t g_tbtn[DM_PLAYERS];\nstatic unsigned g_lego_ctrl_pulses[DM_PLAYERS];\n"
+        },
+        {
+          "old": "    g_tbtn[p] = btn;\n",
+          "new": "    g_tbtn[p] = btn;\n    if (btn & NT_LEGO_PC_CTRL) ++g_lego_ctrl_pulses[p];\n"
+        },
+        {
+          "old": "        // Disconnecting kb1 cleanly unschedules, closes, frees slot 0, and zeroes output\n",
+          "new": "        nt_lego_pc_context_map(&g_tkeys, \"010085500130A000\", \"1\");\n        send_key(kb1, 0xE0, 1);\n        assert(g_tbtn[0] == 0 && g_lego_ctrl_pulses[0] == 0);\n        send_key(kb1, 0xE0, 0);\n        assert(g_tbtn[0] == 0 && g_lego_ctrl_pulses[0] == 1);\n        send_key(kb1, 0xE0, 1);\n        send_key(kb1, 0x2C, 1);  // Control+Space: macOS input source chord.\n        assert(g_tbtn[0] == 0);\n        send_key(kb1, 0x2C, 0);\n        send_key(kb1, 0xE0, 0);\n        assert(g_lego_ctrl_pulses[0] == 1);\n        send_key(kb1, 0xE0, 1);\n        send_key(kb2, 0x2C, 1);  // A system chord across separate keyboards.\n        assert(g_tbtn[1] == 0);\n        send_key(kb2, 0x2C, 0);\n        send_key(kb1, 0xE0, 0);\n        assert(g_lego_ctrl_pulses[0] == 1);\n        send_key(kb1, 0xE4, 1);  // Right Control already down.\n        send_key(kb1, 0xE0, 1);\n        send_key(kb1, 0xE0, 0);\n        send_key(kb1, 0xE4, 0);\n        assert(g_lego_ctrl_pulses[0] == 1);\n        send_key(kb1, 0xE0, 1);\n        kbd_hid_release();\n        send_key(kb1, 0xE0, 0);\n        assert(g_lego_ctrl_pulses[0] == 1);\n        send_key(kb2, 0xE0, 1);\n        send_key(kb2, 0xE0, 0);\n        assert(g_lego_ctrl_pulses[0] == 1 && g_lego_ctrl_pulses[1] == 1);\n        key_map_default(&g_tkeys);\n\n        // Disconnecting kb1 cleanly unschedules, closes, frees slot 0, and zeroes output\n"
+        }
+      ]
+    }
+  ]
+}

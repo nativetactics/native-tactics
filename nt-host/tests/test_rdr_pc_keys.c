@@ -5,6 +5,24 @@
 #include <stdio.h>
 
 int main(void) {
+    assert(nt_rdr_confirm_screen(false, true, false, false) == NT_RDR_SCREEN_PAUSE);
+    assert(nt_rdr_confirm_screen(false, true, true, false) == NT_RDR_SCREEN_MAP);
+    assert(nt_rdr_confirm_screen(false, true, false, true) == NT_RDR_SCREEN_SATCHEL);
+    assert(nt_rdr_confirm_screen(false, true, true, true) == NT_RDR_SCREEN_NONE);
+    assert(nt_rdr_confirm_screen(true, true, true, false) == NT_RDR_SCREEN_NONE);
+    NtRdrConfirmPadRoute confirm = {0};
+    assert(nt_rdr_confirm_pad_bits(&confirm, NT_RDR_SCREEN_NONE, DM_BTN_B, 0) == DM_BTN_B);
+    assert(nt_rdr_confirm_pad_bits(&confirm, NT_RDR_SCREEN_PAUSE, DM_BTN_B | DM_BTN_X, 0) == DM_BTN_X);
+    assert(nt_rdr_confirm_pad_bits(&confirm, NT_RDR_SCREEN_PAUSE, 0, DM_BTN_B) == 0);
+    assert(nt_rdr_confirm_pad_bits(&confirm, NT_RDR_SCREEN_PAUSE, DM_BTN_B, DM_BTN_B) == DM_BTN_A);
+    assert(nt_rdr_confirm_pad_bits(&confirm, NT_RDR_SCREEN_MAP, DM_BTN_B, DM_BTN_B) == 0);
+    assert(nt_rdr_confirm_pad_bits(&confirm, NT_RDR_SCREEN_MAP, 0, 0) == 0);
+    assert(nt_rdr_confirm_pad_bits(&confirm, NT_RDR_SCREEN_MAP, 0, DM_BTN_A) == DM_BTN_B);
+    assert(nt_rdr_confirm_pad_bits(&confirm, NT_RDR_SCREEN_SATCHEL, DM_BTN_A, 0) == DM_BTN_B);
+    assert(nt_rdr_confirm_pad_bits(&confirm, NT_RDR_SCREEN_NONE, DM_BTN_A, 0) == 0);
+    assert(nt_rdr_confirm_pad_bits(&confirm, NT_RDR_SCREEN_NONE, 0, 0) == 0);
+    assert(nt_rdr_confirm_pad_bits(&confirm, NT_RDR_SCREEN_NONE, DM_BTN_A, DM_BTN_A) == DM_BTN_A);
+
     // Activation rules
     assert(nt_rdr_pc_keys_requested(NT_RDR_TITLE_ID, "1", NULL));
     assert(nt_rdr_pc_keys_requested(NT_RDR_TITLE_ID, NULL, "1"));

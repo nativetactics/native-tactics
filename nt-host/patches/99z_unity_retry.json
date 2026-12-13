@@ -1,0 +1,42 @@
+{
+  "file": "dm/gfx/tools/shader_split.py",
+  "description": "Keep NoTree details through the second pass, including CPK and UnityFS member names. Preserve borrowed-tree retry and compute warning.",
+  "replacements": [
+    {
+      "old": "def cpk_shaders(path, rel, ents, out, trees):",
+      "new": "def cpk_shaders(path, rel, ents, out, trees, missing=None):"
+    },
+    {
+      "old": "        except unityfs.NoTree:\n            deferred.append(e)",
+      "new": "        except unityfs.NoTree as err:\n            if missing is not None and not missing: missing.append(str(err))\n            deferred.append(e)"
+    },
+    {
+      "old": "        for cid, pid, o in unityfs.serialized_objects(x, COMMON, {unityfs.CLASS_SHADER}, trees):",
+      "new": "        base = f'{label}{\":\" + node if node else \"\"}'\n        for cid, pid, o in unityfs.serialized_objects(x, COMMON, {unityfs.CLASS_SHADER}, trees, source=base):"
+    },
+    {
+      "old": "                where = f'{label}{\":\" + node if node else \"\"}#{name}#var{plat}.{k}'",
+      "new": "                where = f'{base}#{name}#var{plat}.{k}'"
+    },
+    {
+      "old": "        out.extend(unity_compute(x, f'{label}{\":\" + node if node else \"\"}', trees))\n        out.extend(unity_text_glslc(x, f'{label}{\":\" + node if node else \"\"}'))",
+      "new": "        out.extend(unity_compute(x, base, trees))\n        out.extend(unity_text_glslc(x, base))"
+    },
+    {
+      "old": "    def __init__(self, args, trees):\n        self.args = args\n        self.trees = trees",
+      "new": "    def __init__(self, args, trees, reason=''):\n        self.args = args\n        self.trees = trees\n        self.reason = reason"
+    },
+    {
+      "old": "        pairs, deferred = cpk_shaders(path, rel, args[2], found, trees if not TREES else dict(TREES))\n        extra = DeferredUnity((path, rel, tuple(deferred)), trees) if deferred else trees",
+      "new": "        missing = []\n        pairs, deferred = cpk_shaders(path, rel, args[2], found, trees if not TREES else dict(TREES), missing)\n        extra = DeferredUnity((path, rel, tuple(deferred)), trees, missing[0]) if deferred else trees"
+    },
+    {
+      "old": "        except unityfs.NoTree: return rel, {}, set(), DeferredUnity(args, trees)",
+      "new": "        except unityfs.NoTree as err: return rel, {}, set(), DeferredUnity(args, trees, str(err))"
+    },
+    {
+      "old": "red(f'{rel}: Unity serialized file without type trees, and no bundle has a Shader type tree of the same hash to borrow')",
+      "new": "red(f'{extra.reason or rel}: no bundle has a Shader type tree of the same hash to borrow')"
+    }
+  ]
+}

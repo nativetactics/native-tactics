@@ -1,0 +1,22 @@
+{
+  "file": "dm/host/front_mac.m",
+  "description": "Route GameController A/B to the active software keyboard on the main thread. Consume held presses until release and restore prior focus.",
+  "replacements": [
+    {
+      "old": "static void pad_read(GCExtendedGamepad *g) {",
+      "new": "// Text entry uses the existing valueChangedHandler. No second poller or timer.\n// Ignore the opening press and keep the closing press out of the game until release.\nstatic NSWindow *nt_text_window;\nstatic BOOL nt_text_done;\nstatic NSHashTable<GCController *> *nt_text_held;\nstatic BOOL nt_text_pad_event(GCExtendedGamepad *g, BOOL event) {\n    if (!nt_text_window && !nt_text_held.count) return NO;\n    GCController *c = g.controller;\n    if (!c || pad_gc_unread(c)) return NO;\n    BOOL ok = g.buttonA.isPressed, cancel = g.buttonB.isPressed;\n    if (!ok && !cancel) {\n        [nt_text_held removeObject:c];\n        return nt_text_window != nil;\n    }\n    if ([nt_text_held containsObject:c]) return YES;\n    if (!nt_text_window) return NO;\n    if (!nt_text_held) nt_text_held = [NSHashTable weakObjectsHashTable];\n    [nt_text_held addObject:c];\n    if (event && !nt_text_done && NSApp.isActive && NSApp.modalWindow == nt_text_window && ok != cancel) {\n        nt_text_done = YES;\n        [NSApp stopModalWithCode:ok ? NSAlertFirstButtonReturn : NSAlertSecondButtonReturn];\n    }\n    return YES;\n}\nstatic void pad_read(GCExtendedGamepad *g) {\n    if (![NSThread isMainThread]) {\n        dispatch_async(dispatch_get_main_queue(), ^{\n            if (g.controller.extendedGamepad == g && g.valueChangedHandler &&\n                [GCController.controllers containsObject:g.controller]) pad_read(g);\n        });\n        return;\n    }\n    if (nt_text_pad_event(g, YES)) return;"
+    },
+    {
+      "old": "        input_modal_begin();\n        dm_touch_set(NULL, 0);\n        int min_chars = g_swkbd_min_chars > 0 ? g_swkbd_min_chars : 0;",
+      "new": "        NSWindow *previousWindow = NSApp.keyWindow;\n        NSResponder *previousResponder = previousWindow.firstResponder;\n        input_modal_begin();\n        dm_touch_set(NULL, 0);\n        int min_chars = g_swkbd_min_chars > 0 ? g_swkbd_min_chars : 0;"
+    },
+    {
+      "old": "            r = [a runModal] == NSAlertFirstButtonReturn;",
+      "new": "            nt_text_window = a.window;\n            nt_text_done = NO;\n            for (GCController *c in GCController.controllers)\n                if (c.extendedGamepad && !pad_gc_unread(c)) nt_text_pad_event(c.extendedGamepad, NO);\n            r = [a runModal] == NSAlertFirstButtonReturn;\n            nt_text_window = nil;"
+    },
+    {
+      "old": "        input_modal_end();\n    });\n    if (!r) return 0;",
+      "new": "        if (previousWindow && NSApp.isActive && previousWindow.visible && !previousWindow.miniaturized &&\n            (!NSApp.keyWindow || NSApp.keyWindow == previousWindow)) {\n            [previousWindow makeKeyWindow];\n            if (previousResponder) [previousWindow makeFirstResponder:previousResponder];\n        }\n        input_modal_end();\n    });\n    if (!r) return 0;"
+    }
+  ]
+}

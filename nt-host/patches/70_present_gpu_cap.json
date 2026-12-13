@@ -1,0 +1,24 @@
+{
+  "file": "dm/gfx/nvn/hle_nvn.c",
+  "replacements": [],
+  "additional_files": [
+    {
+      "file": "dm/gfx/nvn/nvn_gpu_keep.h",
+      "replacements": [
+        {
+          "old": "    if (new_m > old_m * 1.01) {\n        if (k->state == GPU_KEEP_PROBE || k->state == GPU_KEEP_SUSTAIN) k->cap_raised = 1;\n        k->t_won = 0; k->t_light = 0; k->armed = 0; k->lapsed = 0;\n    } else if (new_m < old_m * 0.99) {\n        k->cap_raised = 0;\n    }\n}\n\nstatic inline void nvn_gpu_keep_try_clear(nvn_gpu_keep *k, uint64_t now) {\n",
+          "new": "    if (new_m > old_m * 1.01) {\n        if (k->state == GPU_KEEP_PROBE || k->state == GPU_KEEP_SUSTAIN) k->cap_raised = 1;\n        k->t_won = 0; k->t_light = 0; k->armed = 0; k->lapsed = 0;\n    }\n    // The worker consumes the cancellation. A cap lift can arrive before it wakes.\n}\n\nstatic inline void nvn_gpu_keep_try_clear(nvn_gpu_keep *k, uint64_t now) {\n"
+        }
+      ]
+    },
+    {
+      "file": "dm/gfx/tests/t_gpu_keep.c",
+      "replacements": [
+        {
+          "old": "    CHECK(!nvn_gpu_keep_longer(&k) && k.cap_raised, \"lowering cap to 30 fps clears longer and marks cap_raised\");\n    CHECK(nvn_gpu_keep_step(&k, t, 21, 1) == GPU_KEEP_EV_STOPPED && !nvn_gpu_keep_spin(&k) && k.won == 0 && k.lost == 0, \"cap change stops probe without counting a win or loss\");\n\n    // Raising the cap (60 -> 30) while sustaining at 60 fps ends sustain cleanly and disarms it.\n    k = (nvn_gpu_keep){0}; k.sustain = 1; t = 0;\n    nvn_gpu_keep_cap(&k, T1); feed(&k, T1, 60, &t);\n",
+          "new": "    CHECK(!nvn_gpu_keep_longer(&k) && k.cap_raised, \"lowering cap to 30 fps clears longer and marks cap_raised\");\n    CHECK(nvn_gpu_keep_step(&k, t, 21, 1) == GPU_KEEP_EV_STOPPED && !nvn_gpu_keep_spin(&k) && k.won == 0 && k.lost == 0, \"cap change stops probe without counting a win or loss\");\n\n    // The render thread can lower the cap and restore it before the keeper thread steps.\n    k = (nvn_gpu_keep){0}; t = 0;\n    nvn_gpu_keep_cap(&k, T1); feed(&k, T1, 60, &t); feed(&k, T2, 1, &t);\n    CHECK(nvn_gpu_keep_step(&k, t, 21, 1) == GPU_KEEP_EV_START, \"rapid cap change starts with an active probe\");\n    nvn_gpu_keep_cap(&k, T2);\n    nvn_gpu_keep_cap(&k, T1); feed(&k, T1, 1, &t);\n    CHECK(nvn_gpu_keep_step(&k, t, 10, 1) == GPU_KEEP_EV_STOPPED && k.won == 0 && k.lost == 0,\n          \"cap restored before the worker steps still cancels the old probe\");\n    feed(&k, T2, 1, &t);\n    CHECK(nvn_gpu_keep_step(&k, t, 21, 1) == GPU_KEEP_EV_START, \"restored cap can start a fresh probe\");\n\n    // Raising the cap (60 -> 30) while sustaining at 60 fps ends sustain cleanly and disarms it.\n    k = (nvn_gpu_keep){0}; k.sustain = 1; t = 0;\n    nvn_gpu_keep_cap(&k, T1); feed(&k, T1, 60, &t);\n"
+        }
+      ]
+    }
+  ]
+}
