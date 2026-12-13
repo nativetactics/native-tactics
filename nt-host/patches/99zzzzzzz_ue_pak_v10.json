@@ -1,0 +1,14 @@
+{
+  "description": "Read standard UE 4.26 Pak v10 encoded entries when their full directory index is present.",
+  "file": "dm/gfx/tools/uepak.py",
+  "replacements": [
+    {
+      "old": "    if ver not in (*LEGACY, 11, 12): raise ValueError(f'pak version {ver}, only {\", \".join(map(str, LEGACY))}, 11 and 12 are read')\n",
+      "new": "    if ver not in (*LEGACY, 10, 11, 12): raise ValueError(f'pak version {ver}, only {\", \".join(map(str, LEGACY))}, 10, 11 and 12 are read')\n    # PathHashIndex uses the same full directory index and encoded entries as\n    # Fnv64BugFix. We enumerate directory names without hashing the paths.\n    if ver == 10 and back != 0xcc: raise ValueError(f'a version 10 pak footer with its magic {back:#x} bytes from the end, expected 0xcc')\n"
+    },
+    {
+      "old": "    Versions 11 and 12 select archives by name and select inline shaders from .uexp or a global cache beside inline export bundles.",
+      "new": "    Versions 10, 11 and 12 select archives by name and select inline shaders from .uexp or a global cache beside inline export bundles."
+    }
+  ]
+}

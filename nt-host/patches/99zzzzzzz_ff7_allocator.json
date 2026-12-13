@@ -1,0 +1,20 @@
+{
+  "description": "FFVII Intergrade v0. Preserve the empty initialization callback on the verified build only. Other UE slot-17 tables remain 18 entries long.",
+  "file": "dm/host/hle_uemalloc.c",
+  "replacements": [
+    {
+      "old": "// Called once the modules are loaded and relocated, before any guest code runs",
+      "new": "// FFVII Intergrade v0 is identified by its main build, not by a generic UE\n// version. Its allocator has one more (empty) virtual method than Kakarot.\n// Do not read past the common 18 slots on any other module, or infer a table\n// boundary from a code-like pointer. See seedds/nxnative#4040.\nstatic bool nt_ff7_empty_init(const module_t *m, int layout) {\n    if (layout != UE4_24 || DM_GAME_PROGRAM_ID != 0x040093D0233B0000ull ||\n        strcmp(m->build_id, \"f9e3a6396ecb7f38d5e9c578dfe038f0\") != 0) return false;\n    const size_t code = 0x2a1dc1c, bytes = 19 * sizeof(uintptr_t);\n    size_t span = m->size;\n    if (m->guest_size && m->guest_size < span) span = m->guest_size;\n    if (span < bytes || m->ue_malloc_vt > span - bytes ||\n        m->ue_malloc_vt < m->text_end || m->text_end > span ||\n        m->text_end < code + sizeof(uint32_t)) return false;\n    uintptr_t entry;\n    memcpy(&entry, m->base + m->ue_malloc_vt + 18 * sizeof entry, sizeof entry);\n    if (entry != (uintptr_t)(m->base + code)) return false;\n    uint32_t insn;\n    memcpy(&insn, m->base + code, sizeof insn);\n    return insn == 0xd65f03c0u;  // ret\n}\n\n// Called once the modules are loaded and relocated, before any guest code runs"
+    },
+    {
+      "old": "            fill(b + m->ue_malloc_vt, L, what);",
+      "new": "            fill(b + m->ue_malloc_vt, L, what);\n            if (L == UE4_24) {\n                g_vtable.slots[18] = nt_ff7_empty_init(m, L) ? (void *)m_Nothing : NULL;\n                if (g_vtable.slots[18]) LOG(\"%s: empty Unreal allocator init callback matched\", what);\n            }"
+    }
+  ],
+  "copy_into": [
+    {
+      "src": "games/040093D0233B0000/game.tsv",
+      "dst": "dm/games/040093D0233B0000/game.tsv"
+    }
+  ]
+}

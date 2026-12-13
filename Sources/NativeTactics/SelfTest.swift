@@ -2009,6 +2009,28 @@ enum SelfTest {
                 return NxNativeVerify.staticCheck(app: lean.path)?.contains("launcher floor") == true
                     && NxNativeVerify.staticCheck(app: nxApp.path) == nil
             }())
+            check("staticCheck requires complete translated ARM32 inventories and rejects mixed modules", try {
+                let app = tmp.appendingPathComponent("NxTranslated.app")
+                try fm.copyItem(at: nxApp, to: app)
+                let contents = app.appendingPathComponent("Contents")
+                let modules = ["main", "sdk"]
+                let files = modules.flatMap { base in [".bin", ".fixups.tsv", ".tr.bin", ".tr.idx"].map { base + $0 } }
+                for file in files { try Data([1]).write(to: contents.appendingPathComponent("Resources/dm/" + file)) }
+                func accepts(_ inventory: [String]) throws -> Bool {
+                    var info = nxPlist
+                    info["DMTitleID"] = "0100EA80032EA000"
+                    info["DMRequiredModules"] = modules
+                    info["DMModuleFiles"] = inventory
+                    try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
+                        .write(to: contents.appendingPathComponent("Info.plist"))
+                    return NxNativeVerify.staticCheck(app: app.path) == nil
+                }
+                guard try accepts(files), try !accepts(files + ["main.patched.bin"]),
+                      try !accepts(moduleFiles + ["sdk.tr.idx"]) else { return false }
+                for file in files where try accepts(files.filter { $0 != file }) { return false }
+                try fm.removeItem(at: contents.appendingPathComponent("Resources/dm/sdk.tr.bin"))
+                return try !accepts(files)
+            }())
             check("staticCheck accepts bundled RomFS symlink and rejects external RomFS", try {
                 let app = tmp.appendingPathComponent("NxRomfsLinks.app")
                 try fm.copyItem(at: nxApp, to: app)

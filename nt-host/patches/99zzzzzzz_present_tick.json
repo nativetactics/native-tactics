@@ -1,0 +1,22 @@
+{
+  "file": "dm/gfx/nvn/hle_nvn.c",
+  "description": "Use the frame-step tick unit for capped presentation and fallback frame history",
+  "replacements": [
+    {
+      "old": "static uint64_t present_period(const win_t *o) {\n",
+      "new": "// A cap expresses its hold in the frame-step units, even if the free-running\n// presentation frequency was overridden. Keep the explicit zero opt-out.\nstatic int present_tick_hz(void) { return g_hz > 0 && fps_present_cap() ? fstep_hz() : g_hz; }\nstatic uint64_t present_period(const win_t *o) {\n"
+    },
+    {
+      "old": "int itv = present_itv(o), hz = g_hz;",
+      "new": "int itv = present_itv(o), hz = present_tick_hz();"
+    },
+    {
+      "old": "uint64_t)kmin * 1000000000ull / (uint64_t)g_hz : period;",
+      "new": "uint64_t)kmin * 1000000000ull / (uint64_t)fstep_hz() : period;"
+    },
+    {
+      "old": "      int paced = !dm_detclock_enabled() && !follow && period > 0 && g_hz > 0;\n      dm_vi_frame_queued(g_frame, paced ? now : 0, paced ? pc.target : 0, paced ? 1000000000ull / (uint64_t)g_hz : 0);",
+      "new": "      int hz = present_tick_hz();\n      int paced = !dm_detclock_enabled() && !follow && period > 0 && hz > 0;\n      dm_vi_frame_queued(g_frame, paced ? now : 0, paced ? pc.target : 0, paced ? 1000000000ull / (uint64_t)hz : 0);"
+    }
+  ]
+}

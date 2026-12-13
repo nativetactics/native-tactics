@@ -22,15 +22,6 @@
           "new": "        // AL2P Rd, Ra, imm11. The address, including the byte offset, is consumed by ALD/AST.PHYS.\n        public static void AAl2p(EmitterContext context)\n        {\n            AmpereOp x = new(context.CurrOp);\n\n            if (x.Rb != 0 || x.Field(51, 96) != 0)\n            {\n                throw AFail(context, \"AL2P mode\");\n            }\n\n            if (x.Rd < RegisterConsts.RegisterZeroIndex)\n            {\n                context.Copy(Register(x.Rd, RegisterType.Gpr), context.IAdd(AGpr(x.Ra), Const(x.Bits(40, 51))));\n            }\n        }\n\n        // ALD Rd, a[Ra + addr], vtx: addr 40..50, vertex 32..40, count - 1 74..76, patch 76, physical (Ra the whole address) 77, output 79"
         }
       ]
-    },
-    {
-      "file": "dm/gfx/tools/dmsh_chain.lock",
-      "replacements": [
-        {
-          "old": "# Translation chain tool fingerprints (written by tool_lock.py --update-lock; regenerate after changing tools and commit it)\ndmsh_xlate\t7c66a6439a45d078\nxlate_source\t68a262173982e819\nspirv-cross\t65302cea117c41f7\nmetal_macosx\tApple metal version 32023.922 (metalfe-32023.922.4)\nmetal_iphoneos\tApple metal version 32023.922 (metalfe-32023.922.4)\n",
-          "new": "# Translation chain tool fingerprints (written by tool_lock.py --update-lock; regenerate after changing tools and commit it)\ndmsh_xlate\tff8f32f55d306efe\nxlate_source\t49102c2c08639e6e\nspirv-cross\t65302cea117c41f7\nmetal_macosx\tApple metal version 32023.922 (metalfe-32023.922.4)\nmetal_iphoneos\tApple metal version 32023.922 (metalfe-32023.922.4)\n"
-        }
-      ]
     }
   ],
   "copy_into": [

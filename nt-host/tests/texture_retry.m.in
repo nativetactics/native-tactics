@@ -1,0 +1,114 @@
+static void reject_next(fix_t *f, int count) {
+    uint32_t type; uint8_t swizzle[4];
+    CHECK(nvn_fmt_to_mtl(f->t.d.format,&type,swizzle) && type!=0,"known native Metal format");
+    retry_test_format=(MTLPixelFormat)type;
+    retry_test_reject=count;
+}
+
+static id<MTLTexture> render_lookup(fix_t *f) {
+    mtl_sub_begin();
+    id<MTLTexture> result=tex_mtl(&f->t);
+    finish();
+    return result;
+}
+
+static id<MTLTexture> cached_lookup(int tid) {
+    os_unfair_lock_lock(&g_rmu);
+    id<MTLTexture> result=(__bridge id<MTLTexture>)tex_fast(tid);
+    os_unfair_lock_unlock(&g_rmu);
+    return result;
+}
+
+static void retry_case(const char *label,NVNformat format,int target,int layers,int lost) {
+    g_case=label;
+    fix_t *f=make(target,format,192,96,layers,2,0);
+    for (unsigned l=0;l<f->levels;l++) for(unsigned a=0;a<f->layers;a++) write_image(f,l,a);
+    reject_next(f,1);
+    CHECK(render_lookup(f)==nil && !tex_get(f->t.serial),"first allocation failure publishes nothing");
+    CHECK(!retry_test_reject,"injected first allocation failure was reached");
+    id<MTLTexture> old=render_lookup(f);
+    CHECK(old && content_ok(f,old),"first upload retries and retains all native blocks");
+    NvPkg *pk=tex_get(f->t.serial);
+    CHECK([pk isKindOfClass:[NvPkg class]] && !pk->spare,"loaded one texture without a spare");
+    mtl_tex_init(&f->t);
+    mtl_reg_tex(9,&f->t,NULL);
+    mtl_sub_begin();
+    CHECK(cached_lookup(9)==old && g_treg[9].view && g_treg[9].view_span,"texture ID has a tracked cached base");
+    finish();
+    CHECK(atomic_load(&pk->wt_ok),"WriteTexels starts eligible");
+    if (lost) {
+        atomic_fetch_add(&g_up_lost_gen,1);
+        os_unfair_lock_lock(&g_up_lost_lk);
+        if(!g_up_lost)g_up_lost=[NSHashTable weakObjectsHashTable];
+        [g_up_lost addObject:old];
+        atomic_store(&g_up_lost_n,(int)g_up_lost.count);
+        os_unfair_lock_unlock(&g_up_lost_lk);
+    } else write_image(f,0,layers-1);
+    const uint64_t before=nvn_dirty_now(), successes=g_pkg_reuploads;
+    const unsigned calls=retry_test_calls;
+    reject_next(f,2);
+    mtl_sub_begin();
+    CHECK((lost ? tex_mtl(&f->t) : cached_lookup(9))==old,"replacement failure retains the existing image");
+    CHECK(retry_test_reject==1 && retry_test_calls==calls+1,"the first native allocation was rejected");
+    CHECK(cached_lookup(9)==old && retry_test_calls==calls+1,"same submission avoids a repeat allocation");
+    CHECK(!atomic_load(&pk->wt_ok),"subregion writes are suspended while replacement is pending");
+    finish();
+    CHECK(g_pkg_reuploads==successes,"failed allocation publishes no replacement");
+    CHECK(nvn_dirty_now()==before,"first failed upload introduced no other writes");
+    mtl_sub_begin();
+    CHECK(cached_lookup(9)==old && !retry_test_reject && retry_test_calls==calls+2,
+          "cached ID reaches the second rejected allocation at the same dirty epoch");
+    CHECK(cached_lookup(9)==old && retry_test_calls==calls+2,"second submission still makes one allocation");
+    finish();
+    CHECK(nvn_dirty_now()==before,"second failed upload preserves the dirty epoch");
+    mtl_sub_begin();
+    id<MTLTexture> next=cached_lookup(9);
+    finish();
+    const bool recovered=next && next!=old && g_pkg_reuploads==successes+1;
+    CHECK(recovered,"cached ID retries on the third submission without any further guest write");
+    CHECK(next && next.pixelFormat==old.pixelFormat && next.textureType==old.textureType &&
+          next.mipmapLevelCount==old.mipmapLevelCount && next.arrayLength==old.arrayLength,
+          "the host image keeps format, target, layers and mips");
+    CHECK(next && content_ok(f,next),"readback bytes match every mip and layer after the retry");
+    CHECK(atomic_load(&pk->wt_ok),"successful replacement restores WriteTexels eligibility");
+    const unsigned after=retry_test_calls;
+    mtl_sub_begin();
+    CHECK(cached_lookup(9)==next && retry_test_calls==after,"successful cache entry avoids further allocation");
+    finish();
+    mtl_reg_tex(9,NULL,NULL);
+    retry_test_reject=0;
+    printf("%s lost_record=%d restored=%d allocation_calls=%u\n",label,lost,recovered,after-calls);
+    drop(f);
+}
+
+static void gpu_fallback(const char *label,NVNformat f) {
+    g_case=label;
+    fix_t *x=make(NVN_TEXTURE_TARGET_2D_ARRAY,f,192,96,4,2,0);
+    for (unsigned l=0;l<x->levels;l++) for(unsigned a=0;a<x->layers;a++) write_image(x,l,a);
+    uint32_t type; uint8_t swizzle[4];
+    CHECK(nvn_fmt_to_mtl(f,&type,swizzle) && type!=0,"known native Metal format");
+    const uint64_t before=g_up_cpu_count;
+    retry_test_gpu_countdown=2;
+    id<MTLTexture> tex=render_lookup(x);
+    CHECK(!retry_test_gpu_countdown && g_up_cpu_count==before+1,
+          "a partially encoded GPU upload fell back to the CPU");
+    CHECK(tex && tex.pixelFormat==(MTLPixelFormat)type && tex.arrayLength==4 && tex.mipmapLevelCount==2,
+          "fallback preserves native shape and format");
+    CHECK(content_ok(x,tex),"all copied blocks match after rolling back partial GPU encoding");
+    printf("%s GPU-to-CPU native fallback=%d\n",label,!retry_test_gpu_countdown);
+    retry_test_gpu_countdown=0;
+    drop(x);
+}
+
+static int run_retry(void) { @autoreleasepool {
+    mtl_init();
+    g_direct_upload_on=0;
+    retry_case("BC3 2D, dirty",NVN_FORMAT_RGBA_DXT5,NVN_TEXTURE_TARGET_2D,1,0);
+    retry_case("BC3 four layers, dropped",NVN_FORMAT_RGBA_DXT5,NVN_TEXTURE_TARGET_2D_ARRAY,4,1);
+    retry_case("ASTC 6x6 four layers, dirty",NVN_FORMAT_RGBA_ASTC_6x6,NVN_TEXTURE_TARGET_2D_ARRAY,4,0);
+    retry_case("ASTC 6x6 sRGB 2D, dropped",NVN_FORMAT_RGBA_ASTC_6x6_SRGB,NVN_TEXTURE_TARGET_2D,1,1);
+    gpu_fallback("BC3",NVN_FORMAT_RGBA_DXT5);
+    gpu_fallback("ASTC 6x6 sRGB",NVN_FORMAT_RGBA_ASTC_6x6_SRGB);
+    printf("native retry: %d checks, %d failed\n",checks,failed);
+    return failed!=0;
+} }

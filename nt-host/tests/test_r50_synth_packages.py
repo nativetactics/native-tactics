@@ -11,13 +11,13 @@ from pathlib import Path
 
 
 MIGRATION = Path(__file__).resolve().parents[2]
-DERIVED = MIGRATION / "derived-nxnative" / "dm"
+DERIVED = Path(os.environ.get("NT_TEST_DERIVED", MIGRATION / "derived-nxnative")).resolve() / "dm"
 MARIO = "010067300059A000"
 BASTION = "010038600B27E000"
 MARKER = "marker.bin"
 
 
-def make_bundle(folder, launcher, title, modules, required):
+def make_bundle(folder, launcher, title, modules, required, *, arm32=False):
     target = folder / "Fixture.app" / "Contents"
     macos = target / "MacOS"
     res = target / "Resources"
@@ -29,7 +29,8 @@ def make_bundle(folder, launcher, title, modules, required):
     host = macos / "dmhost"
     host.write_text('#!/bin/sh\ntouch "$(dirname "$0")/spawned"\nexit 88\n')
     host.chmod(0o755)
-    files = [module + suffix for module in modules for suffix in (".patched.bin", ".fixups.tsv")]
+    suffixes = (".bin", ".fixups.tsv", ".tr.bin", ".tr.idx") if arm32 else (".patched.bin", ".fixups.tsv")
+    files = [module + suffix for module in modules for suffix in suffixes]
     for name in files:
         (dm / name).write_bytes(b"fixture")
     info = {
@@ -91,6 +92,41 @@ def check_pack_profile(root):
     fixups.write_text("# BUILD_ID unknown\n")
     assert packer.required_profile_modules(profile, patched) == ["main", "subsdk0", "subsdk1", "sdk"]
     print("  PASS: packager selects build-specific modules and falls back to the profile")
+    fixups.write_text("# BUILD_ID 1234\n")
+    modules = ["main", "subsdk0", "sdk"]
+    for exts in (("patched.bin", "fixups.tsv"), ("bin", "tr.bin", "tr.idx", "fixups.tsv")):
+        files = [patched / f"{stem}.{ext}" for stem in modules for ext in exts]
+        assert packer.check_profile_modules(profile, patched, files, []) == modules
+        for missing in files:
+            try:
+                packer.check_profile_modules(profile, patched, [p for p in files if p != missing], [])
+            except SystemExit as exc:
+                assert "required profile module missing" in str(exc), exc
+            else:
+                raise AssertionError(f"accepted inventory without {missing.name}")
+    print("  PASS: ARM64 pairs and ARM32 quartets require every file for each profile module")
+
+
+def check_translated(root, launcher):
+    macos, res = make_bundle(root / "translated", launcher, "0100EA80032EA000",
+                             ["main", "sdk"], ["main", "sdk"], arm32=True)
+    plist = res.parent / "Info.plist"
+    info = plistlib.loads(plist.read_bytes())
+    names = info["DMModuleFiles"]
+    check(macos, "complete translated game", True)
+    for missing in names:
+        info["DMModuleFiles"] = [s for s in names if s != missing]
+        plist.write_bytes(plistlib.dumps(info))
+        check(macos, "ARM32 missing declaration for " + missing, False)
+    for extra in ("sdk.patched.bin", "rtld.tr.idx"):
+        (res / "dm" / extra).write_bytes(b"fixture")
+        info["DMModuleFiles"] = names + [extra]
+        plist.write_bytes(plistlib.dumps(info))
+        check(macos, "mixed or stray file " + extra, False)
+    info["DMModuleFiles"] = names
+    plist.write_bytes(plistlib.dumps(info))
+    (res / "dm/sdk.tr.idx").unlink()
+    check(macos, "declared but absent translation index", False)
 
 
 def main():
@@ -98,15 +134,28 @@ def main():
         root = Path(td)
         stub = root / "stub.c"
         stub.write_text(
-            'int dm_mac_launcher(void) { return 0; }\n'
+            '#include <stdlib.h>\n#include "account_users.h"\n#include "dm_lan_peers.h"\n'
+            '#include "save_sync.h"\n#include "session_events.h"\n'
+            'void dm_account_nickname(int user, char *out, size_t cap) { (void)user; (void)out; (void)cap; abort(); }\n'
+            'int dm_account_parse_user_env(const char *v) { (void)v; abort(); }\n'
+            'int dm_account_save_dir(char *o, size_t n, const char *s, int u) { (void)o; (void)n; (void)s; (void)u; abort(); }\n'
+            'unsigned dm_account_users_reload(void) { abort(); }\n'
+            'void dm_lan_apply_saved_peers(void) { abort(); }\n'
+            'void dm_lan_request_access(void) { abort(); }\n'
+            'void dm_session_events_init(const char *a, const char *b, int c) { (void)a; (void)b; (void)c; abort(); }\n'
+            'void dm_session_events_end_boot_failed(void) { abort(); }\n'
+            'int save_sync_after_exit_user(const char *a, const char *b, int u) { (void)a; (void)b; (void)u; abort(); }\n'
+            'int dm_mac_launcher(int show) { (void)show; return 0; }\n'
             'int dm_mac_microphone_consent(void) { return 0; }\n'
             'void dm_mac_record_launch_keys(void) {}\n'
             'void dm_prewarm_upload_schedule(void) {}\n'
+            'int dm_prewarm_manifest_update_cli(void) { return 90; }\n'
             'int save_sync_after_exit(const char *a, const char *b) { (void)a; (void)b; return 0; }\n'
         )
         launcher = root / "launcher"
         subprocess.run([
-            "clang", "-Wall", "-Wextra", "-Werror", "-I", str(DERIVED / "host"),
+            # The standalone launcher includes the host's unused ROM identity helper.
+            "clang", "-Wall", "-Wextra", "-Werror", "-Wno-error=unused-function", "-I", str(DERIVED / "host"),
             str(DERIVED / "mac" / "launcher.c"), str(stub), "-framework", "CoreFoundation",
             "-o", str(launcher)
         ], check=True)
@@ -142,8 +191,9 @@ def main():
         check(macos, "another profile build missing its required extra module", False)
         macos, _ = make_bundle(root / "old", launcher, BASTION, ["main", "sdk"], None)
         check(macos, "older Bastion bundle without required-module metadata", True)
+        check_translated(root, launcher)
         check_pack_profile(root)
-    print("test_r50_synth_packages: 10 checks passed")
+    print("test_r50_synth_packages: all launcher and inventory checks passed")
 
 
 if __name__ == "__main__":

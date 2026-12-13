@@ -27,8 +27,8 @@
       "file": "dm/gfx/tools/dmsh_chain.lock",
       "replacements": [
         {
-          "old": "# Translation chain tool fingerprints (written by tool_lock.py --update-lock; regenerate after changing tools and commit it)\ndmsh_xlate\tc94f99ff6f2e2695\nxlate_source\t016715c29fb3ce30\nspirv-cross\t65302cea117c41f7\nmetal_macosx\tApple metal version 32023.922 (metalfe-32023.922.4)\nmetal_iphoneos\tApple metal version 32023.922 (metalfe-32023.922.4)\n",
-          "new": "# Translation chain tool fingerprints (written by tool_lock.py --update-lock; regenerate after changing tools and commit it)\ndmsh_xlate\t9b648d400cd1afc7\nxlate_source\t2147a10cb5d17822\nspirv-cross\t65302cea117c41f7\nmetal_macosx\tApple metal version 32023.922 (metalfe-32023.922.4)\nmetal_iphoneos\tApple metal version 32023.922 (metalfe-32023.922.4)\n"
+          "old": "# Translation chain tool fingerprints (written by tool_lock.py --update-lock; regenerate after changing tools and commit it)\ndmsh_xlate\t1bb94dd87b4d69ac\nxlate_source\t1ebc93a097ab3eda\nspirv-cross\t65302cea117c41f7\nmetal_macosx\tApple metal version 32023.922 (metalfe-32023.922.4)\nmetal_iphoneos\tApple metal version 32023.922 (metalfe-32023.922.4)\n",
+          "new": "# Translation chain tool fingerprints (written by tool_lock.py --update-lock; regenerate after changing tools and commit it)\ndmsh_xlate\t9c554572aab35d09\nxlate_source\tae6db599ef6d38ae\nspirv-cross\t65302cea117c41f7\nmetal_macosx\tApple metal version 32023.922 (metalfe-32023.922.4)\nmetal_iphoneos\tApple metal version 32023.922 (metalfe-32023.922.4)\n"
         }
       ]
     }

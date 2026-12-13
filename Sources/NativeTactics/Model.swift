@@ -1022,6 +1022,7 @@ final class WizardModel: ObservableObject {
                 }
             }
             let completedWarning = status == 0 ? warning : nil
+            let finalDetails = detail.finished(status: status, cancelled: b.cancelled)
             DispatchQueue.main.async {
                 self.log += pending
                 self.trimLog(&self.log)
@@ -1030,7 +1031,7 @@ final class WizardModel: ObservableObject {
                 self.incompleteLogFile = file.incomplete
                 self.logURL = file.url
                 self.progress = status == 0 ? 1 : lastP
-                self.progressDetails = BuildProgress()
+                self.progressDetails = finalDetails
                 self.versionWarning = completedWarning
                 self.result = status
                 self.building = false

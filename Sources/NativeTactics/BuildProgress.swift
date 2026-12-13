@@ -22,19 +22,31 @@ struct BuildProgress: Equatable, Sendable {
     private(set) var count: Count?
     private(set) var eta: Int?
     private(set) var cacheChange: CacheChange?
+    private(set) var stopped = false
     var isPrewarm: Bool { step == "prewarm" || step.hasPrefix("prewarm (") || step.hasPrefix("prewarm:") }
 
     // The next line may arrive minutes later. Flush transitions and final counts
     // immediately while ordinary log output keeps its existing batching.
     func needsDisplay(after previous: BuildProgress) -> Bool {
         stage != previous.stage || number != previous.number || step != previous.step
-            || cacheChange != previous.cacheChange || (count == nil) != (previous.count == nil)
+            || stopped != previous.stopped || cacheChange != previous.cacheChange || (count == nil) != (previous.count == nil)
             || (count?.remaining == 0 && previous.count?.remaining != 0)
     }
 
     static func advancing(_ previous: Double, with value: Double?) -> Double {
         guard let value, value.isFinite else { return previous }
         return max(previous, min(0.99, value))
+    }
+
+    /// Keep the last active stage and its last known count on failure. A driver
+    /// can exit without emitting stage_end. Never reuse an earlier completed step.
+    func finished(status: Int32, cancelled: Bool) -> Self {
+        guard status != 0, !cancelled, !stage.isEmpty else { return Self() }
+        var last = self
+        last.stopped = true
+        last.eta = nil
+        last.cacheChange = nil
+        return last
     }
 
     private static func number(_ value: Any?) -> Double? {
@@ -52,6 +64,7 @@ struct BuildProgress: Equatable, Sendable {
         guard line.first == "{", let obj = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
               let event = obj["ev"] as? String else { return }
         if event == "shaders_stale" {
+            guard !stopped else { return }
             if let reason = obj["reason"] as? String, let change = CacheChange(rawValue: reason) {
                 cacheChange = change
             }
@@ -70,9 +83,11 @@ struct BuildProgress: Equatable, Sendable {
             step = obj["step"] as? String ?? ""
             return
         }
-        guard k == number, (obj["name"] as? String ?? stage) == stage else { return }
+        guard !stopped, k == number, (obj["name"] as? String ?? stage) == stage else { return }
         if event == "stage_end" {
-            self = BuildProgress()
+            let ok = obj["ok"] as? NSNumber
+            let failed = ok.map { CFGetTypeID($0) == CFBooleanGetTypeID() && !$0.boolValue } ?? false
+            self = finished(status: failed ? 1 : 0, cancelled: false)
             return
         }
         guard event == "step" || event == "progress" else { return }
@@ -97,6 +112,11 @@ struct BuildProgress: Equatable, Sendable {
         // LEGO City build-cc4.log:17, represented as the corresponding JSON event.
         p.apply(#"{"ev":"progress","k":3,"name":"Mac shaders","step":"compiling","done":1695,"total":24063,"unit":"shaders","eta":398}"#)
         guard p.count?.remaining == 22368, p.eta == 398, p.cacheChange == .chain else { return false }
+        let interrupted = p.finished(status: 23, cancelled: false)
+        guard interrupted.stopped, interrupted.count == p.count, interrupted.step == "compiling",
+              interrupted.eta == nil, interrupted.cacheChange == nil,
+              p.finished(status: 0, cancelled: false) == BuildProgress(),
+              p.finished(status: 15, cancelled: true) == BuildProgress() else { return false }
         p.apply(#"{"ev":"step","k":3,"step":"writing the library image"}"#)
         guard p.count == nil, p.eta == nil else { return false }
         p.apply(#"{"ev":"stage","k":4,"name":"address regions"}"#)
@@ -116,6 +136,10 @@ struct BuildProgress: Equatable, Sendable {
         guard p.count == nil else { return false }
         p.apply(#"{"ev":"stage_end","k":5,"ok":false}"#)
         p.apply(#"{"ev":"progress","k":5,"done":3,"total":3,"unit":"shaders"}"#)
+        guard p.stopped, p.stage == "Pipeline archive", p.count == nil else { return false }
+        p.apply(#"{"ev":"stage","k":6,"name":"Mac app"}"#)
+        guard !p.stopped, p.stage == "Mac app" else { return false }
+        p.apply(#"{"ev":"stage_end","k":6,"ok":true}"#)
         return p == BuildProgress() && advancing(0.7, with: 0.1) == 0.7 && advancing(0.7, with: 1) == 0.99
     }
 }

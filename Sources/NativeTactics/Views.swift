@@ -1145,9 +1145,9 @@ struct BuildView: View {
             }
             if m.building || m.progress > 0 {
                 ProgressView(value: m.progress).progressViewStyle(.linear)
-                if m.building && (!m.progressDetails.stage.isEmpty || m.progressDetails.cacheChange != nil) {
-                    BuildProgressDetails(progress: m.progressDetails)
-                }
+            }
+            if m.progressDetails.stopped || (m.building && (!m.progressDetails.stage.isEmpty || m.progressDetails.cacheChange != nil)) {
+                BuildProgressDetails(progress: m.progressDetails)
             }
             if let r = m.result, r != 0 {
                 Label(L.t("Build failed (exit \(r)). See the build log below.", "Сборка не удалась (код \(r)). Подробности — в журнале ниже."), systemImage: "xmark.octagon.fill").foregroundStyle(.red)

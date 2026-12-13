@@ -18,6 +18,8 @@ TRACK = 'mario-bros-circuit-50cc'
 SHOT_SECOND = 140
 SHOT = f'shot_{SHOT_SECOND}s.png'
 PHASES = ('first', 'warm')
+OVERRIDES = ('DM_FPS_TARGET', 'DM_VARIABLE_STEP', 'DM_FPS_HOLD', 'DM_RENDER_SCALE',
+             'DM_PRESENT_UPSCALE', 'DM_UPSCALER', 'DM_PRESENT_HZ', 'DM_PRESENT_LINK')
 
 
 def route(tree):
@@ -202,6 +204,7 @@ def capture(bench, plan, args):
                 if before != previous:
                     raise ValueError('private cache changed between starts')
                 list_bytes = before.get('pso_user.tsv', {}).get('bytes', 0)
+                overrides = {k: os.environ.get(k) for k in OVERRIDES}
                 stats = bench.run_one(opts, GAME, args.build, {'host':host, 'patched':patched}, plan, dest, None)
                 if digest(host) != identity['host_sha256']:
                     raise ValueError('benchmark host changed')
@@ -209,7 +212,7 @@ def capture(bench, plan, args):
                     raise ValueError('host exited early, no frames or changed checkpoint')
                 evidence = proof(dest, plan)
                 result = dict(plan=plan, build=identity, checkpoint=token, phase=phase, evidence=evidence, cache_at_start=before,
-                              prewarm_list_bytes_at_start=list_bytes)
+                              prewarm_list_bytes_at_start=list_bytes, overrides=overrides)
                 if phase == 'first':
                     previous = cache_state(root)
                     result['cache_at_end'] = previous
@@ -220,7 +223,45 @@ def capture(bench, plan, args):
     print('Review first/'+SHOT+' and warm/'+SHOT+' before comparing. No scene assumed.')
 
 
-def compare(bench, plan, root, confirmation, *, repeat_only=False):
+def paired_delta(bench, plan, root, result, receipts):
+    """Compare displayed values. A partial CPU/GPU sample is not a full-window delta."""
+    settings = receipts[0].get('overrides')
+    if (not isinstance(settings, dict) or set(settings) != set(OVERRIDES)
+            or settings != receipts[1].get('overrides')):
+        raise ValueError('missing or different display overrides')
+    if settings['DM_FPS_TARGET'] not in (None, '60'):
+        raise ValueError('this course comparison requires the 60 fps profile')
+    start, stop = plan['from'], plan['from'] + plan['secs']
+    first, second = result
+    before, after = result[first], result[second]
+    fields = ['fps', 'frame_p50', 'frame_p95', 'frame_p99', 'frame_max']
+    for phase, stats, receipt in zip(PHASES, (before, after), receipts):
+        path = root/phase/'frames.tsv'
+        rows = bench.frame_rows(path, start, stop)
+        if digest(path) != receipt['evidence']['trace_sha256'] or len(rows) != stats['frames']:
+            raise ValueError('frame capture changed during comparison')
+        for ms in (25, 50, 100):
+            stats[f'above_{ms}_ms'] = sum(r['@frame_ms'] > ms for r in rows)
+        # A thread change makes @cpu_ms unknown (-1). @sub_cpu_ms counts only submit.
+        for name in ('cpu', 'sub_cpu', 'gpu'):
+            samples = [r[f'@{name}_ms'] for r in rows if r.get(f'@{name}_ms', -1) >= 0]
+            if not all(map(math.isfinite, samples)):
+                raise ValueError('non-finite timing')
+            stats[name+'_samples'] = len(samples)
+            if name != 'gpu':  # bench.summary already computed GPU percentiles.
+                for p in (50, 95):
+                    stats[f'{name}_p{p}'] = round(bench.pct(samples, p), 2) if samples else None
+    diff = {k: round(after[k] - before[k], 2) for k in fields}
+    for name in ('cpu', 'sub_cpu', 'gpu'):
+        complete = all(s[name+'_samples'] == s['frames'] for s in (before, after))
+        for p in (50, 95):
+            k = f'{name}_p{p}'
+            diff[k] = round(after[k] - before[k], 2) if complete else None
+    result['comparison'] = dict(window_s=[start, stop], overrides=settings,
+                                **{second+'_minus_first': diff})
+
+
+def compare(bench, plan, root, confirmation, *, repeat_only=False, delta=False):
     if confirmation != TRACK:
         raise ValueError('visually confirm both pre-window frames first')
     result, receipts = {}, []
@@ -249,12 +290,14 @@ def compare(bench, plan, root, confirmation, *, repeat_only=False):
         raise ValueError('private cache changed between starts')
     if repeat_only:
         result['repeat'] = result.pop('warm')
-        return result
-    verified = [name for name in receipts[1]['evidence']['private_hits_before_shot']
-                if written.get('pso/' + name, {}).get('bytes', 0) > 0]
-    if not verified or receipts[0]['evidence']['private_hits_before_shot']:
-        raise ValueError('no verified private archive reuse before measurement. Use --repeat-only for a repeat run')
-    result['warm']['private_archives_used_before_shot'] = len(verified)
+    else:
+        verified = [name for name in receipts[1]['evidence']['private_hits_before_shot']
+                    if written.get('pso/' + name, {}).get('bytes', 0) > 0]
+        if not verified or receipts[0]['evidence']['private_hits_before_shot']:
+            raise ValueError('no verified private archive reuse before measurement. Use --repeat-only for a repeat run')
+        result['warm']['private_archives_used_before_shot'] = len(verified)
+    if delta:
+        paired_delta(bench, plan, root, result, receipts)
     return result
 
 
@@ -268,6 +311,7 @@ def main():
     read = commands.add_parser('compare')
     read.add_argument('--out', type=Path, required=True)
     read.add_argument('--repeat-only', action='store_true', help='label second run repeat without claiming warm cache')
+    read.add_argument('--delta', action='store_true', help='compare frame, CPU and GPU times with matching display overrides')
     read.add_argument('--confirmed-course', choices=[TRACK], required=True)
     args = parser.parse_args()
     plan = route(args.tree)
@@ -276,7 +320,8 @@ def main():
     if args.command == 'capture':
         capture(bench, plan, args)
     else:
-        print(json.dumps(compare(bench, plan, args.out, args.confirmed_course, repeat_only=args.repeat_only), indent=2, allow_nan=False))
+        print(json.dumps(compare(bench, plan, args.out, args.confirmed_course,
+                                 repeat_only=args.repeat_only, delta=args.delta), indent=2, allow_nan=False))
 
 
 if __name__ == '__main__':

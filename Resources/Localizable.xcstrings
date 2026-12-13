@@ -4472,6 +4472,23 @@
         }
       }
     },
+    "Last reported step": {
+      "comment": "BuildProgressDetails.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last reported step"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Последний этап сборки"
+          }
+        }
+      }
+    },
     "Last sync: ": {
       "comment": "Views.swift",
       "localizations": {
@@ -7766,6 +7783,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Не удалось определить активного игрока. Выберите зарегистрированный профиль."
+          }
+        }
+      }
+    },
+    "The builder has exited. A helper kept the log open, so later messages may be missing.": {
+      "comment": "Builder.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The builder has exited. A helper kept the log open, so later messages may be missing."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сборка завершилась. Вспомогательный процесс оставил журнал открытым. Последние сообщения могли не сохраниться."
           }
         }
       }

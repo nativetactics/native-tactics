@@ -30,9 +30,23 @@ The Vulkan test compares a loose directory with a synthetic packed image and cou
 ```bash
 tree=/path/to/derived-nxnative
 python3 -IB nt-host/tests/test_vk_probe.py "$tree"
+python3 -IB nt-host/tests/test_pso_row_boundary.py "$tree"
+python3 -IB nt-host/tests/test_supplemental_gl.py "$tree"
 make -C "$tree/dm/host" GAME=0100B8E016F76000 host_headers
 python3 -IB nt-host/tests/test_b2t_tail.py "$tree"
+python3 -IB nt-host/tests/test_texture_retry.py "$tree" \
+  --profile-header "$tree/dm/host/gen/0100B8E016F76000/game_profile.h" --stock
 ```
+
+The PSO test reopens manifests after an interrupted write. The GL test builds synthetic
+rows for registered stage lists and checks both the source hash and shader stage.
+An NVN title with a separate GL interface needs its own capture list. A pipeline
+manifest by itself cannot tell the packer which GL shaders a regional build uses.
+
+The texture test injects two allocation failures into a temporary copy of the test
+source. It checks recovery through the registered texture cache without a guest
+write. With `--stock` it also runs the original partial upload cases. None of these
+tests needs a game image or player data.
 
 ## Patch format
 

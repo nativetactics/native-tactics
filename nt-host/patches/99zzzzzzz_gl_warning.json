@@ -1,0 +1,10 @@
+{
+  "file": "scripts/build_ipa_from_nsp.py",
+  "description": "Forward a missing mixed-renderer stage list to the Native Tactics build log even when packaging succeeds.",
+  "replacements": [
+    {
+      "old": "        if ln.startswith('app: ') and ln.endswith(', reused (inputs unchanged)'): unchanged = True\n    run(cmd, logs / 'mac_app.log', env=env, on_line=line)",
+      "new": "        if ln.startswith('app: ') and ln.endswith(', reused (inputs unchanged)'): unchanged = True\n        if ln.startswith('[RED] no GL stages in gl_capture.tsv for profile '): say(ln.rstrip())\n    run(cmd, logs / 'mac_app.log', env=env, on_line=line)"
+    }
+  ]
+}

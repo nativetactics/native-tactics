@@ -1,0 +1,18 @@
+{
+  "file": "dm/gfx/nvn/nvn_mtl.m",
+  "description": "Separate incomplete or unterminated PSO manifest rows before the first append. Preserve existing rows in place.",
+  "replacements": [
+    {
+      "old": "static FILE *g_pso_record; static int g_pso_record_checked;",
+      "new": "// Keep a complete final key without LF and isolate any torn row before appending.\n// The reader validates keys, so there is no need to rewrite or truncate the manifest.\nstatic FILE *nt_pso_open_rows(const char *path) {\n    FILE *f = fopen(path, \"a+\");\n    if (!f && errno == EACCES) f = fopen(path, \"a\");   // write-only diagnostic destinations\n    if (!f) return NULL;\n    int fd = fileno(f);\n    struct stat st;\n    char last;\n    if (!fstat(fd, &st) && S_ISREG(st.st_mode) && st.st_size > 0 &&\n        (pread(fd, &last, 1, st.st_size - 1) != 1 || last != '\\n')) {\n        // An unreadable tail gets a harmless empty separator, never a joined record.\n        if (fputc('\\n', f) == EOF || fflush(f)) { fclose(f); return NULL; }\n    }\n    return f;\n}\nstatic FILE *g_pso_record; static int g_pso_record_checked;"
+    },
+    {
+      "old": "if (path && *path) g_pso_record = fopen(path, \"a\");",
+      "new": "if (path && *path) g_pso_record = nt_pso_open_rows(path);"
+    },
+    {
+      "old": "if (path) g_pso_user = fopen(path.fileSystemRepresentation, \"a\");",
+      "new": "if (path) g_pso_user = nt_pso_open_rows(path.fileSystemRepresentation);"
+    }
+  ]
+}

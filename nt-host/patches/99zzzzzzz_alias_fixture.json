@@ -1,0 +1,13 @@
+{
+  "file": "dm/gfx/tests/t_texel_alias.m",
+  "replacements": [
+    {
+      "old": "    { id<MTLCommandBuffer> cb = [g_q commandBuffer]; id<MTLBlitCommandEncoder> be = [cb blitCommandEncoder];",
+      "new": "    // Wait for the new source texture's Metal 4 zero-fill before seeding it on the classic queue.\n    { id<MTLCommandBuffer> cb = q_cb(); id<MTLBlitCommandEncoder> be = [cb blitCommandEncoder];"
+    },
+    {
+      "old": "      [be endEncoding]; [cb commit]; [cb waitUntilCompleted]; }",
+      "new": "      [be endEncoding]; [cb commit]; [cb waitUntilCompleted];\n      CHECK(cb.status == MTLCommandBufferStatusCompleted && !cb.error, \"BC source seed blit completes\"); }"
+    }
+  ]
+}

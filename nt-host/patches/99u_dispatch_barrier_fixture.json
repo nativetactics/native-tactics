@@ -7,7 +7,7 @@
     },
     {
       "old": "    return cs;",
-      "new": "    // Separate the unknown range from the valid output. A zero-byte SSBO\n    // must not write through its address, even when the barrier is correct.\n    cs->rf.b[2] = (nvn_rbind){.kind=NVN_RB_SBUFP, .reg=1, .aid=2};\n    return cs;"
+      "new": "    // Separate the unknown range from the valid output. A nonzero address with\n    // size 0 is a live storage buffer of unknown extent (nxnative #4003).\n    cs->rf.b[2] = (nvn_rbind){.kind=NVN_RB_SBUFP, .reg=1, .aid=2};\n    return cs;"
     },
     {
       "old": "constant uint *c0 [[id(1)]];",
@@ -19,7 +19,7 @@
     },
     {
       "old": "    mtl_pool_del(mem); mtl_pool_del(commands); mtl_drain();",
-      "new": "    // Nonzero, aligned offset, one writable word with guards on both sides.\n    for (int n = 0; n <= 4; n += 4) {\n        word[15] = 0xa55au; word[16] = 3; word[17] = 0x5aa5u;\n        begin(); S.cprog = &pc;\n        S.ssbo[5][0] = (p_bind_buf){.addr=(uint64_t)(mem + 64), .size=n};\n        dispatch(&one); end(\"short output dispatch completes\");\n        EXPECT(\"zero range writes nothing, one word is writable\", n ? 10 : 3, word[16]);\n        CHECK(word[15] == 0xa55au && word[17] == 0x5aa5u, \"guard words survive\");\n    }\n    mtl_pool_del(mem); mtl_pool_del(commands); mtl_drain();"
+      "new": "    // Nonzero, aligned offset, one writable word with guards on both sides.\n    for (int n = 0; n <= 4; n += 4) {\n        word[15] = 0xa55au; word[16] = 3; word[17] = 0x5aa5u;\n        begin(); S.cprog = &pc;\n        S.ssbo[5][0] = (p_bind_buf){.addr=(uint64_t)(mem + 64), .size=n};\n        dispatch(&one); end(\"short output dispatch completes\");\n        EXPECT(\"unknown and explicit lengths both write one word\", 10, word[16]);\n        CHECK(word[15] == 0xa55au && word[17] == 0x5aa5u, \"guard words survive\");\n    }\n    mtl_pool_del(mem); mtl_pool_del(commands); mtl_drain();"
     }
   ]
 }

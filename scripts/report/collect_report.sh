@@ -12,7 +12,7 @@
 #
 # What goes in: the game log of this run and of the previous run (start + last 40 MB each, home folder shown as ~),
 # a short list of error lines, input lines (mouse/keyboard/pad) from the end of the log, app/runtime version and flags,
-# macOS / Mac model / displays / keyboard layout, crash reports of the game runtime from the last 3 days, the game frame.
+# macOS / Mac model / displays / keyboard layout, crash reports of the game runtime from the last 7 days, the game frame.
 # What never goes in: saves/profile, game slot, keys, shader caches, other apps' windows (the picture is the game's own
 # frame, not a screen capture). Game commands: only "shot" and "threads" are sent (the game stops on unknown commands).
 set -u
@@ -109,6 +109,56 @@ log_part() {       # log_part <log> <out>: whole log if small, else first 2 MB +
 ... [report: $(( (size - 42000000) / 1000000 )) MB from the middle of this log left out] ..."; tail -c 40000000 "$1"; } | redact > "$2"; fi
 }
 
+# Count observations in one already-redacted log at a time. Never echo a shader,
+# thread name or resource path. No flags are enabled and no extra data is read.
+runtime_signals() {
+  awk '
+    /\[RED\].*shader .* is not in the shader map/ { missing++ }
+    /program has no vertex shader \(or it is not mapped\)/ { vertex++ }
+    /\[RED\].*command buffer error details fence=/ { buffers++ }
+    /\[RED\].*MTLCompilerService/ { compiler++ }
+    /by guest priority.* ms\/s; top:/ {
+      windows++
+      if (match($0, /OptimizeChangeBanc. priority [0-9]+ [0-9]+ ms\/s/)) {
+        split(substr($0, RSTART, RLENGTH), a, " ")
+        if (match($0, /ParallelDecompThread. priority [0-9]+ [0-9]+ ms\/s/)) {
+          split(substr($0, RSTART, RLENGTH), b, " ")
+          paired++
+          if (a[4]+b[4] > peak) peak=a[4]+b[4]
+        }
+      }
+    }
+    /fs open \[[0-9]+\.[0-9]+s\] .*\.zs mode=/ {
+      zs++
+      s=$0
+      sub(/^.*fs open \[/, "", s)
+      sec=int(s+0)
+      sub(/^[0-9]+\.[0-9]+s\] /, "", s)
+      sub(/ mode=.*/, "", s)
+      # Bound memory even for very large archives. Group only within the
+      # same second of guest time. No duration inferred across a log gap.
+      if (sec!=prev || !bucket) { split("", hits); n=0; prev=sec; bucket=1 }
+      if (!(s in hits) && n>=4096) { limited=1; next }
+      if (!(s in hits)) n++
+      if (++hits[s]>repeat_max) repeat_max=hits[s]
+    }
+    /\[report: .*left out\]/ { gap=1; bucket=0 }
+    END {
+      printf "unmapped_shader_lines=%d no_vertex_lines=%d gpu_error_lines=%d compiler_service_lines=%d\n", missing, vertex, buffers, compiler
+      printf "thread_samples=%d paired_loader_samples=%d paired_loader_peak_ms_per_s=%d\n", windows, paired, peak
+      printf "zs_open_lines=%d max_same_zs_per_clock_second=%d bucket_limited=%d log_gap=%d\n", zs, repeat_max, limited, gap
+    }
+  '
+}
+
+# Report only the explicit hexadecimal build stamps, including apps made
+# before DMUpstreamCommit. Do not treat the wrapper revision as upstream.
+build_stamp() {
+  local value
+  value=$(/usr/libexec/PlistBuddy -c "Print :$2" "$1" 2>/dev/null) || value=""
+  if [[ $value =~ '^[0-9A-Fa-f]{7,64}$' ]]; then print -r -- "$value"; else print -- "-"; fi
+}
+
 cmd=${1:-}
 case $cmd in
 find-app)
@@ -190,6 +240,17 @@ collect)
       fi
     done | head -300
   } > $work/errors.txt
+  {
+    print 'Counts in captured log fragments, in log order. Zero can mean tracing was off.'
+    print 'Paired loader samples count OptimizeChangeBanc and ParallelDecompThread in the same sample.'
+    print 'Repeated opens alone do not prove damaged data or thermal throttling.'
+    i=0
+    for f in $work/logs/*.log(N); do
+      (( ++i ))
+      print -r -- "-- log $i --"
+      runtime_signals < "$f"
+    done
+  } > $work/runtime-signals.txt
   { print "== input lines, last 400 (mouse / keyboard / pad / click-walk) =="
     for f in $work/logs/*.log(N); do
       print -r -- "-- ${f:t}: $(grep -c -E '\[(mario-mouse|mario-point|mario-nav|mario-input|totk-input|input|nt-report)\]|rdr (mouse|ui mouse|prompts|wheel)' $f) input line(s) in the saved part"
@@ -212,6 +273,7 @@ collect)
     print "game frame picture / снимок кадра: $([[ -f $work/game-frame.png ]] && print yes || print 'no (game not running or not drawing)')"
     print ""
     print "app: ${app:t}  version $(pv CFBundleShortVersionString) ($(pv CFBundleVersion))  revision $(pv STMControlsRevision)"
+    print "engine: $(build_stamp "$plist" DMUpstreamCommit)  build: $(build_stamp "$plist" DMCommit)  shader chain: $(build_stamp "$plist" DMChain)"
     print "runtime: ${exe:t}  sha256 $(shasum -a 256 $exe 2>/dev/null | cut -c1-64)"
     print "log folder: ${logs/#$HOME/~}"
     if [[ $kind == stm && -f $root/game_env.json ]]; then
@@ -225,19 +287,22 @@ collect)
         print "romfs-overlay files:"; (cd "$app/Contents/Resources/romfs-overlay" && find . -type f | sed 's/^/  /')
       fi
       print "launcher flags (from log):"
-      grep -h -m 40 '^launcher: ' $work/logs/*.log(N) 2>/dev/null | sed 's/^/  /' || true
+      grep -h -m 40 '^launcher: ' $work/logs/*.log(N) </dev/null 2>/dev/null | sed 's/^/  /' || true
       if [[ -n $tid ]]; then
         print "saved launcher overrides (defaults):"
         defaults read "org.nxnative.${tid:l}" 2>/dev/null | head -40 | sed 's/^/  /' || true
       fi
     fi
     print ""
-    print "macOS: $(sw_vers -productVersion) ($(sw_vers -buildVersion))   Mac: $(sysctl -n hw.model)   chip: $(sysctl -n machdep.cpu.brand_string)   RAM: $(( $(sysctl -n hw.memsize) / 1073741824 )) GB"
+    ram="-"
+    mem=$(sysctl -n hw.memsize 2>/dev/null)
+    if [[ $mem == <-> ]]; then ram="$(( mem / 1073741824 )) GB"; fi
+    print "macOS: $(sw_vers -productVersion) ($(sw_vers -buildVersion))   Mac: $(sysctl -n hw.model 2>/dev/null)   chip: $(sysctl -n machdep.cpu.brand_string 2>/dev/null)   RAM: $ram"
     print "keyboard layout now: $(layouts AppleSelectedInputSources)"
     print "keyboard layouts enabled: $(layouts AppleEnabledInputSources)"
     print "displays:"; system_profiler SPDisplaysDataType 2>/dev/null | grep -E 'Resolution|Main Display|Refresh|Retina|UI Looks like' | sed 's/^ */  /'
     print ""
-    print "files: logs/ (game log + NativeTactics launcher log), errors.txt, input-summary.txt, crash/ (macOS crash reports, last 7 days), game-frame.png"
+    print "files: logs/ (game log + NativeTactics launcher log), errors.txt, runtime-signals.txt, input-summary.txt, crash/ (macOS crash reports, last 7 days), game-frame.png"
     print "not included: saves/profile, game slot, keys, shader cache, personal paths, screen capture of other windows"
   } | redact > $work/report.txt
   out=${STM_REPORT_OUT:-$HOME/Desktop}/$name.zip   # STM_REPORT_OUT: another folder (tests)

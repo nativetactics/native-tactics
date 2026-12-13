@@ -1307,9 +1307,8 @@ enum NxNativeVerify {
     }
 
     /// Full static structure before optional --check — aligned with C11 `launcher.c` + `nt_launcher_check.h`.
-    /// Requires non-empty `DMModuleFiles`, `main.patched.bin`+`main.fixups.tsv`, every `*.fixups.tsv`↔`*.patched.bin`
-    /// pair, readable module files (`R_OK`), and either `DMRequiredModules` or the legacy floor (`main`+`sdk`,
-    /// Mario also `subsdk0`).
+    /// Checks the module inventory for complete ARM64 pairs or ARM32 quartets.
+    /// Requires either `DMRequiredModules` or the legacy floor (`main`+`sdk`, Mario also `subsdk0`).
     static func staticCheck(app: String, expectedTitleID: String? = nil) -> String? {
         if let err = hasGameFiles(app: app) { return err }
         guard let contents = bundleContents(app) else { return "missing or invalid Contents directory" }
@@ -1320,11 +1319,6 @@ enum NxNativeVerify {
             return "missing/non-exec Contents/MacOS/nxnative"
         }
         let dm = (res as NSString).appendingPathComponent("dm")
-        let mainPatched = (dm as NSString).appendingPathComponent("main.patched.bin")
-        let mainTSV = (dm as NSString).appendingPathComponent("main.fixups.tsv")
-        guard isReadableRegularPath(mainPatched), isReadableRegularPath(mainTSV) else {
-            return "missing dm/main.patched.bin + dm/main.fixups.tsv"
-        }
         guard let info = infoPlist(app), let tid = validTitleID(from: info) else {
             return "Info.plist missing valid 16-hex DMTitleID String"
         }
@@ -1338,9 +1332,11 @@ enum NxNativeVerify {
         guard let mods = inventory as? [String], !mods.isEmpty, Set(mods).count == mods.count else {
             return "invalid DMModuleFiles inventory"
         }
-        var patchedBases = Set<String>()
-        var fixupBases = Set<String>()
-        var haveMainBin = false, haveMainFix = false
+        let declared = Set(mods)
+        let arm32 = declared.contains("main.bin")
+        let arm32Suffixes = [".tr.bin", ".tr.idx", ".fixups.tsv", ".bin"]
+        let suffixes = arm32 ? arm32Suffixes : [".patched.bin", ".fixups.tsv"]
+        var moduleBases = Set<String>()
         for name in mods {
             guard !name.isEmpty, name != ".", name != "..", !name.contains("/"),
                   !name.hasPrefix("."), !name.contains(".."), !name.utf8.contains(0) else {
@@ -1350,28 +1346,24 @@ enum NxNativeVerify {
             guard isReadableRegularPath(path) else {
                 return "missing or unreadable DMModuleFiles file dm/\(name)"
             }
-            if name.hasSuffix(".patched.bin") {
-                let base = String(name.dropLast(".patched.bin".count))
-                patchedBases.insert(base)
-                if name == "main.patched.bin" { haveMainBin = true }
-            } else if name.hasSuffix(".fixups.tsv") {
-                let base = String(name.dropLast(".fixups.tsv".count))
-                fixupBases.insert(base)
-                if name == "main.fixups.tsv" { haveMainFix = true }
+            if name.hasSuffix(".patched.bin") && arm32 {
+                return "DMModuleFiles mixes ARM32 and ARM64 modules"
+            }
+            if !arm32, let suffix = arm32Suffixes.first(where: { name.hasSuffix($0) }),
+               suffix != ".fixups.tsv", !name.hasSuffix(".patched.bin") {
+                return "DMModuleFiles mixes ARM32 and ARM64 modules"
+            }
+            if let suffix = suffixes.first(where: { name.hasSuffix($0) }) {
+                moduleBases.insert(String(name.dropLast(suffix.count)))
             }
         }
-        guard haveMainBin, haveMainFix else {
-            return "DMModuleFiles must include main.patched.bin + main.fixups.tsv"
+        let mainFiles = suffixes.map { "main" + $0 }
+        guard declared.isSuperset(of: mainFiles) else {
+            return "DMModuleFiles must include " + mainFiles.joined(separator: " + ")
         }
-        // Every *.patched.bin ↔ *.fixups.tsv pair (both directions).
-        for mod in patchedBases.union(fixupBases) {
-            let binPath = (dm as NSString).appendingPathComponent(mod + ".patched.bin")
-            let tsv = (dm as NSString).appendingPathComponent(mod + ".fixups.tsv")
-            guard isReadableRegularPath(binPath), isReadableRegularPath(tsv) else {
-                return "missing declared DMModuleFiles pair dm/\(mod).patched.bin + .fixups.tsv"
-            }
-            if !mods.contains(mod + ".patched.bin") || !mods.contains(mod + ".fixups.tsv") {
-                return "missing declared DMModuleFiles pair dm/\(mod).patched.bin + .fixups.tsv"
+        for module in moduleBases {
+            if !declared.isSuperset(of: suffixes.map({ module + $0 })) {
+                return "missing declared DMModuleFiles \(arm32 ? "quartet" : "pair") for dm/\(module)"
             }
         }
         if let required = info["DMRequiredModules"] {
@@ -1379,7 +1371,7 @@ enum NxNativeVerify {
                 return "invalid DMRequiredModules"
             }
             for module in req {
-                guard patchedBases.contains(module) else {
+                guard moduleBases.contains(module) else {
                     return "DMRequiredModules missing module \(module)"
                 }
             }
@@ -1388,7 +1380,7 @@ enum NxNativeVerify {
             var floor = ["main", "sdk"]
             if tid == "010067300059A000" { floor.append("subsdk0") }
             for module in floor {
-                guard patchedBases.contains(module) else {
+                guard moduleBases.contains(module) else {
                     return "missing required module \(module) (launcher floor)"
                 }
             }

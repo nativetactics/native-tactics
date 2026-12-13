@@ -1,0 +1,30 @@
+{
+  "file": "dm/gfx/nvn/nvn_mtl.m",
+  "description": "Retry a failed packaged texture replacement without changing its native format",
+  "replacements": [
+    {
+      "old": "static int g_pkg_kept;",
+      "new": "static int g_pkg_retry_pending;   // A packaged replacement failed; invalidate registered texture bindings at the next submission.\nstatic int g_pkg_kept;"
+    },
+    {
+      "old": "    treg_sampled_pkg_notes();\n    movie_kept_flush();",
+      "new": "    if (g_pkg_retry_pending) { g_pkg_retry_pending = 0; own_epoch(); }\n    treg_sampled_pkg_notes();\n    movie_kept_flush();"
+    },
+    {
+      "old": "int sparse, vbase, part; uint8_t *edge[2];",
+      "new": "int sparse, vbase, part, upload_retry; uint8_t *edge[2];"
+    },
+    {
+      "old": "            int written = !tracked || (now != pk->seen && nvn_dirty_since_span(pk->span, t->mem, t->L.size, pk->stamp));",
+      "new": "            // A failed replacement retains the previous image. Retry on the next\n            // eligible look, even if the dirty epoch or dropped-batch record has not changed.\n            int retry = pk->upload_retry && (!atomic_load_explicit(&g_sub_open, memory_order_relaxed) || pk->sub != g_sub_serial || pk->own != own);\n            int written = !tracked || (now != pk->seen && nvn_dirty_since_span(pk->span, t->mem, t->L.size, pk->stamp));"
+    },
+    {
+      "old": "            int whole = pk->part && pk->lost_gen != atomic_load(&g_up_lost_gen);",
+      "new": "            if (retry) clean = 0;\n            int whole = retry || (pk->part && pk->lost_gen != atomic_load(&g_up_lost_gen));"
+    },
+    {
+      "old": "            if (nt && !pk->sparse) { bcp_up_follow(t, nt); ua_note_cpu_write(t, nt); }",
+      "new": "            pk->upload_retry = !nt;\n            if (!nt) {\n                atomic_store_explicit(&pk->wt_ok, 0, memory_order_release);\n                // Other serials may share this package. Invalidate their cached views at\n                // the next submission, even when no guest page or mapping was written.\n                g_pkg_retry_pending = 1;\n                if (!atomic_load_explicit(&g_sub_open, memory_order_relaxed)) own_epoch();\n            } else if (retry) own_epoch();\n            if (nt && !pk->sparse) { bcp_up_follow(t, nt); ua_note_cpu_write(t, nt); }"
+    }
+  ]
+}

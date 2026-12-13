@@ -1,0 +1,14 @@
+{
+  "file": "dm/mac/pack_app.py",
+  "description": "Check the supplemental OpenGL stage list of a mixed NVN/GL app. Warn about a missing regional capture without using another build's shaders.",
+  "replacements": [
+    {
+      "old": "def supplemental_gl(msl, tables):\n    if not is_chain_library(msl) or not (Path(tables) / 'gl_capture.tsv').is_file(): return []\n    gl = Path(msl).parent / 'gl'\n    files = [gl / 'gl_shaders.metallib', gl / 'gl_shaders.tsv']\n    if not all(p.is_file() for p in files): raise SystemExit(f'no supplemental GL shader library and table at {gl}')\n    return files",
+      "new": "def supplemental_gl(msl, tables, title_id=None):\n    if not is_chain_library(msl): return []\n    capture = Path(tables) / 'gl_capture.tsv'\n    wanted = {line.strip() for line in capture.read_text().splitlines()\n              if line.strip() and not line.startswith('#')} if capture.is_file() else set()\n    if not wanted:\n        title = str(title_id).upper()\n        if title in ('01006CF00CF60000', '01003F800CF5C000'):\n            print(f'[RED] no GL stages in gl_capture.tsv for profile {title}. '\n                  'The 3D scene may render without the menus. Use a capture for this build.', file=sys.stderr)\n        return []\n    gl = Path(msl).parent / 'gl'\n    files = [gl / 'gl_shaders.metallib', gl / 'gl_shaders.tsv']\n    if not all(p.is_file() for p in files) or not files[0].stat().st_size:\n        raise SystemExit(f'no supplemental GL shader library and table at {gl}')\n    # Match the stage as well as the source key, as sh_find does. Check\n    # the ABI and the first binding in sh_read_row before counting a row.\n    found = set()\n    with files[1].open(encoding='utf-8') as f:\n        if not re.fullmatch(r'# GL shader ABI [2-5]', f.readline().rstrip('\\r\\n')):\n            raise SystemExit('unsupported supplemental GL shader table ABI')\n        for line in f:\n            fields = line.rstrip('\\r\\n').split('\\t', 3)\n            if len(fields) < 3 or fields[1] not in ('vert', 'frag'): continue\n            arg = fields[2].split(' ', 1)[0]\n            m = re.fullmatch(r'r:(-1|0):([0-9]{1,3})', arg)\n            if m and int(m[2]) <= 512 and int(m[1]) == (0 if int(m[2]) else -1):\n                found.add(fields[0] + '.' + fields[1])\n    missing = wanted - found\n    if missing:\n        raise SystemExit(f'supplemental GL shader table is missing {len(missing)} of {len(wanted)} required stages')\n    return files"
+    },
+    {
+      "old": "        gls = supplemental_gl(a.msl, a.tables)",
+      "new": "        gls = supplemental_gl(a.msl, a.tables, a.title_id)"
+    }
+  ]
+}

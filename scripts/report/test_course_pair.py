@@ -96,6 +96,88 @@ class CourseRun(unittest.TestCase):
     def compare(self):
         return pair.compare(bench,self.plan,self.args.out,pair.TRACK)
 
+    def delta(self, repeat_only=False):
+        return pair.compare(bench,self.plan,self.args.out,pair.TRACK,repeat_only=repeat_only,delta=True)
+
+    def test_delta_window_cpu_gpu(self):
+        def annotate(lines, rows):
+            fps = 40 if 'frame=5600 ' in lines[1] else 60
+            for i in range(150*fps-1,190*fps+1):
+                # First included, stop excluded. Exactly 5% of the GPU samples are slow.
+                gpu = 90 if i < 150*fps or i >= 190*fps else (20 if i%20 == 0 else 8)
+                cpu = (4 if fps==40 else 3) + (2 if i%10 == 0 else 0)
+                rows[i-1] += f'{i}\t@cpu_ms\t{cpu}\n{i}\t@sub_cpu_ms\t0.5\n{i}\t@gpu_ms\t{gpu}\n'
+        self.alter = annotate
+        self.capture()
+        r = self.delta()
+        self.assertEqual(r['comparison']['window_s'], [150, 190])
+        for phase, n in [('first',1600),('warm',2400)]:
+            s = r[phase]
+            self.assertEqual([s[k+'_samples'] for k in ('cpu','sub_cpu','gpu')], [n]*3)
+            self.assertEqual((s['gpu_p50'],s['gpu_p95'],s['gpu_p99'],s['gpu_max']), (8,8,20,20))
+            self.assertEqual(s['above_25_ms'],0)
+        self.assertEqual((r['first']['cpu_p50'],r['first']['cpu_p95']), (4,6))
+        d = r['comparison']['warm_minus_first']
+        self.assertEqual((d['fps'],d['frame_p50'],d['frame_p95']), (20,-8.33,-8.33))
+        self.assertEqual((d['cpu_p95'],d['sub_cpu_p95'],d['gpu_p95']), (-1,0,0))
+        self.assertNotIn('comparison', self.compare())
+
+    def test_delta_missing_optional_metrics(self):
+        def annotate(lines, rows):
+            if len(rows) > 9200:
+                rows[9199] += '9200\t@cpu_ms\t-1\n9200\t@gpu_ms\t16\n'
+        self.hit = None
+        self.alter = annotate
+        self.capture()
+        with self.assertRaisesRegex(ValueError, 'archive reuse'): self.delta()
+        r = self.delta(repeat_only=True)
+        self.assertNotIn('warm',r)
+        self.assertEqual((r['repeat']['cpu_samples'],r['repeat']['gpu_samples']), (0,1))
+        d = r['comparison']['repeat_minus_first']
+        self.assertIsNone(d['gpu_p95'])
+        self.assertIsNone(d['sub_cpu_p50'])
+        self.assertIsNone(d['cpu_p50'])
+        self.assertEqual(d['fps'],20)
+
+    def test_delta_changed_conditions(self):
+        self.capture()
+        receipt = self.args.out/'warm/course.json'
+        data = json.loads(receipt.read_text())
+        for key in pair.OVERRIDES:
+            with self.subTest(key=key):
+                overrides = dict(data['overrides'], **{key:'changed'})
+                receipt.write_text(json.dumps(dict(data, overrides=overrides)))
+                with self.assertRaisesRegex(ValueError,'overrides'): self.delta()
+        for phase in pair.PHASES:
+            p = self.args.out/phase/'course.json'
+            doc = json.loads(p.read_text())
+            del doc['overrides']
+            p.write_text(json.dumps(doc))
+        with self.assertRaisesRegex(ValueError,'overrides'): self.delta()
+        self.assertEqual(set(self.compare()), {'first','warm'})
+
+    def test_delta_changed_target(self):
+        with mock.patch.dict(os.environ, {'DM_FPS_TARGET':'30'}):
+            self.capture()
+        with self.assertRaisesRegex(ValueError,'60 fps'): self.delta()
+
+    def test_delta_slow_frames(self):
+        def annotate(lines, rows):
+            if len(rows) < 9200:
+                return
+            durations = (25,25.001,50,50.001,100,100.001)
+            lag = 0
+            for i in range(9200,len(rows)+1):
+                ms = durations[i-9200] if i-9200 < len(durations) else 1000/60
+                lag += ms/1000 - 1/60
+                rows[i-1] = self.row(i,60,ms=ms,startup=lag)
+        self.alter = annotate
+        self.capture()
+        r = self.delta()
+        self.assertEqual([r['warm'][f'above_{n}_ms'] for n in (25,50,100)], [5,3,1])
+        self.assertEqual([r['first'][f'above_{n}_ms'] for n in (25,50,100)], [0,0,0])
+        self.assertEqual(r['comparison']['warm_minus_first']['frame_max'],75)
+
     def test_pair(self):
         self.capture()
         self.assertEqual(self.runs,['first','warm'])

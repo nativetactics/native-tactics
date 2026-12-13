@@ -5,6 +5,7 @@ struct BuildProgressDetails: View {
 
     private var title: String {
         var parts = [String]()
+        if progress.stopped { parts.append(L.t("Last reported step", "Последний этап сборки")) }
         if let k = progress.number {
             parts.append(progress.stages.map { "\(k)/\($0)" } ?? L.t("Stage \(k)", "Этап \(k)"))
         }
@@ -54,7 +55,7 @@ struct BuildProgressDetails: View {
         if count.unit == "shaders" { label = L.t("Shaders ", "Шейдеры ") + label }
         if count.unit == "batches" { label = L.t("Batches ", "Пакеты ") + label }
         if count.unit == "files" { label = L.t("Files ", "Файлы ") + label }
-        if let remaining = count.remaining {
+        if !progress.stopped, let remaining = count.remaining {
             label += L.t(" · \(remaining.formatted()) left", " · осталось \(remaining.formatted())")
         }
         if let seconds = progress.eta {

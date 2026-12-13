@@ -177,7 +177,43 @@ enum Stage4Tests {
                       && log?.hasSuffix("terminal-fragment\n" + L.t("Cancelled", "Отменено") + "\n") == true
                       && staging.map { !$0.isEmpty && !fm.fileExists(atPath: $0) } == true && !fm.fileExists(atPath: request.outApp))
             }
-            // The previous regression cancels after the driver exits. Here the driver is still preparing shaders.
+            // A failed driver can leave an idle child holding the output pipe.
+            // Save its unterminated final line and propagate the original exit status.
+            do {
+                let fixture = tmp.appendingPathComponent("failed-engine-pipe")
+                try fm.createDirectory(at: fixture, withIntermediateDirectories: true)
+                let release = fixture.appendingPathComponent("release")
+                let statusFile = fixture.appendingPathComponent("status")
+                let script = """
+                #!/bin/sh
+                (
+                    ticks=0
+                    while [ ! -f '\(release.path)' ] && [ "$ticks" -lt 100 ]; do
+                        /bin/sleep 0.1
+                        ticks=$((ticks + 1))
+                    done
+                ) &
+                printf '%s' engine-final-error
+                exit 23
+                """
+                try SecureStore.atomic(Data(script.utf8), to: engineDir.appendingPathComponent("probe.sh"))
+                let failed = Builder()
+                let finished = DispatchSemaphore(value: 0)
+                DispatchQueue.global().async {
+                    let code = failed.run(request) { _, _ in }
+                    try? String(code).write(to: statusFile, atomically: true, encoding: .utf8)
+                    finished.signal()
+                }
+                let prompt = finished.wait(timeout: .now() + 3) == .success
+                try SecureStore.atomic(Data(), to: release)
+                if !prompt { _ = finished.wait(timeout: .now() + 2) }
+                let code = try? String(contentsOf: statusFile, encoding: .utf8)
+                let log = failed.lastLogURL.flatMap { try? String(contentsOf: $0, encoding: .utf8) }
+                check("failed build returns its original status despite an inherited pipe",
+                      prompt && code == "23" && log?.contains("engine-final-error\n") == true
+                      && !fm.fileExists(atPath: request.outApp))
+            }
+            // The first regression cancels after the driver exits. Here the driver is still preparing shaders.
             // Its helper has inherited stdout and can only exit through TERM or a bounded failure timeout.
             do {
                 let shaderTest = engineDir.appendingPathComponent("cancel-shader-test")

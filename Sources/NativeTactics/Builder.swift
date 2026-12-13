@@ -455,12 +455,18 @@ final class Builder {
         lock.lock()
         drained = true
         lock.unlock()
-        // A helper can retain stdout after the engine exits. On cancellation, make
-        // one last bounded read of ready bytes without waiting for the helper's EOF.
+        // The driver has exited. A helper can keep stdout open indefinitely,
+        // or keep writing to it. Bound only this final drain, never the build.
+        let drainDeadline = DispatchTime.now() + .seconds(1)
+        var drainExpired = false
         var output = pollfd(fd: pipe.fileHandleForReading.fileDescriptor, events: Int16(POLLIN), revents: 0)
         var bytes = [UInt8](repeating: 0, count: 64 * 1024)
         while true {
             let stopping = cancelled
+            if !stopping && DispatchTime.now() >= drainDeadline {
+                drainExpired = true
+                break
+            }
             let ready = poll(&output, 1, stopping ? 0 : 100)
             if ready == 0 {
                 if stopping { break }
@@ -479,6 +485,10 @@ final class Builder {
         }
         if !buffer.isEmpty { emit(String(decoding: buffer, as: UTF8.self)) }
         if cancelled { return cancelStaging() }
+        if drainExpired {
+            emit(L.t("The builder has exited. A helper kept the log open, so later messages may be missing.",
+                     "Сборка завершилась. Вспомогательный процесс оставил журнал открытым. Последние сообщения могли не сохраниться."))
+        }
         var status = p.terminationStatus
         if status == 0, engineID == "nxnative" {
             if let err = NxNativeVerify.check(app: staging, expectedTitleID: r.titleID, onLine: { emit($0) }) {
