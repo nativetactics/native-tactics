@@ -294,11 +294,19 @@ static void nt_input_ring_dump(const char *why) {
 }
 
 static nt_marker_owner ntMarker;
+static _Atomic int ntMarkerCleared;
 static void nt_marker_clear(void) {
+    if (atomic_exchange(&ntMarkerCleared, 1))
+        return;
     if (ntMarker.owned) {
         nt_marker_clear_owned(&ntMarker);
         fprintf(stderr, "[nt-report] run marker cleared (normal exit)\n");
     }
+}
+/* Strong override for hle_lifecycle.c's weak stub so graceful _exit(0) paths
+ * (svcExitProcess after clicking window X / LockExit, SIGTERM) also clear the run marker. */
+void nt_report_clear_marker_on_shutdown(void) {
+    nt_marker_clear();
 }
 
 static void nt_crash_offer_check(void) {
@@ -316,6 +324,7 @@ static void nt_crash_offer_check(void) {
         fprintf(stderr, "[nt-report] run marker NOT remembered (write failed)\n");
         return;
     }
+    atomic_store(&ntMarkerCleared, 0);
     atexit(nt_marker_clear);
     [NSNotificationCenter.defaultCenter
         addObserverForName:NSApplicationWillTerminateNotification
@@ -325,6 +334,16 @@ static void nt_crash_offer_check(void) {
                     (void)n;
                     nt_marker_clear();
                 }];
+    if (g_win) {
+        [NSNotificationCenter.defaultCenter
+            addObserverForName:NSWindowWillCloseNotification
+                        object:g_win
+                         queue:nil
+                    usingBlock:^(NSNotification *n) {
+                        (void)n;
+                        nt_marker_clear();
+                    }];
+    }
     fprintf(stderr, "[nt-report] run marker set; previous run %s\n",
             previous ? "ended abnormally -> offering a report" : "ended normally");
     if (!previous)

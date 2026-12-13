@@ -1,0 +1,14 @@
+{
+  "description": "Clear Native Tactics run marker on graceful dm_host_shutdown (_exit(0)) paths such as svcExitProcess (window close X during LockExit) and SIGTERM, so normal exits never trigger a false crash-report prompt on next launch.",
+  "file": "dm/host/hle_lifecycle.c",
+  "replacements": [
+    {
+      "old": "__attribute__((weak)) void dm_session_events_end_quit(void) {}   // session_events.c provides the strong definition (t_pso_archive links hle_lifecycle.c alone)\n",
+      "new": "__attribute__((weak)) void dm_session_events_end_quit(void) {}   // session_events.c provides the strong definition (t_pso_archive links hle_lifecycle.c alone)\n__attribute__((weak)) void nt_report_clear_marker_on_shutdown(void) {}\n"
+    },
+    {
+      "old": "    dm_cheats_exit();                               // a clean exit: no safe mode for the cheats at the next launch (atexit does not run either)\n",
+      "new": "    dm_cheats_exit();                               // a clean exit: no safe mode for the cheats at the next launch (atexit does not run either)\n    if (!then) nt_report_clear_marker_on_shutdown();\n"
+    }
+  ]
+}
