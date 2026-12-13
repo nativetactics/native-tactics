@@ -45,6 +45,15 @@
           "new": "                if g.id == '01007820196A6000': hi, st = min(hi, 1.5), 0.1\n                if g.id in ('01005A20190A6000', '0100D2D0190A4000'): lo, hi, st = 0.8, 1.2, 0.2\n"
         }
       ]
+    },
+    {
+      "file": "dm/tools/patch_nso.py",
+      "replacements": [
+        {
+          "old": "        assert FS_STATE_OFF or not (st.render_scale or st.capabilities), 'frame controls require an installed frame step'\n",
+          "new": "        assert FS_STATE_OFF or not st.capabilities, 'frame controls require an installed frame step'\n"
+        }
+      ]
     }
   ]
 }
