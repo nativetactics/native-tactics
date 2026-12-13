@@ -54,6 +54,15 @@
           "new": "        assert FS_STATE_OFF or not st.capabilities, 'frame controls require an installed frame step'\n"
         }
       ]
+    },
+    {
+      "file": "scripts/build_ipa_from_nsp.py",
+      "replacements": [
+        {
+          "old": "CAPTURE_SECS = 120   # the longest run-time shader capture: Super Mario Galaxy creates its 3,089 Vulkan modules within 6 s of its first one (about 15 s after boot on an M4 Pro)\n",
+          "new": "CAPTURE_SECS = 300   # allow cold GLSL capture (e.g. Storm Connections 387 shaders on M1 Max) to finish\n"
+        }
+      ]
     }
   ]
 }
