@@ -213,7 +213,14 @@ def load_patches() -> list[dict]:
     for f in files:
         data = json.loads(f.read_text(encoding="utf-8"))
         entries = [data, *data.get("additional_files", [])]
-        if any("edits" in entry or ("replacements" in entry and "file" not in entry) for entry in entries):
+        if any(
+            "edits" in entry
+            or type(entry.get("create", False)) is not bool
+            or (("replacements" in entry or entry.get("create")) and not entry.get("file"))
+            or ("file" in entry and not entry.get("create") and "replacements" not in entry)
+            or not isinstance(entry.get("replacements", []), list)
+            for entry in entries
+        ):
             raise PatchError(f"[nt-host] unsupported patch schema in {f.name}")
         if not data.get("copy_into") and not any(
             x.get("file") and (x.get("create") or x.get("replacements")) for x in entries
@@ -241,7 +248,7 @@ def apply_all(patches: list[dict]) -> list[tuple[str, str]]:
                     raise PatchError(f"[nt-host] patch {label}: new target already exists {rel}") from None
             elif not target.is_file():
                 raise PatchError(f"[nt-host] missing target {rel}")
-            for i, rep in enumerate(entry["replacements"]):
+            for i, rep in enumerate(entry.get("replacements", [])):
                 apply_replacement(target, rep["old"], rep["new"], f"{label}#{i}")
         for copy in p.get("copy_into", []):
             src = HERE / copy["src"]
@@ -249,7 +256,7 @@ def apply_all(patches: list[dict]) -> list[tuple[str, str]]:
             dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(src, dst)
         report.append((label, sha256_file(PATCH_DIR / label)))
-    for name in ("nt_qol.h", "nt_home_sm.h", "nt_mario_m5a.h", "nt_mario_m5b.h",
+    for name in ("nt_qol.h", "nt_home_sm.h", "nt_mario_m5b.h",
                  "nt_mario_mouse.h", "nt_mario_tacticam.h", "nt_mario_m5c.h",
                  "nt_mario_vp_fit.h", "nt_game_title.h", "nt_launcher_check.h",
                  "nt_overlay.h", "nt_mouse_look.h", "nt_report_menu.h", "nt_achievements.h",

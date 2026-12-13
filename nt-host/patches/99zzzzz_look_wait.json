@@ -1,0 +1,26 @@
+{
+  "description": "Keep synthetic Metal functions alive across the three t_pso_look_wait cases. Raw function addresses participate in pbase_key.",
+  "additional_files": [
+    {
+      "file": "dm/gfx/tests/t_pso_look_wait.m",
+      "replacements": [
+        {
+          "old": "    dispatch_queue_t other = dispatch_queue_create(\"t.owner\", DISPATCH_QUEUE_SERIAL);\n",
+          "new": "    dispatch_queue_t other = dispatch_queue_create(\"t.owner\", DISPATCH_QUEUE_SERIAL);\n    // The base key stores raw MTLFunction addresses. Keep all synthetic programs alive\n    // while their keys are cached, so a later lookup cannot inherit an earlier base.\n    NSArray<NvProg *> *programs __attribute__((objc_precise_lifetime)) =\n        @[program(.25f), program(.5f), program(.75f)];\n"
+        },
+        {
+          "old": "NvProg *p = program(.25f);",
+          "new": "NvProg *p = programs[0];"
+        },
+        {
+          "old": "NvProg *p = program(.5f);",
+          "new": "NvProg *p = programs[1];"
+        },
+        {
+          "old": "NvProg *p = program(.75f);",
+          "new": "NvProg *p = programs[2];"
+        }
+      ]
+    }
+  ]
+}

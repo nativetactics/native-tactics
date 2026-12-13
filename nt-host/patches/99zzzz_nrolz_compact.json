@@ -1,0 +1,14 @@
+{
+  "description": "Allow a registered LZ4 NRO shorter on disk than the decoded header. Ordinary files keep the existing 64-byte check.",
+  "additional_files": [
+    {
+      "file": "dm/tools/nro_collect.py",
+      "replacements": [
+        {
+          "old": "                    if sz < 0x40: continue\n                    with open(p, 'rb') as fh: head = fh.read(0x40)\n                    if fl.endswith('.nrolz'):   # NERD's Hagi: LZ4 block behind its big-endian uncompressed size\n                        raw = open(p, 'rb').read()\n                        try: body = lz4_block(raw[4:], struct.unpack('>I', raw[:4])[0])\n                        except ValueError: body = b''\n                        if nro_size(body[:0x40]) == len(body):\n                            h = hashlib.sha256(body).digest()\n                            if h in want: found[h] = (label_for(root, p), 'lz4', body)\n                        continue\n",
+          "new": "                    if fl.endswith('.nrolz'):   # the compressed file may be shorter than its decoded NRO header\n                        if sz < 5: continue   # big-endian size and an LZ4 block\n                        with open(p, 'rb') as fh: raw = fh.read()\n                        try: body = lz4_block(raw[4:], struct.unpack('>I', raw[:4])[0])\n                        except ValueError: continue\n                        if body and nro_size(body[:0x40]) == len(body):\n                            h = hashlib.sha256(body).digest()\n                            if h in want: found[h] = (label_for(root, p), 'lz4', body)\n                        continue\n                    if sz < 0x40: continue\n                    with open(p, 'rb') as fh: head = fh.read(0x40)\n"
+        }
+      ]
+    }
+  ]
+}

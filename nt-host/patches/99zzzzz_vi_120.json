@@ -1,0 +1,69 @@
+{
+  "description": "Adapt the paired fixed VI/NVN interval handling from seedds/nxnative PR 4040 (8327b8d14). Convert even N/120 only when NVN requests the same N and the host ticks at 60 Hz. Keep other timing modes unchanged.",
+  "additional_files": [
+    {
+      "file": "dm/gfx/hle_vi.c",
+      "replacements": [
+        {
+          "old": "}\nHLE_FORCE(\"_ZN2nn2vi12DestroyLayerEPNS0_5LayerE\", \"destroy layer; host static object\", void, h_vi_DestroyLayer, void *layer) { (void)layer; }\nHLE_FORCE(\"_ZN2nn2vi12CloseDisplayEPNS0_7DisplayE\", \"close display; host static object\", void, h_vi_CloseDisp, void *disp) { (void)disp; }\n",
+          "new": "}\n// The host models a single VI layer. A fixed extended interval belongs to that layer, independently of VRR.\n#ifndef DM_TEST_VI_FRONT\n__attribute__((weak)) void nvn_layer_interval_120(int ticks) { (void)ticks; }   // builds without NVN\n#endif\nHLE_FORCE(\"_ZN2nn2vi12DestroyLayerEPNS0_5LayerE\", \"destroy layer; host static object\", void, h_vi_DestroyLayer, void *layer) { (void)layer; nvn_layer_interval_120(0); }\nHLE_FORCE(\"_ZN2nn2vi12CloseDisplayEPNS0_7DisplayE\", \"close display; host static object\", void, h_vi_CloseDisp, void *disp) { (void)disp; }\n"
+        },
+        {
+          "old": "    return RES_OK; }\nHLE_FORCE(\"_ZN2nn2vi23SetDisplayVrrCapabilityEPNS0_7DisplayEb\", \"display VRR capability: off clears the extended swap interval rate\", Result, h_vi_SetVrr, void *disp, unsigned on) {\n    (void)disp; if (!(on & 0xff)) nvn_vrr_set(0);\n",
+          "new": "    return RES_OK; }\nHLE_FORCE(\"_ZN2nn2vi23SetDisplayVrrCapabilityEPNS0_7DisplayEb\", \"display VRR capability: off clears the variable rate\", Result, h_vi_SetVrr, void *disp, unsigned on) {\n    (void)disp; if (!(on & 0xff)) nvn_vrr_set(0);\n"
+        },
+        {
+          "old": "// The extended swap interval asks for a presentation rate between whole vsync intervals (VRR). Donkey Kong Bananza passes (1, fps) for 40 to 60 fps (main+0x2049a8, main+0x2038d0).\n// When VRR is supported that rate paces presentation (hle_nvn.c); otherwise, or with another first argument, NVN's swap interval stays in effect.\nHLE_FORCE(\"_ZN2nn2vi28SetLayerExtendedSwapIntervalEPNS0_5LayerEii\", \"layer extended swap interval: paces presentation while VRR is enabled\", Result, h_vi_ExtSwap,\n          void *layer, int a, int b) {\n",
+          "new": "// The extended swap interval asks for a presentation rate between whole vsync intervals (VRR). Donkey Kong Bananza passes (1, fps) for 40 to 60 fps (main+0x2049a8, main+0x2038d0).\n// FF7 Remake Intergrade pairs NVN interval N with (N, 120), then disables VRR at N = 4. Even N spans whole 60 Hz ticks on a fixed display.\nHLE_FORCE(\"_ZN2nn2vi28SetLayerExtendedSwapIntervalEPNS0_5LayerEii\", \"layer extended swap interval: fixed 120 Hz fractions or a VRR rate\", Result, h_vi_ExtSwap,\n          void *layer, int a, int b) {\n"
+        },
+        {
+          "old": "    int avail = nvn_vrr_available(), use = avail && a == 1 && b > 0 && b <= 120;\n    static atomic_int once;\n    if (!use && !atomic_exchange(&once, 1)) LOG(\"vi::SetLayerExtendedSwapInterval %d %d: not followed (%s), the NVN swap interval stays\", a, b, avail ? \"an unknown form\" : \"VRR off or unsupported on the host\");\n    nvn_vrr_set(use ? b : 0);\n",
+          "new": "    int avail = nvn_vrr_available(), use = avail && a == 1 && b > 0 && b <= 120;\n    int fixed = b == 120 && a > 0 && !(a & 1);\n    nvn_layer_interval_120(fixed ? a : 0);\n    static atomic_int once;\n    if (!fixed && !use && !atomic_exchange(&once, 1)) LOG(\"vi::SetLayerExtendedSwapInterval %d %d: not followed (%s), the NVN swap interval stays\", a, b, avail ? \"an unknown form\" : \"VRR off or unsupported on the host\");\n    nvn_vrr_set(use ? b : 0);\n"
+        },
+        {
+          "old": "HLE_FORCE(\"_ZN2nn2vi30ClearLayerExtendedSwapIntervalEPNS0_5LayerE\", \"layer extended swap interval cleared: NVN's swap interval paces again\", Result, h_vi_ExtSwapClear, void *layer) {\n    (void)layer; nvn_vrr_set(0); return RES_OK; }\n// With DM_HDR set the HDR status answer and the layer HDR metadata setters are logged when their values change (games call them every frame). Each logs at most one line a second, with\n",
+          "new": "HLE_FORCE(\"_ZN2nn2vi30ClearLayerExtendedSwapIntervalEPNS0_5LayerE\", \"layer extended swap interval cleared: NVN's swap interval paces again\", Result, h_vi_ExtSwapClear, void *layer) {\n    (void)layer; nvn_layer_interval_120(0); nvn_vrr_set(0); return RES_OK; }\n// With DM_HDR set the HDR status answer and the layer HDR metadata setters are logged when their values change (games call them every frame). Each logs at most one line a second, with\n"
+        }
+      ]
+    },
+    {
+      "file": "dm/gfx/nvn/hle_nvn.c",
+      "replacements": [
+        {
+          "old": "}\nstatic int present_itv(const win_t *o) { if (nvn_vrr_fps()) return 1; int c = fps_present_cap(), k = atomic_load(&g_fs_k); return c ? (k && fstep_on() ? k : fstep_hz() / c) : g_display_mode ? 1 : o->interval > 0 ? o->interval : 1; }   // vsyncs per frame that presentation follows\n// Present interval 0 swaps without waiting for a vsync on Horizon: the window's acquire waits only for a texture the display has let go of, the display shows the newest frame at each\n",
+          "new": "}\n// Some Switch 2 games count the NVN interval in 120 Hz ticks and give VI the same numerator.\n// Translate only a matching pair at the 60 Hz pacer. GetPresentInterval still returns the game's own value.\nstatic _Atomic int g_layer_ticks_120;\nvoid nvn_layer_interval_120(int ticks) {\n    int was = atomic_exchange(&g_layer_ticks_120, ticks);\n    if (ticks && was != ticks) {\n        static _Atomic uint64_t changes;\n        if (itv_log(++changes)) LOG(\"[nvn] VI layer interval %d/120 s: %d ticks at 60 Hz for matching NVN intervals\", ticks, ticks / 2);\n    }\n}\nstatic int game_interval(const win_t *o) {\n    int n = o->interval;\n    if (g_hz == 60 && n > 1 && n == atomic_load_explicit(&g_layer_ticks_120, memory_order_relaxed)) return n / 2;\n    return n > 0 ? n : 1;\n}\nstatic int present_itv(const win_t *o) { if (nvn_vrr_fps()) return 1; int c = fps_present_cap(), k = atomic_load(&g_fs_k); return c ? (k && fstep_on() ? k : fstep_hz() / c) : g_display_mode ? 1 : game_interval(o); }   // vsyncs per frame that presentation follows\n// Present interval 0 swaps without waiting for a vsync on Horizon: the window's acquire waits only for a texture the display has let go of, the display shows the newest frame at each\n"
+        },
+        {
+          "old": "    }\n    int want = o->interval > 0 ? o->interval : 1;\n    if (want != was) {\n",
+          "new": "    }\n    int want = game_interval(o);\n    if (want != was) {\n"
+        }
+      ]
+    },
+    {
+      "file": "dm/gfx/tests/t_nvn.c",
+      "replacements": [
+        {
+          "old": "    }\n    // Host VRR (DM_VRR=0/off, 1/auto, force): off by default; 1/auto requires a true >= 120 Hz variable-refresh screen and no DM_PRESENT_LINK pinning below 120 Hz.\n",
+          "new": "    }\n    // Fixed 120 Hz VI fractions share the NVN numerator. The display link and period must agree.\n    { win_t w={.interval=4};nvn_present_config(60,0);dm_fps_state=NULL;setenv(\"DM_FPS_TARGET\",\"0\",1);g_present_cap=-1;\n      EXPECT(\"ordinary interval 4\",66666666,present_period(&w));\n      nvn_layer_interval_120(4);\n      EXPECT(\"4/120: read back the guest interval\",4,window_interval(&w));\n      EXPECT(\"4/120: two link ticks\",2,present_itv(&w));\n      EXPECT(\"4/120: 30 fps\",33333333,present_period(&w));\n      EXPECT(\"4/120: link tracks two ticks\",2,atomic_load(&g_game_itv));\n      w.interval=2;\n      EXPECT(\"different NVN numerator: ordinary interval\",33333333,present_period(&w));\n      nvn_layer_interval_120(2);\n      EXPECT(\"2/120: 60 fps\",16666666,present_period(&w));\n      EXPECT(\"2/120: no 30 Hz link\",0,atomic_load(&g_itv2_since));\n      nvn_layer_interval_120(0);\n      EXPECT(\"clear: ordinary interval restored\",33333333,present_period(&w));\n      unsetenv(\"DM_FPS_TARGET\");g_present_cap=-1;nvn_present_config(0,0);\n    }\n    // Host VRR (DM_VRR=0/off, 1/auto, force): off by default; 1/auto requires a true >= 120 Hz variable-refresh screen and no DM_PRESENT_LINK pinning below 120 Hz.\n"
+        }
+      ]
+    },
+    {
+      "file": "dm/host/tests/t_vi_history.c",
+      "replacements": [
+        {
+          "old": "void nvn_vrr_set(int fps);\n#include \"../../gfx/hle_vi.c\"\n",
+          "new": "void nvn_vrr_set(int fps);\nstatic int g_ticks_120;\nvoid nvn_layer_interval_120(int ticks) { g_ticks_120 = ticks; }\n#include \"../../gfx/hle_vi.c\"\n"
+        },
+        {
+          "old": "    assert(h_vi_ExtSwap(NULL, 1, 50) == RES_OK && g_vrr_rate == 0);   // unavailable: cleared/ignored\n    g_vrr_avail = 1;\n",
+          "new": "    assert(h_vi_ExtSwap(NULL, 1, 50) == RES_OK && g_vrr_rate == 0);   // unavailable: cleared/ignored\n    assert(h_vi_ExtSwap(NULL, 4, 120) == RES_OK && g_ticks_120 == 4 && !g_vrr_rate);\n    assert(h_vi_SetVrr(display, 0) == RES_OK && g_ticks_120 == 4);\n    assert(h_vi_ExtSwap(NULL, 3, 120) == RES_OK && !g_ticks_120);\n    assert(h_vi_ExtSwap(NULL, 2, 120) == RES_OK && g_ticks_120 == 2);\n    assert(h_vi_ExtSwapClear(NULL) == RES_OK && !g_ticks_120);\n    assert(h_vi_ExtSwap(NULL, 4, 120) == RES_OK && g_ticks_120 == 4);\n    h_vi_DestroyLayer(NULL);\n    assert(!g_ticks_120);\n    g_vrr_avail = 1;\n"
+        },
+        {
+          "old": "    assert(h_vi_VrrSupported(NULL, display) == RES_OK);\n    assert(h_vi_ExtSwap(NULL, 1, 52) == RES_OK && g_vrr_rate == 52);\n    assert(h_vi_ExtSwap(NULL, 2, 52) == RES_OK && g_vrr_rate == 0);   // unknown first argument\n",
+          "new": "    assert(h_vi_VrrSupported(NULL, display) == RES_OK);\n    assert(h_vi_ExtSwap(NULL, 4, 120) == RES_OK && g_ticks_120 == 4 && !g_vrr_rate);\n    assert(h_vi_ExtSwap(NULL, 1, 52) == RES_OK && g_vrr_rate == 52 && !g_ticks_120);\n    assert(h_vi_ExtSwap(NULL, 2, 52) == RES_OK && g_vrr_rate == 0);   // unknown first argument\n"
+        }
+      ]
+    }
+  ]
+}

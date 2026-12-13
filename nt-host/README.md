@@ -4,6 +4,9 @@ Clean, standalone host patches, headers, and unit tests applied on top of an ups
 
 ## Highlights
 
+- **LEGO City Undercover (Europe 1.0.3)** runs at its original 30 fps. The matching build offers a PlayStation menu layout.
+- **Audio and graphics** handle short audio buffers and temporary Metal objects during Vulkan memory mapping. The build checks for conflicting compute shader layouts.
+
 - **Universal Mouse Look (`16_front_mac_mouse_look`):** Raw-delta mouse camera emulation (`DM_MOUSE_LOOK=1`) for 3D games on Apple Silicon Macs.
 - **Red Dead Redemption Switch 1.0.7 (`17..21_rdr_*`):**
   - `DM_RDR_DIRECT_MOUSE=1` — direct camera & aim angular deltas (`Roam` / `Cover` / `Aim`).
@@ -19,3 +22,12 @@ Clean, standalone host patches, headers, and unit tests applied on top of an ups
 ```bash
 python3 nt-host/apply_nt_host.py --upstream /path/to/nxnative --derived /path/to/derived-nxnative
 ```
+
+
+## Patch format
+
+A file entry with `"create": true` creates an empty file when `replacements` is omitted. It fails if the destination already exists. The same rule applies to `additional_files`. For an existing file, supply a list of replacements. Each old string must occur exactly once.
+
+Use `copy_into` for header copies owned by an individual patch. For example, `08_mario_m5a_obs.json` installs `nt_mario_m5a.h`.
+
+Run `python3 -IB nt-host/tests/test_patch_application.py` from the repository root to test these rules without an engine checkout.

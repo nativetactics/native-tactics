@@ -1,0 +1,18 @@
+{
+  "description": "Prevent a second Mac app build from clearing the first build’s staged shader cache in the same work directory. The kernel releases the lock on exit.",
+  "additional_files": [
+    {
+      "file": "scripts/build_ipa_from_nsp.py",
+      "replacements": [
+        {
+          "old": "def main(args=None):\n    with contextlib.ExitStack() as cleanup:\n",
+          "new": "@contextlib.contextmanager\ndef _nt_mac_build_slot(work):\n    # Different scratch folders still share one output image and the SQLite stage\n    # namespace. A second builder must not sweep the first builder's pending rows.\n    import fcntl\n    try:\n        work.mkdir(parents=True, exist_ok=True)\n        fd = os.open(work, os.O_RDONLY | os.O_DIRECTORY)\n    except OSError as e:\n        raise BuildError(f'Cannot open the build directory {work}: {e}') from e\n    try:\n        try:\n            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)\n        except BlockingIOError as e:\n            raise BuildError(f'Another build is using {work}. Wait for it to finish or select another work directory.') from e\n        except OSError as e:\n            raise BuildError(f'Cannot lock the build directory {work}: {e}') from e\n        yield\n    finally:\n        os.close(fd)\n\n\ndef main(args=None):\n    with contextlib.ExitStack() as cleanup:\n"
+        },
+        {
+          "old": "    work_tmp = cleanup.enter_context(scratch_work(work / 'tmp', g.id, scratch_environ(work / 'tmp')))\n",
+          "new": "    if mac_pack and sys.platform == 'darwin':\n        cleanup.enter_context(_nt_mac_build_slot(work))\n    work_tmp = cleanup.enter_context(scratch_work(work / 'tmp', g.id, scratch_environ(work / 'tmp')))\n"
+        }
+      ]
+    }
+  ]
+}

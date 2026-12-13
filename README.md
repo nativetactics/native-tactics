@@ -16,11 +16,14 @@ This repository does **not** include games, encryption keys, firmware, or save d
 
 Support / Поддержать: [Boosty](https://boosty.to/nativetactics)
 
-### Current build: [v0.4.24](https://github.com/nativetactics/native-tactics/releases/latest)
+### Current build: [v0.4.26](https://github.com/nativetactics/native-tactics/releases/latest)
 
 Download the [`.dmg` or `.zip`](https://github.com/nativetactics/native-tactics/releases/latest) from GitHub Releases, or install with Homebrew below.
 
 - **One-click `nxnative` engine setup** (**Settings → Engines**): downloads the pinned compatible `seedds/nxnative` revision, applies the bundled `nt-host` patch layer automatically, supports auto-detection.
+
+### 11 verified games on `nxnative`
+
 - **Verified Switch 2 title on `nxnative`:**
   - **Stellar Blade Complete Edition** (`0400341027E14000`, Switch 2 `.nup`): **60 fps** on Apple Silicon, UE4 PC High (`1080p`) / PC Ultra (`1440p`) graphics preset, and macOS Mouse → Switch 2 Joy-Con 2 Mouse bridge.
 - **Verified Switch 1 titles on `nxnative` (all built & smoke-tested as standalone Mac `.app`s):**
@@ -28,6 +31,7 @@ Download the [`.dmg` or `.zip`](https://github.com/nativetactics/native-tactics/
   - **Red Dead Redemption** (1.0.7): **60 fps**, native Render scale (`0.5×–1.5×`), PC mouse & keyboard (look/aim, menus, weapon wheel, map), dynamic DualSense/KBM prompts ([demo](https://youtu.be/B77meSEGNVI)).
   - **XCOM 2 Collection** (`p0`/`p1`/`p2` War of the Chosen): multi-program Mac `.app` with native PC mouse & keyboard.
   - **NARUTO X BORUTO Ultimate Ninja STORM CONNECTIONS** (EU 1.7.0): **60 fps**, `720p/900p/1080p` Render scale, DualSense haptics/touchpad/lightbar, live PlayStation/KBM/Switch prompts & menu confirm toggle.
+  - **LEGO City Undercover** (Europe, 1.0.3) — original 30 fps with an optional PlayStation menu layout.
   - **Astral Chain**, **Bayonetta 3**, **NieR:Automata**, **Super Smash Bros. Ultimate**: built, signed, and smoke-verified on `nxnative`.
 - **One-click save import** (`Saves ▸`): JKSV, Checkpoint, a Ryujinx save folder or a `.zip`, with an automatic backup of your current save.
 

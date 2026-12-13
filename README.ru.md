@@ -16,11 +16,14 @@ Native Tactics — мастер и лаунчер для macOS, который �
 
 Поддержать: [Boosty](https://boosty.to/nativetactics)
 
-### Текущая сборка: [v0.4.24](https://github.com/nativetactics/native-tactics/releases/latest)
+### Текущая сборка: [v0.4.26](https://github.com/nativetactics/native-tactics/releases/latest)
 
 Скачайте [`.dmg` или `.zip`](https://github.com/nativetactics/native-tactics/releases/latest) со страницы релизов GitHub или установите через Homebrew ниже.
 
 - **Установка движка `nxnative` в один клик** (**Настройки → Движки**): скачивает проверенную совместимую ревизию `seedds/nxnative`, автоматически применяет встроенный слой патчей `nt-host`, поддерживает автопоиск.
+
+### 11 проверенных игр на `nxnative`
+
 - **Проверенная игра Switch 2 на `nxnative`:**
   - **Stellar Blade Complete Edition** (`0400341027E14000`, Switch 2 `.nup`): **60 fps** на Apple Silicon, профили графики UE4 PC High (`1080p`) / PC Ultra (`1440p`) и мост мышь macOS → Switch 2 Joy-Con 2 Mouse.
 - **Проверенные игры Switch 1 на `nxnative` (собраны и проверены как автономные Mac `.app`):**
@@ -28,6 +31,7 @@ Native Tactics — мастер и лаунчер для macOS, который �
   - **Red Dead Redemption** (1.0.7): **60 fps**, нативный масштаб отрисовки (`0.5×–1.5×`), управление мышью и клавиатурой (обзор/прицел, меню, колесо оружия, карта), динамические подсказки DualSense/К+М ([демо](https://youtu.be/B77meSEGNVI)).
   - **XCOM 2 Collection** (`p0`/`p1`/`p2` War of the Chosen): многопрограммный Mac `.app` с нативным управлением мышью и клавиатурой.
   - **NARUTO X BORUTO Ultimate Ninja STORM CONNECTIONS** (EU 1.7.0): **60 fps**, масштаб отрисовки `720p/900p/1080p`, DualSense (виброотдача, тачпад, подсветка), живое переключение подсказок PlayStation/К+М/Switch и кнопки подтверждения в меню.
+  - **LEGO City Undercover** (Europe, 1.0.3) — штатные 30 FPS, раскладка PlayStation для меню включается отдельно.
   - **Astral Chain**, **Bayonetta 3**, **NieR:Automata**, **Super Smash Bros. Ultimate**: собраны, подписаны и проверены на `nxnative`.
 - **Импорт сейва в один клик** (`Сохранения ▸`): JKSV, Checkpoint, папка сохранений Ryujinx или `.zip`, с автоматическим бэкапом текущего сейва.
 
