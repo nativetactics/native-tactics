@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""M5c: apply, stamp, 6 vtable slots vs main.patched.bin + R43, upstream clean."""
+"""M5c: apply, stamp, 8 vtable slots vs main.patched.bin and 6 against R43, upstream clean."""
 from __future__ import annotations
 
 import hashlib
@@ -30,6 +30,7 @@ SLOTS = {
     0x2EDA030: 0x75DDF4,  # Camera Step
     0x2EB4348: 0x75C7FC,  # Camera Limited
 }
+FIT_SLOTS = {0x2EB45B0: 0x67A22C, 0x2EB46C0: 0x48BAF8}
 
 
 def fail(msg: str) -> None:
@@ -132,12 +133,12 @@ def main() -> int:
     ok("nt_mario_m5c_p2_blocks_p1" in tt,
        "tacticam rejects P1 on P2 turn")
 
-    print("== 6 vtable slots vs main.patched.bin + R43 ==")
+    print("== 8 slots in the guest and 6 in R43 ==")
     ok(MAIN_PATCHED.is_file(), "main.patched.bin present")
     blob = MAIN_PATCHED.read_bytes()
     import struct
 
-    for slot, orig in SLOTS.items():
+    for slot, orig in {**SLOTS, **FIT_SLOTS}.items():
         raw = struct.unpack_from("<Q", blob, slot)[0]
         ok(raw == orig, f"slot {slot:#x} addend == {orig:#x} (got {raw:#x})")
         ok(f"{slot:x}" in hdr.lower() or f"0x{slot:x}" in hdr.lower() or

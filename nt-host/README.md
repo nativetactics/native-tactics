@@ -23,6 +23,22 @@ Clean, standalone host patches, headers, and unit tests applied on top of an ups
 python3 nt-host/apply_nt_host.py --upstream /path/to/nxnative --derived /path/to/derived-nxnative
 ```
 
+## Kingdom Battle mouse controls
+
+On the supported 1.9 build, hold the right mouse button and drag horizontally to rotate. In the opening exploration area, vertical drag tilts the view up to 7° either side of the normal 27° angle. Cameras with several presets retain the native steps. Losing focus clears the gesture. Cutscenes and other camera types may restrict movement.
+
+Mouse controls are opt-in. The following entries in the per-title `env.txt` select the mouse, exploration, combat and camera controls, then the tactical interface.
+
+```text
+DM_MARIO_MOUSE=1
+DM_MARIO_M5C=1
+DM_UI_NATIVE_REQUEST=1
+```
+
+On macOS this file lives in `~/Library/Application Support/nxnative/010067300059A000/`. Its settings affect every build with that title ID. Remove just those entries to restore your previous defaults. Leave other settings in place.
+
+A full rebuild can preserve a recognized existing menu overlay when the build and game data match. If the launcher reports a mismatch, use a different app name and keep the original. The release includes no game files. A fresh build has the game's own menu assets.
+
 ## Graphics regression tests
 
 The Vulkan test compares a loose directory with a synthetic packed image and counts bytes read for file signatures. The Metal test needs a Mac with a Metal device and generated host headers. It checks a single RGBA8 pool that ends at the last pixel, including a GPU write in the same submission. Both tests run without game files.

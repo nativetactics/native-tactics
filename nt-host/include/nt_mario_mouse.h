@@ -22,6 +22,7 @@ typedef struct {
 
 typedef struct {
     nt_mouse_point point;
+    nt_mouse_point pending_left_at;
     double wheel_lines;
     uint64_t epoch;
     uint8_t buttons, pending_down;
@@ -35,6 +36,7 @@ typedef struct {
     uint64_t epoch;
     uint8_t buttons;
     int wheel_notches;
+    bool moved_left_pulse;
     bool active;
 } nt_mouse_sample;
 
@@ -92,7 +94,9 @@ static inline bool nt_mouse_view_point(double x, double y, double width, double 
 }
 
 static inline void nt_mouse_set(nt_mouse_capture *capture, nt_mouse_point point, uint8_t buttons) {
-    capture->pending_down |= buttons & (uint8_t)~capture->buttons;
+    uint8_t rising = buttons & (uint8_t)~capture->buttons;
+    if (rising & 1) capture->pending_left_at = point;
+    capture->pending_down |= rising;
     capture->buttons = buttons;
     capture->point = point;
     capture->active = true;
@@ -115,6 +119,7 @@ static inline void nt_mouse_leave_bounds(nt_mouse_capture *capture) {
     uint64_t epoch = capture->epoch;
     *capture = (nt_mouse_capture){
         .point = point,
+        .pending_left_at = capture->pending_left_at,
         .wheel_lines = wheel,
         .epoch = epoch,
         .pending_down = pending,
@@ -140,6 +145,8 @@ static inline nt_mouse_sample nt_mouse_take(nt_mouse_capture *capture) {
         .point = capture->point,
         .epoch = capture->epoch,
         .buttons = capture->buttons | capture->pending_down,
+        .moved_left_pulse = (capture->pending_down & 1) && !(capture->buttons & 1) &&
+            (capture->point.x != capture->pending_left_at.x || capture->point.y != capture->pending_left_at.y),
         .wheel_notches = (int)fmax(-limit, fmin(limit, whole)),
         .active = capture->active,
     };

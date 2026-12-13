@@ -65,7 +65,7 @@ final class AppUpdater: ObservableObject {
     private init() {}
 
     static var currentVersion: String {
-        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.4.26"
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.4.27"
     }
 
     static var currentBuild: String? {

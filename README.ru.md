@@ -16,7 +16,9 @@ Native Tactics — мастер и лаунчер для macOS, который �
 
 Поддержать: [Boosty](https://boosty.to/nativetactics)
 
-### Текущая сборка: [v0.4.26](https://github.com/nativetactics/native-tactics/releases/latest)
+### Текущая сборка: [v0.4.27](https://github.com/nativetactics/native-tactics/releases/latest)
+
+Чтобы игра использовала обновлённый движок, пересоберите её. Для Mario + Rabbids Kingdom Battle 1.9 см. [настройку мыши и ограничения камеры](nt-host/README.md#kingdom-battle-mouse-controls).
 
 Скачайте [`.dmg` или `.zip`](https://github.com/nativetactics/native-tactics/releases/latest) со страницы релизов GitHub или установите через Homebrew ниже.
 

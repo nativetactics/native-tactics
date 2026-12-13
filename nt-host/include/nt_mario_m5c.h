@@ -580,6 +580,170 @@ static inline int nt_m5c_cam_rmb_drag(nt_m5c_cam_session *s, float x, float y, u
     return 1;
 }
 
+static inline int nt_m5c_cam_yaw_requested(float dx) {
+    return isfinite(dx) && fabsf(dx) >= 0.01f;
+}
+
+/* The guest takes one discrete preset request per mouse sample. Keep the
+ * sub-step remainder, without queueing additional transitions after a spike. */
+static inline int nt_m5c_cam_vertical_step(nt_m5c_cam_session *s, float dy, int inverted) {
+    if (!isfinite(dy)) return 0;
+    float total = s->vertical_drag + (inverted ? -dy : dy);
+    if (!isfinite(total)) {
+        s->vertical_drag = 0.f;
+        return 0;
+    }
+    if (fabsf(total) < 40.f) {
+        s->vertical_drag = total;
+        return 0;
+    }
+    s->vertical_drag = fmodf(total, 40.f);
+    return total < 0.f ? 1 : -1;
+}
+
+/* The single-preset exploration view has no zoom step. Track pitch per active
+ * view, separately from the input delta and the game's own cinematic state. */
+typedef struct {
+    const void *mode, *chapter, *camera, *input, *rows;
+    uint64_t walk_ns, input_ns, epoch;
+    float degrees;
+} nt_m5c_look;
+
+enum { NT_M5C_FIT_VT = 0x2eb4598, NT_M5C_FIT_END = 0x48baf8,
+       NT_M5C_FIT_SOLVE = 0x48b5c8, NT_M5C_FIT_RECORD = 0x140 };
+
+static inline int nt_m5c_recent(uint64_t now, uint64_t t) {
+    return t && now >= t && now - t <= 150000000ull;
+}
+static inline void nt_m5c_walk_view(nt_m5c_look *v, const void *mode, const void *chapter,
+                                     uint64_t now, int ready) {
+    if (!ready || !chapter || !mode || mode != v->mode || chapter != v->chapter ||
+        !nt_m5c_recent(now, v->walk_ns))
+        *v = (nt_m5c_look){0};
+    if (ready && chapter && mode) {
+        v->mode = mode;
+        v->chapter = chapter;
+        v->walk_ns = now;
+    }
+}
+static inline int nt_m5c_look_input(nt_m5c_look *v, const void *camera, const void *input,
+                                    const void *rows, uint64_t epoch, uint64_t now) {
+    if (!rows || !nt_m5c_recent(now, v->walk_ns)) {
+        v->degrees = 0;
+        v->camera = NULL;
+        return 0;
+    }
+    if (v->camera != camera || v->input != input || v->epoch != epoch ||
+        v->rows != rows || !nt_m5c_recent(now, v->input_ns))
+        v->degrees = 0;
+    v->camera = camera;
+    v->input = input;
+    v->rows = rows;
+    v->epoch = epoch;
+    v->input_ns = now;
+    return 1;
+}
+static inline void nt_m5c_adjust_look(nt_m5c_look *v, float dy, int inverted) {
+    if (!isfinite(dy) || fabsf(dy) < 0.01f) return;
+    float delta = fminf(120.f, fmaxf(-120.f, dy)) * (inverted ? 0.1f : -0.1f);
+    v->degrees = fminf(7.f, fmaxf(-7.f, v->degrees + delta));
+    if (fabsf(v->degrees) < 0.001f) v->degrees = 0;
+}
+
+static inline float nt_m5c_view_value(const uint8_t *p, size_t i) {
+    float x;
+    memcpy(&x, p + i, sizeof x);
+    return x;
+}
+static inline uintptr_t nt_m5c_view_ptr(const uint8_t *p, size_t i) {
+    uintptr_t x;
+    memcpy(&x, p + i, sizeof x);
+    return x;
+}
+static inline int32_t nt_m5c_view_index(const uint8_t *p, size_t i) {
+    int32_t x;
+    memcpy(&x, p + i, sizeof x);
+    return x;
+}
+
+/* Only the 1.9 FollowFit exploration view. Compare the table identity without reading its contents. */
+static inline const void *nt_m5c_fit_source(const uint8_t *cam, uintptr_t base) {
+    if (!cam || nt_m5c_view_ptr(cam, 0) != base + NT_M5C_FIT_VT ||
+        nt_m5c_view_index(cam, 0x1b8) != 1 || nt_m5c_view_index(cam, 0x194) != 0 ||
+        nt_m5c_view_ptr(cam, 0x1a0) != 0) return NULL;
+    float pitch = nt_m5c_view_value(cam, 0x18);
+    if (!isfinite(pitch) || fabsf(pitch - 0.471238898f) > 0.00001f) return NULL;
+    return (const void *)nt_m5c_view_ptr(cam, 0x1b0);
+}
+
+/* No second time step. Have the game's pose solver construct two temporary
+ * views and compare its untouched result with the actual frame, including
+ * both copies of the camera position. Any blend or other discrepancy keeps
+ * the complete original. The three vector columns do not include padding. */
+typedef void (*nt_m5c_pose_fn)(uint8_t *);
+static inline int nt_m5c_present_look(uint8_t *cam, float offset, nt_m5c_pose_fn solve) {
+    if (!isfinite(offset) || offset == 0.f || fabsf(offset) > 7.f) return 0;
+    _Alignas(16) uint8_t origin[NT_M5C_FIT_RECORD], moved[NT_M5C_FIT_RECORD];
+    memcpy(origin, cam, sizeof origin);
+    memcpy(moved, cam, sizeof moved);
+    float pitch = nt_m5c_view_value(cam, 0x18) + offset * 0.01745329252f;
+    if (!isfinite(pitch)) return 0;
+    memcpy(moved + 0x18, &pitch, sizeof pitch);
+    solve(origin);
+    solve(moved);
+    for (size_t j = 0; j < 4; ++j) {
+        for (size_t i = 0; i < 3; ++i) {
+            size_t idx = 0xe0 + 16*j + 4*i;
+            float prior = nt_m5c_view_value(origin, idx);
+            float live = nt_m5c_view_value(cam, idx);
+            float next = nt_m5c_view_value(moved, idx);
+            if (!isfinite(prior) || !isfinite(live) || !isfinite(next) ||
+                fabsf(prior - live) > 0.0001f) return 0;
+            if (j < 3 && fabsf(next) > 1.001f) return 0;
+            if (j == 3 && (fabsf(prior - next) > 5.f ||
+                memcmp(cam + idx, cam + 0x8c + 4*i, 4) != 0)) return 0;
+        }
+    }
+    for (size_t j = 0; j < 4; ++j)
+        memcpy(cam + 0xe0 + 16*j, moved + 0xe0 + 16*j, 3 * sizeof(float));
+    memcpy(cam + 0x8c, moved + 0x110, 3 * sizeof(float));
+    return 1;
+}
+
+/* Save only values actually supplied to the renderer. The camera can take
+ * an early exit on the next tick, so undo our previous view before it runs.
+ * Restore only through a live instance that still has our exact output. */
+typedef struct {
+    float xyz[5][3];
+} nt_m5c_pose;
+typedef struct {
+    const void *camera;
+    nt_m5c_pose native, displayed;
+} nt_m5c_previous_view;
+
+static inline void nt_m5c_load_pose(nt_m5c_pose *out, const uint8_t *camera) {
+    for (unsigned j = 0; j < 4; ++j)
+        memcpy(out->xyz[j], camera + 0xe0 + 16*j, sizeof out->xyz[j]);
+    memcpy(out->xyz[4], camera + 0x8c, sizeof out->xyz[4]);
+}
+
+static inline void nt_m5c_store_pose(uint8_t *camera, const nt_m5c_pose *p) {
+    for (unsigned j = 0; j < 4; ++j)
+        memcpy(camera + 0xe0 + 16*j, p->xyz[j], sizeof p->xyz[j]);
+    memcpy(camera + 0x8c, p->xyz[4], sizeof p->xyz[4]);
+}
+
+static inline int nt_m5c_resume_view(nt_m5c_previous_view *p, uint8_t *camera) {
+    if (!camera || p->camera != camera) return 0;
+    p->camera = NULL;
+    nt_m5c_pose current;
+    nt_m5c_load_pose(&current, camera);
+    if (memcmp(&current, &p->displayed, sizeof current) != 0) return 0;
+    nt_m5c_store_pose(camera, &p->native);
+    return 1;
+}
+
+
 static inline void nt_m5c_cam_lose_focus(nt_m5c_cam_session *s) { nt_m5c_cam_abort_drag(s); }
 
 /* ABI size checks for tests. */
@@ -642,6 +806,7 @@ static const char *dm_main_build(void);
 static struct {
     int installed;
     int explore_on, combat_on, camera_on, p2_on;
+    int fit_on;
     uint8_t *main_base;
     nt_m5c_p2_gate gate;
     nt_m5c_nav nav;
@@ -1246,6 +1411,54 @@ static int nt_m5c_world_pick(uint8_t *base, float out[3], int ground_only,
                                 exploration_cursor);
 }
 
+/* The exploration and input callbacks migrate between worker threads. Keep
+ * the angle under the input mutex. Only the synchronous final pass is local. */
+static nt_m5c_look nt_m5c_look_state;
+static nt_m5c_previous_view nt_m5c_previous;
+static _Thread_local uint8_t *nt_m5c_rendering;
+
+static void nt_m5c_fit_frame(uint8_t *camera, float dt) {
+    uint8_t *outer = nt_m5c_rendering;
+    nt_m5c_rendering = camera;
+    pthread_mutex_lock(&g_nt_m5c.mu);
+    (void)nt_m5c_resume_view(&nt_m5c_previous, camera);
+    pthread_mutex_unlock(&g_nt_m5c.mu);
+    ((void (*)(uint8_t *, float))(g_nt_m5c.main_base + 0x67a22c))(camera, dt);
+    nt_m5c_rendering = outer;
+}
+
+static void nt_m5c_finish_fit(uint8_t *camera, uint8_t *scene, uint8_t *view) {
+    uint8_t *base = g_nt_m5c.main_base;
+    if (camera && camera == nt_m5c_rendering && scene && view == scene + 0x40 &&
+        nt_m5c_view_ptr(camera, 0xb0) == (uintptr_t)scene &&
+        nt_m5c_view_index(camera, 0xc8) == 0 && !scene[0x88]) {
+        uint64_t now = nt_m5c_now_ns();
+        pthread_mutex_lock(&g_nt_m5c.mu);
+        nt_m5c_look v = nt_m5c_look_state;
+        pthread_mutex_unlock(&g_nt_m5c.mu);
+        if (v.camera == camera && v.degrees && v.rows &&
+            nt_m5c_recent(now, v.walk_ns) && nt_m5c_recent(now, v.input_ns) &&
+            nt_m5c_fit_source(camera, (uintptr_t)base) == v.rows) {
+            _Alignas(16) uint8_t candidate[NT_M5C_FIT_RECORD];
+            memcpy(candidate, camera, sizeof candidate);
+            if (nt_m5c_present_look(candidate, v.degrees, (nt_m5c_pose_fn)(base + NT_M5C_FIT_SOLVE))) {
+                pthread_mutex_lock(&g_nt_m5c.mu);
+                if (!nt_m5c_previous.camera && !g_nt_m5c.gate.quiet && g_nt_m5c.mouse_active &&
+                    g_nt_m5c.capture_epoch == v.epoch &&
+                    nt_m5c_look_state.camera == camera && nt_m5c_look_state.input == v.input &&
+                    nt_m5c_look_state.degrees == v.degrees && nt_m5c_look_state.rows == v.rows) {
+                    nt_m5c_load_pose(&nt_m5c_previous.native, camera);
+                    nt_m5c_load_pose(&nt_m5c_previous.displayed, candidate);
+                    nt_m5c_previous.camera = camera;
+                    nt_m5c_store_pose(camera, &nt_m5c_previous.displayed);
+                }
+                pthread_mutex_unlock(&g_nt_m5c.mu);
+            }
+        }
+    }
+    ((void (*)(uint8_t *, uint8_t *, uint8_t *))(base + NT_M5C_FIT_END))(camera, scene, view);
+}
+
 /* Exploration cursor wrapper — staff 4a7a4c ready contract. */
 static int nt_m5c_explore_update(uint8_t *mode, void *frame) {
     uint8_t *base = g_nt_m5c.main_base;
@@ -1263,6 +1476,7 @@ static int nt_m5c_explore_update(uint8_t *mode, void *frame) {
     nt_m5c_snap snap = nt_m5c_snapshot();
     if (snap.quiet) {
         pthread_mutex_lock(&g_nt_m5c.mu);
+        nt_m5c_look_state = (nt_m5c_look){0};
         nt_m5c_nav_cancel_manual(&g_nt_m5c.nav);
         pthread_mutex_unlock(&g_nt_m5c.mu);
         return ((int (*)(uint8_t *, void *))(base + NT_M5C_ORIG_EXPLORE))(mode, frame);
@@ -1272,6 +1486,8 @@ static int nt_m5c_explore_update(uint8_t *mode, void *frame) {
     int ready = ((int (*)(uint8_t *))(base + 0x67ebc4ull))(mode);
     pthread_mutex_lock(&g_nt_m5c.mu);
     int ready_ok = nt_m5c_explore_ready_ok(&g_nt_m5c.nav, ready);
+    if (g_nt_m5c.fit_on)
+        nt_m5c_walk_view(&nt_m5c_look_state, mode, chapter, now, ready_ok);
     pthread_mutex_unlock(&g_nt_m5c.mu);
     if (!ready_ok) return 0; /* staff: no 67fabc/67fcc4/4a7aac */
 
@@ -1613,12 +1829,28 @@ static void nt_m5c_camera_update(uint8_t *input, void *frame, int x_inv, int y_i
         }
         if (!g_nt_m5c.cams[i].valid) state = &g_nt_m5c.cams[i];
     }
-    /* Inactive mouse, P2 block, or capture_epoch change → abort drag before return. */
-    if (snap.quiet || !snap.mouse_active || !camera) {
+    /* Check temporary action blocks even when the held mouse sends no new sample. */
+    nt_m5c_look *look = &nt_m5c_look_state;
+    pthread_mutex_lock(&g_nt_m5c.mu);
+    int tilted = look->degrees != 0;
+    pthread_mutex_unlock(&g_nt_m5c.mu);
+    int camera_drag = ((state->buttons | snap.mouse_buttons) & 2) || tilted;
+    if (snap.quiet || !snap.mouse_active || !camera ||
+        (camera_drag && !nt_m5c_can_act(base, 0x3186bb0ull))) {
+        pthread_mutex_lock(&g_nt_m5c.mu);
+        look->degrees = 0;
+        look->camera = NULL;
+        pthread_mutex_unlock(&g_nt_m5c.mu);
         nt_m5c_cam_abort_drag(state);
         return;
     }
     uint64_t now = nt_m5c_now_ns();
+    const void *single = g_nt_m5c.fit_on &&
+        (uintptr_t)base + NT_M5C_VT_LIMITED == nt_m5c_view_ptr(input, 0)
+        ? nt_m5c_fit_source(camera, (uintptr_t)base) : NULL;
+    pthread_mutex_lock(&g_nt_m5c.mu);
+    int single_view = nt_m5c_look_input(look, camera, input, single, snap.capture_epoch, now);
+    pthread_mutex_unlock(&g_nt_m5c.mu);
     if (nt_m5c_cam_should_rebase(state, input, camera, now, snap.capture_epoch)) {
         nt_m5c_cam_rebase(state, input, camera, snap.mouse_x, snap.mouse_y, snap.mouse_buttons,
                           snap.mouse_serial, now, snap.capture_epoch);
@@ -1629,24 +1861,31 @@ static void nt_m5c_camera_update(uint8_t *input, void *frame, int x_inv, int y_i
     if (!nt_m5c_cam_rmb_drag(state, snap.mouse_x, snap.mouse_y, snap.mouse_buttons,
                              snap.mouse_active, snap.mouse_serial, &dx, &dy))
         return;
-    if (fabsf(dx) < 0.01f && fabsf(dy) < 0.01f) return;
-    if (!nt_m5c_can_act(base, 0x3186bb0ull)) return;
-    float *yaw = (float *)(camera + 0x19c);
-    float old = *yaw;
-    if (!isfinite(old)) return;
-    float delta = dx * 0.22f * (x_inv ? -1.f : 1.f);
-    if (*(uintptr_t *)input == (uintptr_t)(base + NT_M5C_VT_LIMITED))
-        delta = ((float (*)(uint8_t *, float))(base + 0x677df8ull))(input, delta);
-    float angle = fmodf(old + delta + 360.f, 360.f);
-    if (original == NT_M5C_ORIG_CAM_STEP)
-        ((void (*)(uint8_t *, float))(base + 0x75e554ull))(input, angle);
-    ((void (*)(uint8_t *, float))(base + 0x676d48ull))(camera, angle);
-    state->vertical_drag += dy * (y_inv ? -1.f : 1.f);
-    if (fabsf(state->vertical_drag) >= 40.f) {
-        ((void (*)(uint8_t *))(base + (state->vertical_drag < 0 ? 0x6772c4ull : 0x6772d4ull)))(
-            camera);
-        state->vertical_drag = 0.f;
+    if (nt_m5c_cam_yaw_requested(dx)) {
+        float old = *(float *)(camera + 0x19c);
+        if (isfinite(old)) {
+            float delta = dx * 0.22f * (x_inv ? -1.f : 1.f);
+            if (*(uintptr_t *)input == (uintptr_t)(base + NT_M5C_VT_LIMITED))
+                delta = ((float (*)(uint8_t *, float))(base + 0x677df8ull))(input, delta);
+            float angle = fmodf(old + delta + 360.f, 360.f);
+            if (original == NT_M5C_ORIG_CAM_STEP)
+                ((void (*)(uint8_t *, float))(base + 0x75e554ull))(input, angle);
+            ((void (*)(uint8_t *, float))(base + 0x676d48ull))(camera, angle);
+        }
     }
+    if (single_view) {
+        state->vertical_drag = 0;
+        pthread_mutex_lock(&g_nt_m5c.mu);
+        if (look->camera == camera && look->input == input && look->rows == single &&
+            look->epoch == snap.capture_epoch && g_nt_m5c.capture_epoch == snap.capture_epoch &&
+            !g_nt_m5c.gate.quiet && g_nt_m5c.mouse_active)
+            nt_m5c_adjust_look(look, dy, y_inv);
+        pthread_mutex_unlock(&g_nt_m5c.mu);
+        return;
+    }
+    int step = nt_m5c_cam_vertical_step(state, dy, y_inv);
+    if (step)
+        ((void (*)(uint8_t *))(base + (step > 0 ? 0x6772c4ull : 0x6772d4ull)))(camera);
 }
 
 static void nt_m5c_cam_free(uint8_t *s, void *f, int x, int y) {
@@ -1747,7 +1986,14 @@ void nt_mario_m5c_post_load(void) {
             };
             void *fns[] = {(void *)nt_m5c_cam_free, (void *)nt_m5c_cam_step,
                            (void *)nt_m5c_cam_free};
-            (void)nt_m5c_install_group(base, slots, fns, 3);
+            if (nt_m5c_install_group(base, slots, fns, 3) && g_nt_m5c.nav_level) {
+                const nt_m5c_slot fit[] = {
+                    {0x2eb45b0ull, 0x67a22cull, "FollowFitFrame"},
+                    {0x2eb46c0ull, NT_M5C_FIT_END, "FollowFitView"},
+                };
+                void *finish[] = {(void *)nt_m5c_fit_frame, (void *)nt_m5c_finish_fit};
+                g_nt_m5c.fit_on = nt_m5c_install_group(base, fit, finish, 2);
+            }
         }
         if (g_nt_m5c.p2_on)
             LOG("mario-m5c: P2 turn gate armed (blocks P1 mouse/keys/TACTICAM/A* on P2 turn)");

@@ -501,7 +501,9 @@ final class Builder {
         }
         if cancelled { return cancelStaging() }
         let achievementRules = try? Data(contentsOf: Achievements.rulesURL(r.titleID))
-        if status == 0, engineSource != nil || achievementRules != nil {
+        let keepLocalMenus = engineID == "nxnative" && MarioOverlay.matches(r.titleID)
+        var recheckMenus: MarioOverlay.Recheck?
+        if status == 0, engineSource != nil || achievementRules != nil || keepLocalMenus {
             onLine(L.t("Finalizing the app", "Завершение сборки приложения"), nil)
             if cancelled { return cancelStaging() }
             do {
@@ -512,6 +514,11 @@ final class Builder {
                     }
                     try EngineBuildProvenance.record(source, in: app, fullBuild: true,
                         profileDigest: EngineBuildProvenance.generatedProfileDigest(at: source.root, titleID: r.titleID))
+                }
+                if keepLocalMenus {
+                    recheckMenus = try MarioOverlay.preserve(installed: URL(fileURLWithPath: r.outApp),
+                                                             staging: app, titleID: r.titleID,
+                                                             shouldStop: { self.cancelled })
                 }
                 if let achievementRules {
                     let dir = app.appendingPathComponent("Contents/Resources/achievements")
@@ -540,7 +547,15 @@ final class Builder {
         }
         if cancelled { return cancelStaging() }
         if status == 0 {
-            let result = publishIfActive { BuildHints.publish(staging: staging, final: r.outApp) }
+            let result = publishIfActive {
+                do {
+                    try recheckMenus?()
+                } catch {
+                    BuildHints.removeStaging(staging)
+                    return error.localizedDescription
+                }
+                return BuildHints.publish(staging: staging, final: r.outApp)
+            }
             if !result.started {
                 return cancelStaging()
             } else if let err = result.error {

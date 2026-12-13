@@ -1072,6 +1072,23 @@
         }
       }
     },
+    "Cannot safely access the local mod. Build to a new app.": {
+      "comment": "MarioOverlay.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cannot safely access the local mod. Build to a new app."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Небезопасный путь к локальному моду. Соберите в новое приложение."
+          }
+        }
+      }
+    },
     "Change cover…": {
       "comment": "LibraryView.swift",
       "localizations": {
@@ -2173,6 +2190,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Конфликтные копии появились, когда на этом Mac и в облаке были разные сохранения. Выберите, какую версию оставить."
+          }
+        }
+      }
+    },
+    "Conflicting input settings. Replacement stopped.": {
+      "comment": "MarioOverlay.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conflicting input settings. Replacement stopped."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Настройки управления конфликтуют. Замена остановлена."
           }
         }
       }
@@ -3486,6 +3520,23 @@
         }
       }
     },
+    "Files changed during the build. Replacement stopped.": {
+      "comment": "MarioOverlay.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Files changed during the build. Replacement stopped."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Во время сборки изменились файлы. Замена остановлена."
+          }
+        }
+      }
+    },
     "Fill in the game files, engine, and output folder.": {
       "comment": "Model.swift",
       "localizations": {
@@ -3686,6 +3737,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Игра"
+          }
+        }
+      }
+    },
+    "Game data or DLC differ. Build to a new app.": {
+      "comment": "MarioOverlay.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Game data or DLC differ. Build to a new app."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Данные игры или дополнения отличаются. Соберите в новое приложение."
           }
         }
       }
@@ -7906,6 +7974,23 @@
         }
       }
     },
+    "The game version or profile differs. Keep the existing app.": {
+      "comment": "MarioOverlay.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The game version or profile differs. Keep the existing app."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Версия игры или профиль отличаются. Сохраните прежнее приложение."
+          }
+        }
+      }
+    },
     "The game's shader inputs changed. This build will refresh the shader cache.": {
       "comment": "BuildProgressDetails.swift",
       "localizations": {
@@ -8361,6 +8446,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Неизвестно"
+          }
+        }
+      }
+    },
+    "Unknown, incomplete or conflicting local mod. Build to a new app.": {
+      "comment": "MarioOverlay.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unknown, incomplete or conflicting local mod. Build to a new app."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Неизвестный, неполный или конфликтующий мод. Соберите в новое приложение."
           }
         }
       }

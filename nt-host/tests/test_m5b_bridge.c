@@ -105,6 +105,34 @@ int main(void) {
     nt_mario_mouse_tick((uint64_t)(uintptr_t)input);
     check(chan_value(channels, 1) == 0.f, "short click cleared next tick");
 
+    /* Released at A, then moved to B before the UI polled. Retain hover and
+     * suppress only the stale left pulse, even across a letterbox crossing. */
+    nt_mario_mouse_ctl_set(50, 25, 1);
+    nt_mario_mouse_ctl_set(50, 25, 0);
+    nt_mario_mouse_ctl_set(190, 25, 0);
+    nt_mario_mouse_tick((uintptr_t)input);
+    check(chan_value(channels, 1) == 0.f && chan_value(channels, 12) == 190.5f,
+          "moved short click cannot land on the second control");
+    nt_mario_mouse_ctl_set(190, 25, 1);
+    nt_mario_mouse_tick((uintptr_t)input);
+    check(chan_value(channels, 1) == 1.f && mouse[8], "new click still activates at B");
+    nt_mario_mouse_ctl_set(230, 25, 1);
+    nt_mario_mouse_tick((uintptr_t)input);
+    check(chan_value(channels, 1) == 1.f && chan_value(channels, 12) == 230.5f,
+          "held drag survives");
+    nt_mario_mouse_ctl_set(230, 25, 0);
+    nt_mario_mouse_tick((uintptr_t)input);
+    check(chan_value(channels, 1) == 0 && mouse[8], "real release reaches B");
+    nt_mario_mouse_ctl_set(50, 25, 1);
+    nt_mario_mouse_ctl_set(50, 25, 0);
+    nt_mario_mouse_ctl_set(90, 25, 0);
+    nt_mario_mouse_leave_bounds();
+    nt_mario_mouse_tick((uintptr_t)input);
+    check(chan_value(channels, 1) == 0 && chan_value(channels, 12) == 90.5f,
+          "leaving bounds cannot replay displaced click");
+    nt_mario_mouse_tick((uintptr_t)input);
+    check(chan_value(channels, 12) == NT_MOUSE_PARKED, "park after leaving bounds");
+
     nt_mario_mouse_ctl_set(100, 100, 0);
     nt_mario_mouse_wheel(1.0);
     nt_mario_mouse_tick((uint64_t)(uintptr_t)input);

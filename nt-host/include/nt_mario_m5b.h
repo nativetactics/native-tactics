@@ -367,7 +367,10 @@ static inline void nt_mario_m5b_write_channels(uint8_t *main_base, uint8_t *mous
     if (!channels) return;
     size_t need = (size_t)NT_MOUSE_CHANNELS * 32u;
     if (!nt_mario_m5b_vm_rw((uint64_t)(uintptr_t)channels, need)) return;
-    mouse[8] = (uint8_t)changed;
+    /* A real down can immediately follow a suppressed pulse at the same XY. */
+    float previous_left;
+    memcpy(&previous_left, channels + 32u + 8, sizeof previous_left);
+    mouse[8] = (uint8_t)(changed || previous_left != values[1]);
     for (unsigned i = 0; i < NT_MOUSE_CHANNELS; i++) {
         uint8_t *c = channels + 32u * i;
         nt_mario_m5b_chan_set(main_base, c, values[i], 1.f / 60.f);
@@ -603,6 +606,9 @@ void nt_mario_mouse_tick(uint64_t input_mgr) {
                                        sample.epoch);
 #endif
 
+    /* Do not deliver a released click at coordinates from later motion.
+     * Keep the original sample for M5c, TACTICAM and device arbitration. */
+    if (sample.moved_left_pulse) ch[1] = 0.f;
     nt_mario_m5b_write_channels(main_base, mouse, ch, changed);
     /* Hold device across ticks: set once on event, do not flip pad→mouse on idle capture. */
     if (mouse_event) g_nt_mario_m5b.current_device = 1;
