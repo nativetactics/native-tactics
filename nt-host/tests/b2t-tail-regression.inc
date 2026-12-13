@@ -72,5 +72,43 @@
     P(nvnBufferFinalize)(&source);
     P(nvnMemoryPoolFinalize)(&tail_pool);
     free(backing);
+
+    // Exercise the guard on a readable virtual address, not just the ordinary
+    // pool path which checks the footprint again inside b2t_tail_pool_locked.
+    const size_t span = 4 << 20;
+    uint8_t *phys_mem = NULL;
+    require(!posix_memalign((void **)&phys_mem, pool_len, span), "physical backing");
+    memset(phys_mem, 0x36, span);
+    NVNmemoryPool phys = {0}, virt = {0};
+    const unsigned flags = NVN_MEMORY_POOL_FLAGS_CPU_NO_ACCESS | NVN_MEMORY_POOL_FLAGS_GPU_CACHED;
+    P(nvnMemoryPoolBuilderSetDefaults)(&pb);
+    P(nvnMemoryPoolBuilderSetDevice)(&pb, &device);
+    P(nvnMemoryPoolBuilderSetStorage)(&pb, phys_mem, span);
+    P(nvnMemoryPoolBuilderSetFlags)(&pb, flags | NVN_MEMORY_POOL_FLAGS_PHYSICAL);
+    require(P(nvnMemoryPoolInitialize)(&phys, &pb), "physical pool");
+    P(nvnMemoryPoolBuilderSetStorage)(&pb, NULL, 2 * span);
+    P(nvnMemoryPoolBuilderSetFlags)(&pb, flags | NVN_MEMORY_POOL_FLAGS_VIRTUAL);
+    require(P(nvnMemoryPoolInitialize)(&virt, &pb), "virtual pool");
+    // Reserve the guest address before mapping. Otherwise NVN can use the
+    // physical address directly and this test never reaches the virtual path.
+    uint64_t base = P(nvnMemoryPoolGetBufferAddress)(&virt);
+    require(base && nvn_sparse_alias(base, base + 1), "reserved virtual source");
+    map_req req = {.phys = &phys, .size = span, .storage_class = 0x100};
+    require(P(nvnMemoryPoolMapVirtual)(&virt, 1, (const NVNmappingRequest *)&req), "virtual mapping");
+    void *buffer = NULL;
+    uint64_t offset = 0;
+    require(nvn_sparse_alias(base, base + 1) && nvn_host_readable(base, payload) &&
+            mtl_addr(base, payload, &buffer, &offset) && buffer, "readable virtual source");
+    for (size_t excess = 0; excess <= 4; excess += 4) {
+        id<MTLBuffer> dst = (__bridge id<MTLBuffer>)buffer;
+        uint64_t dst_off = UINT64_MAX;
+        int ok = b2t_tail_gpu(base, payload, payload - excess, &dst, &dst_off);
+        CHECK(!ok && dst == (__bridge id<MTLBuffer>)buffer && dst_off == UINT64_MAX,
+              excess ? "virtual used > full" : "virtual used == full");
+    }
+    P(nvnMemoryPoolFinalize)(&virt);
+    P(nvnMemoryPoolFinalize)(&phys);
+    mtl_drain();
+    free(phys_mem);
     return failures != 0;
 }}

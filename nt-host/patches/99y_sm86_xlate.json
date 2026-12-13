@@ -1,5 +1,5 @@
 {
-  "description": "SM86 AL2P register + imm11, HADD2.F32 NaN widening, matching signed universal translator and tool lock.",
+  "description": "SM86 HADD2.F32 NaN widening with the matching universal translator. AL2P is supplied by upstream.",
   "additional_files": [
     {
       "file": "dm/third_party/ryujinx/src/Ryujinx.Graphics.Shader/Instructions/InstEmitAmpereAlu.cs",
@@ -7,19 +7,6 @@
         {
           "old": "            AHalfResult(context, x, context.FPAdd(a[0], b[0]), context.FPAdd(a[1], b[1]));",
           "new": "            Operand lo = context.FPAdd(a[0], b[0]);\n            // SM86 half widening uses HADD2.F32 Rd, -RZ, Rb.H0_H0/H1_H1. Orin canonicalizes either NaN sign to 0x7fffffff.\n            if (x.Form == 1 && x.Ra == RegisterConsts.RegisterZeroIndex && x.Bits(60, 64) is 2 or 3 && x.Bits(72, 81) == 0x41)\n            {\n                Operand magnitude = context.BitwiseAnd(lo, Const(0x7fffffff));\n                lo = context.ConditionalSelect(context.ICompareGreaterUnsigned(magnitude, Const(0x7f800000)), Const(0x7fffffff), lo);\n            }\n            AHalfResult(context, x, lo, context.FPAdd(a[1], b[1]));"
-        }
-      ]
-    },
-    {
-      "file": "dm/third_party/ryujinx/src/Ryujinx.Graphics.Shader/Instructions/InstEmitAmpereMem.cs",
-      "replacements": [
-        {
-          "old": "            x(AmpereOpcodes.Ald, InstName.Ald, AAld, N);",
-          "new": "            x(0x920, InstName.Al2p, AAl2p, N);\n            x(AmpereOpcodes.Ald, InstName.Ald, AAld, N);"
-        },
-        {
-          "old": "        // ALD Rd, a[Ra + addr], vtx: addr 40..50, vertex 32..40, count - 1 74..76, patch 76, physical (Ra the whole address) 77, output 79",
-          "new": "        // AL2P Rd, Ra, imm11. The address, including the byte offset, is consumed by ALD/AST.PHYS.\n        public static void AAl2p(EmitterContext context)\n        {\n            AmpereOp x = new(context.CurrOp);\n\n            if (x.Rb != 0 || x.Field(51, 96) != 0)\n            {\n                throw AFail(context, \"AL2P mode\");\n            }\n\n            if (x.Rd < RegisterConsts.RegisterZeroIndex)\n            {\n                context.Copy(Register(x.Rd, RegisterType.Gpr), context.IAdd(AGpr(x.Ra), Const(x.Bits(40, 51))));\n            }\n        }\n\n        // ALD Rd, a[Ra + addr], vtx: addr 40..50, vertex 32..40, count - 1 74..76, patch 76, physical (Ra the whole address) 77, output 79"
         }
       ]
     }

@@ -74,7 +74,7 @@ enum EngineSourceCheckout {
 /// Locates bundled or workspace `nt-host` patch layer and checks whether a derived engine tree needs repatching.
 enum NtHostBundle {
     static let defaultUpstreamURL = "https://github.com/seedds/nxnative.git"
-    static let fallbackPinnedCommit = "3886f9fb13ee4eefca904d7d52aa7b17dc6380bf"
+    static let fallbackPinnedCommit = "47c77bc99c3127efe3eec6332b2cfdb1029f6805"
 
     /// Find `nt-host` containing `apply_nt_host.py` and `patches/` (Contents/Resources/nt-host first, then dev repo).
     static func locate() -> URL? {
