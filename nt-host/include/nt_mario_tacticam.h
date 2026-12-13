@@ -847,6 +847,7 @@ static inline int nt_tt_page_prot(uintptr_t addr, vm_prot_t *prot_out) {
     if (mach_vm_region(mach_task_self(), &ra, &rs, VM_REGION_BASIC_INFO_64, (vm_region_info_t)&bi,
                        &cnt, &obj) != KERN_SUCCESS)
         return 0;
+    if (obj != MACH_PORT_NULL) mach_port_deallocate(mach_task_self(), obj);
     if (ra > (mach_vm_address_t)addr || rs < 8 || ((mach_vm_address_t)addr - ra) > rs - 8)
         return 0;
     *prot_out = bi.protection;

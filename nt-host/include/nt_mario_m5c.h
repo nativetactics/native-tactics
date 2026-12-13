@@ -433,15 +433,22 @@ static inline int nt_m5c_ptr_in_main_rx(uint8_t *base, uintptr_t addr) {
 static inline const char *nt_m5c_rtti_name(uint8_t *base, uint8_t *object) {
     if (!base || !object) return "?";
     uintptr_t vptr = *(uintptr_t *)object;
-    if (!nt_m5c_ptr_in_main(base, vptr)) return "?";
+    if (vptr < 8 || !nt_m5c_ptr_in_main(base, vptr - 8) || !nt_m5c_ptr_in_main(base, vptr)) return "?";
     uint8_t *ti = *(uint8_t **)(vptr - 8);
-    if (!nt_m5c_ptr_in_main(base, (uintptr_t)ti)) return "?";
+    uintptr_t ti_addr = (uintptr_t)ti;
+    if (!ti || ti_addr > UINTPTR_MAX - 16 || !nt_m5c_ptr_in_main(base, ti_addr) ||
+        !nt_m5c_ptr_in_main(base, ti_addr + 15)) return "?";
     const char *n = *(const char **)(ti + 8);
     return nt_m5c_ptr_in_main(base, (uintptr_t)n) ? n : "?";
 }
 
 static inline int nt_m5c_rtti_is_entity(uint8_t *base, uint8_t *actor) {
-    return strcmp(nt_m5c_rtti_name(base, actor), "N4Game5Actor6EntityE") == 0;
+    static const char k_entity[] = "N4Game5Actor6EntityE";
+    const char *n = nt_m5c_rtti_name(base, actor);
+    uintptr_t na = (uintptr_t)n;
+    if (!nt_m5c_ptr_in_main(base, na) || na > UINTPTR_MAX - sizeof(k_entity) ||
+        !nt_m5c_ptr_in_main(base, na + sizeof(k_entity) - 1)) return 0;
+    return memcmp(n, k_entity, sizeof(k_entity)) == 0;
 }
 
 /* Owner vt in main + slot9 readable + fn=vt[9] in RX text (not RW data).
@@ -518,8 +525,8 @@ static inline int nt_m5c_viewport_screen(const int32_t *rect, float panel_x, flo
                                         float *sx_out, float *sy_out) {
     if (!rect || !sx_out || !sy_out) return 0;
     if (rect[2] <= rect[0] || rect[3] <= rect[1]) return 0;
-    *sx_out = (float)rect[0] + panel_x * (float)(rect[2] - rect[0]) / 1280.f;
-    *sy_out = (float)rect[1] + panel_y * (float)(rect[3] - rect[1]) / 720.f;
+    *sx_out = (float)rect[0] + panel_x * (float)((int64_t)rect[2] - (int64_t)rect[0]) / 1280.f;
+    *sy_out = (float)rect[1] + panel_y * (float)((int64_t)rect[3] - (int64_t)rect[1]) / 720.f;
     return isfinite(*sx_out) && isfinite(*sy_out);
 }
 
@@ -949,12 +956,23 @@ int nt_mario_m5c_publish_mouse(float x, float y, uint8_t filtered_buttons, int a
         pthread_mutex_unlock(&g_nt_m5c.mu);
         return 0;
     }
+    if (g_nt_m5c.gate.quiet) {
+        if (g_nt_m5c.mouse_active || g_nt_m5c.mouse_buttons) g_nt_m5c.mouse_serial++;
+        g_nt_m5c.mouse_x = x;
+        g_nt_m5c.mouse_y = y;
+        g_nt_m5c.mouse_active = 0;
+        g_nt_m5c.mouse_buttons = 0;
+        g_nt_m5c.capture_epoch =
+            nt_m5c_capture_epoch_monotonic(g_nt_m5c.capture_epoch, sample_epoch);
+        pthread_mutex_unlock(&g_nt_m5c.mu);
+        return 0;
+    }
     if (x != g_nt_m5c.mouse_x || y != g_nt_m5c.mouse_y ||
         filtered_buttons != g_nt_m5c.mouse_buttons || (active ? 1 : 0) != g_nt_m5c.mouse_active)
         g_nt_m5c.mouse_serial++;
     g_nt_m5c.mouse_x = x;
     g_nt_m5c.mouse_y = y;
-    if (!g_nt_m5c.gate.quiet) g_nt_m5c.mouse_buttons = filtered_buttons;
+    g_nt_m5c.mouse_buttons = filtered_buttons;
     g_nt_m5c.mouse_active = active ? 1 : 0;
     g_nt_m5c.capture_epoch =
         nt_m5c_capture_epoch_monotonic(g_nt_m5c.capture_epoch, sample_epoch);
@@ -1119,6 +1137,7 @@ static inline int nt_m5c_page_prot(uintptr_t addr, vm_prot_t *prot_out, mach_vm_
     if (mach_vm_region(mach_task_self(), &ra, &rs, VM_REGION_BASIC_INFO_64, (vm_region_info_t)&bi,
                        &cnt, &obj) != KERN_SUCCESS)
         return 0;
+    if (obj != MACH_PORT_NULL) mach_port_deallocate(mach_task_self(), obj);
     if (!nt_m5c_slot_rw_ok(addr, (uintptr_t)ra, (size_t)rs, (int)bi.protection)) return 0;
     *prot_out = bi.protection;
     if (ra_out) *ra_out = ra;
@@ -1138,6 +1157,7 @@ static inline int nt_m5c_page_readable(uintptr_t addr, vm_prot_t *prot_out,
     if (mach_vm_region(mach_task_self(), &ra, &rs, VM_REGION_BASIC_INFO_64, (vm_region_info_t)&bi,
                        &cnt, &obj) != KERN_SUCCESS)
         return 0;
+    if (obj != MACH_PORT_NULL) mach_port_deallocate(mach_task_self(), obj);
     if (!nt_m5c_slot_readable_ok(addr, (uintptr_t)ra, (size_t)rs, (int)bi.protection)) return 0;
     *prot_out = bi.protection;
     if (ra_out) *ra_out = ra;

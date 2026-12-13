@@ -1,0 +1,10 @@
+{
+  "description": "Allow GetVibrationDeviceHandles with multi-bit style masks (e.g. LEGO City ClassInitPS style=0x7 at startup) to return handles for not-yet-connected P2..P8 / handheld slots instead of collapsing to 0 forever; actual output remains gated by dm_haptics_available().",
+  "file": "dm/host/hle_hid.c",
+  "replacements": [
+    {
+      "old": "    uint32_t st = style;\n    if (id && (style & (style - 1))) st &= style_of(*id);\n",
+      "new": "    uint32_t st = style;\n    if (id && (style & (style - 1))) {\n        uint32_t cur = style_of(*id);\n        st &= cur ? cur : (*id == 0x20u ? STYLE_HANDHELD : STYLE_FULLKEY);\n    }\n"
+    }
+  ]
+}

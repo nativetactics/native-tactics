@@ -164,7 +164,7 @@ static nt_mario_m5b_state g_nt_mario_m5b = {
     .current_device = 2,
 };
 static void (*g_sparks_mouse_alloc)(uint8_t *mouse, int count);
-static bool g_sparks_mouse_bound;
+static _Atomic bool g_sparks_mouse_bound;
 static _Atomic uint64_t g_nt_mario_present_extent;
 static _Atomic uint64_t g_nt_mario_focus_epoch;
 
@@ -190,7 +190,7 @@ bool nt_mario_mouse_enabled(void) {
 }
 
 bool nt_sparks_mouse_enabled(void) {
-    return g_sparks_mouse_bound;
+    return atomic_load_explicit(&g_sparks_mouse_bound, memory_order_acquire);
 }
 
 void nt_mario_mouse_set_point(nt_mouse_point point, uint8_t buttons) {
@@ -772,7 +772,7 @@ void nt_mario_m5b_post_load(void) {
 }
 
 void nt_sparks_mouse_post_load(void) {
-    if (g_sparks_mouse_bound ||
+    if (atomic_load_explicit(&g_sparks_mouse_bound, memory_order_acquire) ||
         !nt_sparks_mouse_allowed(DM_GAME_ID, dm_main_build(), getenv("DM_MARIO_MOUSE"))) return;
     for (int i = 0; i < g_nmod; ++i) {
         module_t *m = &g_mod[i];
@@ -785,7 +785,7 @@ void nt_sparks_mouse_post_load(void) {
         }
         if (nt_mario_m5b_try_bind(m, NT_SPARKS_MOUSE_MAGIC, (void *)nt_sparks_mouse_tick, "NTSPMOUS")) {
             g_sparks_mouse_alloc = (void (*)(uint8_t *, int))(m->base + NT_SPARKS_CHAN_ALLOC_OFF);
-            g_sparks_mouse_bound = true;
+            atomic_store_explicit(&g_sparks_mouse_bound, true, memory_order_release);
         }
         return;
     }
