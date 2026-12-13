@@ -23,6 +23,16 @@ Clean, standalone host patches, headers, and unit tests applied on top of an ups
 python3 nt-host/apply_nt_host.py --upstream /path/to/nxnative --derived /path/to/derived-nxnative
 ```
 
+## Graphics regression tests
+
+The Vulkan test compares a loose directory with a synthetic packed image and counts bytes read for file signatures. The Metal test needs a Mac with a Metal device and generated host headers. It checks a single RGBA8 pool that ends at the last pixel, including a GPU write in the same submission. Both tests run without game files.
+
+```bash
+tree=/path/to/derived-nxnative
+python3 -IB nt-host/tests/test_vk_probe.py "$tree"
+make -C "$tree/dm/host" GAME=0100B8E016F76000 host_headers
+python3 -IB nt-host/tests/test_b2t_tail.py "$tree"
+```
 
 ## Patch format
 
