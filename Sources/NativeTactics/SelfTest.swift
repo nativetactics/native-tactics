@@ -1499,8 +1499,30 @@ enum SelfTest {
                     try PythonEnv.requireNxNative(configured: "python3", enginePath: engine.path,
                                                    work: work.path, env: [:], needsNSZ: compressed)
                 }
+                let managed = engine.appendingPathComponent("managed-build-python", isDirectory: true)
+                let active = managed.appendingPathComponent("current")
+                let version = UUID().uuidString
+                let managedBin = managed.appendingPathComponent(version).appendingPathComponent("bin")
+                try fakeInterpreter(managedBin.appendingPathComponent("python3"), "exit 1")
+                try Data("../outside".utf8).write(to: active)
+                check("Build Python ignores an invalid environment pointer", BuildPython.selectedBin(in: managed) == nil)
+                try Data(version.utf8).write(to: active)
+                check("Build Python resolves an explicit environment", BuildPython.selectedBin(in: managed) == managedBin.path)
+                do {
+                    try BuildPython.install(in: managed, interpreters: [])
+                    check("Build Python requires an available base interpreter", false)
+                } catch {
+                    let contents = try fm.contentsOfDirectory(atPath: managed.path)
+                    check("Build Python failure preserves previous selection and leaves no partial environment",
+                          BuildPython.selectedBin(in: managed) == managedBin.path && Set(contents) == ["current", version])
+                }
                 try fakeInterpreter(local, "exit 0")
                 check("Python probe requires confirmation, not just exit zero", (try? resolve(false)) == nil)
+                if case .missingPython = PythonEnv.nxNativeReadiness(configured: "python3", enginePath: engine.path, env: [:]) {
+                    check("Engine readiness distinguishes an unusable Python", true)
+                } else {
+                    check("Engine readiness distinguishes an unusable Python", false)
+                }
                 try fakeInterpreter(local, "echo NT_PY_MISSING=lz4.block\nexit 1")
                 var failure = ""
                 do { _ = try resolve(false) } catch { failure = String(describing: error) }
@@ -1508,12 +1530,37 @@ enum SelfTest {
                       failure.contains(local.path) && failure.contains("lz4.block"))
                 check("Python failure precedes work creation and leaves previous output intact",
                       !fm.fileExists(atPath: work.path) && (try? Data(contentsOf: marker)) == Data("unchanged".utf8))
+                try fakeInterpreter(local, "echo NT_PY_OK\n[ \"$3\" != 'import nsz' ]")
+                let readiness = PythonEnv.nxNativeReadiness(configured: "python3", enginePath: engine.path, env: [:])
+                switch readiness {
+                case .missingNSZ(let detail):
+                    check("Engine reports optional NSZ/XCZ separately from working build Python", detail.contains("nsz"))
+                default:
+                    check("Engine reports optional NSZ/XCZ separately from working build Python", false)
+                }
+                try fakeInterpreter(local, "echo NT_PY_MISSING=lz4.block\nexit 1")
                 try fakeInterpreter(fallback, "echo NT_PY_OK")
                 check("Python selects a complete environment after an incomplete one", try resolve(false) == fallback.path)
                 check("NSZ alone does not bypass Python dependency checks", try resolve(true) == fallback.path)
                 try fakeInterpreter(local, "echo NT_PY_OK\n[ \"$3\" != 'import nsz' ]")
                 check("A repaired checkout takes priority without restarting", try resolve(false) == local.path)
                 check("Compressed inputs still require NSZ support", try resolve(true) == fallback.path)
+                if case .ready = PythonEnv.nxNativeReadiness(configured: "python3", enginePath: engine.path, env: [:]) {
+                    check("Engine readiness finds NSZ/XCZ in a second environment", true)
+                } else {
+                    check("Engine readiness finds NSZ/XCZ in a second environment", false)
+                }
+
+                var remembered = "/working-checkout"
+                func save(_ id: String, _ path: String) {
+                    if id == "nxnative" { remembered = path }
+                }
+                for status: Int32 in [2, 4, 15] {
+                    let result = CLI.finishBuild(status, engineID: "nxnative", checkout: engine.path, save: save)
+                    check("CLI failure (\(status)) leaves the saved engine alone", result == status && remembered == "/working-checkout")
+                }
+                check("CLI success saves its explicit checkout",
+                      CLI.finishBuild(0, engineID: "nxnative", checkout: engine.path, save: save) == 0 && remembered == engine.path)
                 let cleanEnv = ["PYTHONNOUSERSITE": "1", "PATH": "/usr/bin:/bin"]
                 try "import nt_missing_lz4_fixture\n".write(to: host, atomically: true, encoding: .utf8)
                 check("Fast update reports a missing staged launcher dependency",
@@ -2031,7 +2078,7 @@ enum SelfTest {
                 try fm.removeItem(at: contents.appendingPathComponent("Resources/dm/sdk.tr.bin"))
                 return try !accepts(files)
             }())
-            check("staticCheck accepts bundled RomFS symlink and rejects external RomFS", try {
+            check("staticCheck accepts direct GameData and its legacy alias, rejects an external alias", try {
                 let app = tmp.appendingPathComponent("NxRomfsLinks.app")
                 try fm.copyItem(at: nxApp, to: app)
                 let contents = app.appendingPathComponent("Contents")
@@ -2040,6 +2087,7 @@ enum SelfTest {
                 let bundled = contents.appendingPathComponent("PlugIns/GameData.bundle/Contents/Resources/romfs.img")
                 try fm.createDirectory(at: bundled.deletingLastPathComponent(), withIntermediateDirectories: true)
                 try fm.moveItem(at: image, to: bundled)
+                guard NxNativeVerify.staticCheck(app: app.path) == nil else { return false }
                 try fm.createSymbolicLink(at: image, withDestinationURL: bundled)
                 guard NxNativeVerify.staticCheck(app: app.path) == nil else { return false }
                 try fm.removeItem(at: image)
@@ -2049,6 +2097,43 @@ enum SelfTest {
                 let external = tmp.appendingPathComponent("external-romfs.img")
                 try Data([1]).write(to: external)
                 try fm.createSymbolicLink(at: image, withDestinationURL: external)
+                return NxNativeVerify.staticCheck(app: app.path)?.contains("external") == true
+            }())
+            check("staticCheck rejects invalid GameData images even with a valid legacy image", try {
+                let app = tmp.appendingPathComponent("NxGameDataImage.app")
+                try fm.copyItem(at: nxApp, to: app)
+                let root = app.appendingPathComponent("Contents/PlugIns/GameData.bundle/Contents/Resources")
+                try fm.createDirectory(at: root, withIntermediateDirectories: true)
+                let file = root.appendingPathComponent("romfs.img")
+                let outside = tmp.appendingPathComponent("outside-game-data.img")
+                try Data().write(to: file)
+                guard NxNativeVerify.staticCheck(app: app.path) != nil else { return false }
+                try fm.removeItem(at: file)
+                try fm.createSymbolicLink(at: file, withDestinationURL: outside)
+                guard NxNativeVerify.staticCheck(app: app.path) != nil else { return false }
+                try Data([1]).write(to: outside)
+                return NxNativeVerify.staticCheck(app: app.path)?.contains("external") == true
+            }())
+            check("staticCheck validates direct and legacy RomFS directories and their links", try {
+                let app = tmp.appendingPathComponent("NxGameDataDirectory.app")
+                try fm.copyItem(at: nxApp, to: app)
+                let contents = app.appendingPathComponent("Contents")
+                let legacy = contents.appendingPathComponent("Resources/romfs")
+                let dir = contents.appendingPathComponent("PlugIns/GameData.bundle/Contents/Resources/romfs")
+                try fm.removeItem(at: contents.appendingPathComponent("Resources/romfs.img"))
+                guard NxNativeVerify.staticCheck(app: app.path) != nil else { return false }
+                try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+                guard NxNativeVerify.staticCheck(app: app.path) != nil else { return false }
+                try Data([1]).write(to: dir.appendingPathComponent("marker"))
+                guard NxNativeVerify.staticCheck(app: app.path) == nil else { return false }
+                try fm.moveItem(at: dir, to: legacy)
+                guard NxNativeVerify.staticCheck(app: app.path) == nil else { return false }
+                try fm.createSymbolicLink(at: dir, withDestinationURL: legacy)
+                guard NxNativeVerify.staticCheck(app: app.path) == nil else { return false }
+                try fm.removeItem(at: dir)
+                let outside = tmp.appendingPathComponent("outside-game-data")
+                try fm.copyItem(at: legacy, to: outside)
+                try fm.createSymbolicLink(at: dir, withDestinationURL: outside)
                 return NxNativeVerify.staticCheck(app: app.path)?.contains("external") == true
             }())
             check("staticCheck requires literal DMModuleFiles basenames and array type", try {
@@ -2343,6 +2428,15 @@ enum SelfTest {
                 let workRoot = tmp.appendingPathComponent("custom-work")
                 let dumpRequest = BuildRequest(keys: "", base: dumpBase.path, outDir: tmp.path, appName: "CmdTest",
                                                workDirRoot: workRoot.path, compat: forced, titleID: mario)
+                let overrideCheckout = tmp.appendingPathComponent("cli-override", isDirectory: true)
+                try fm.copyItem(at: fakeCheckout, to: overrideCheckout)
+                var overrideRequest = dumpRequest
+                overrideRequest.checkoutOverride = overrideCheckout.path
+                let overrideCommand = try Builder.command(overrideRequest, scratch: scratch)
+                check("CLI checkout override routes both the build script and Python without persisting",
+                      overrideCommand.cwd == overrideCheckout.path
+                      && overrideCommand.exe == overrideCheckout.appendingPathComponent(".venv/bin/python3").path
+                      && Prefs.enginePath("nxnative") == fakeCheckout.path)
                 let dumpCommand = try Builder.command(dumpRequest, scratch: scratch)
                 check("dump passes work-dir under the chosen root", {
                     guard let i = dumpCommand.args.firstIndex(of: "--work-dir") else { return false }
@@ -2354,6 +2448,12 @@ enum SelfTest {
                 check("nested NSZ DLC uses a sibling venv with nsz and puts its bin first on PATH",
                       compressedCommand.exe == siblingPython.path
                       && compressedCommand.env["PATH"]?.hasPrefix(siblingPython.deletingLastPathComponent().path + ":") == true)
+                let xcz = tmp.appendingPathComponent("compressed-base.xcz")
+                try fm.copyItem(at: base, to: xcz)
+                let xczCommand = try Builder.command(BuildRequest(keys: "k", base: xcz.path, outDir: tmp.path,
+                                                                  appName: "CompressedBase", compat: forced,
+                                                                  titleID: mario), scratch: scratch)
+                check("XCZ base uses a build Python with NSZ support", xczCommand.exe == siblingPython.path)
                 let cmd = try Builder.command(BuildRequest(keys: "", base: nup.path, outDir: tmp.path, appName: "CmdTest",
                                                            compat: .supported(nxEngine, TitleProfile(title_id: mario, name: "M")), titleID: mario), scratch: scratch)
                 check("uncompressed build prefers checkout venv", cmd.exe == localPython.path)

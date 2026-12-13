@@ -20,6 +20,8 @@ struct BuildRequest {
     var macSign: String? = nil
     /// Content-meta version of the selected update (from inspection), never invented from a filename tag alone.
     var updateVersion: String? = nil
+    /// A CLI checkout for this build, independent of the saved engine selection.
+    var checkoutOverride: String? = nil
     var profile: GameProfile? { ProfileStore.shared.profile(titleID) }
     /// Runtime settings written into the app (profile system.game_env + the data folder).
     var gameEnv: [String: String]? {
@@ -116,7 +118,7 @@ final class Builder {
         if let message = NxNativeInput.engineProblem(kind, preferred: e.id) {
             throw BuildError.message(message)
         }
-        let configuredPath = r.enginePath ?? e.path
+        let configuredPath = r.enginePath ?? r.checkoutOverride.map { ($0 as NSString).expandingTildeInPath } ?? e.path
         if e.missingLegacyRoute(for: r.titleID, at: configuredPath) {
             throw BuildError.message(Compat.missingRoute(e).label)
         }
@@ -154,10 +156,9 @@ final class Builder {
         }
         let work = workDir(r)
         try validateWorkDir(work, internalVolume: e.id == "nxnative")
-        var env = ProcessInfo.processInfo.environment
-        for (k, v) in e.env ?? [:] { env[k] = v }
-        if let tk = r.titleKeys, let name = e.title_keys_env { env[name] = tk }
-        env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:" + (env["PATH"] ?? "")
+        var environmentOverrides = e.env ?? [:]
+        if let tk = r.titleKeys, let name = e.title_keys_env { environmentOverrides[name] = tk }
+        var env = PythonEnv.buildEnvironment(overrides: environmentOverrides, forNxNative: e.id == "nxnative")
         var python = e.python ?? "python3"
         if e.id == "nxnative" {
             let inputs = [r.base] + (r.update.map { [$0] } ?? []) + r.dlc
@@ -380,8 +381,9 @@ final class Builder {
         let scratch = BuildScratch()
         defer { scratch.cleanup() }
         // Skip old games/totk engine-overlay for nxnative (uses nt-host / DM_* instead).
-        if engineID != "nxnative", let prof = r.profile, let dir = profileDir, let e = r.compat.engine, e.available, prof.app_overlay?.engine_overlay != nil {
-            do { staged.enginePath = try ProfileOverlay.derivedEngine(e, profile: prof, profileDir: dir, onLine: { onLine($0, nil) }) }
+        if engineID != "nxnative", let prof = r.profile, let dir = profileDir, let e = r.compat.engine, e.available(at: r.checkoutOverride), prof.app_overlay?.engine_overlay != nil {
+            let checkout = r.checkoutOverride.map { ($0 as NSString).expandingTildeInPath } ?? e.path
+            do { staged.enginePath = try ProfileOverlay.derivedEngine(e, checkout: checkout, profile: prof, profileDir: dir, onLine: { onLine($0, nil) }) }
             catch { onLine("ERROR: \(error)", nil); return 2 }
         }
         let workPath = Builder.workDir(staged)

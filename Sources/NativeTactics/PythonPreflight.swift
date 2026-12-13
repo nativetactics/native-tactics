@@ -1,6 +1,32 @@
 import Foundation
 
 extension PythonEnv {
+    enum NxNativeReadiness: Sendable {
+        case missingPython(String)
+        case missingNSZ(String)
+        case ready
+    }
+
+    static func buildEnvironment(overrides: [String: String]?, forNxNative: Bool = true) -> [String: String] {
+        var env = ProcessInfo.processInfo.environment
+        for (key, value) in overrides ?? [:] { env[key] = value }
+        env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:" + (env["PATH"] ?? "")
+        if forNxNative, let bin = BuildPython.selectedBin(in: BuildPython.directory) {
+            env["PATH"] = bin + ":" + (env["PATH"] ?? "")
+        }
+        return env
+    }
+
+    /// Check the selected checkout without a title-specific working directory or package files.
+    static func nxNativeReadiness(configured: String, enginePath: String, env: [String: String]) -> NxNativeReadiness {
+        do {
+            _ = try requireNxNative(configured: configured, enginePath: enginePath, work: nil, env: env, needsNSZ: false)
+        } catch { return .missingPython(String(describing: error)) }
+        do {
+            _ = try requireNxNative(configured: configured, enginePath: enginePath, work: nil, env: env, needsNSZ: true)
+        } catch { return .missingNSZ(String(describing: error)) }
+        return .ready
+    }
     // Keep in sync with scripts/build_ipa_from_nsp.py check_prereqs / check_capstone.
     // Import each extension in this interpreter: find_spec alone misses broken native libraries.
     private static let buildProbe = """

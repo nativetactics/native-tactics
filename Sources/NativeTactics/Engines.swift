@@ -22,9 +22,19 @@ struct EngineManifest: Codable, Hashable, Identifiable {
     var progress_mode: String?
     var titles: [TitleProfile]; var any_game: AnyGame?
 
-    var path: String {
-        if let saved = Prefs.enginePath(id), !saved.isEmpty {
-            return (saved as NSString).expandingTildeInPath
+    var path: String { resolvedCheckout(saved: Prefs.enginePath(id)) }
+
+    /// A moved checkout can leave stale preferences. Only fall back to a managed
+    /// installation in that case. Explicit CLI overrides still use available(at:) directly.
+    func resolvedCheckout(saved: String?) -> String {
+        if let saved, !saved.isEmpty {
+            let selected = (saved as NSString).expandingTildeInPath
+            if id == "nxnative", !available(at: selected) {
+                for dir in [EngineLocator.managedUpstream, EngineLocator.managedDerived] where available(at: dir.path) {
+                    return dir.path
+                }
+            }
+            return selected
         }
         if id == "nxnative", let auto = EngineLocator.discoverExisting(checkFile: check_file) {
             return auto

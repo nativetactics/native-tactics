@@ -84,6 +84,11 @@ struct EngineInstallCard: View {
                 }
             }
 
+            if !installer.isWorking,
+               installer.state != .notInstalled || installer.checkingPython || installer.pythonReadiness != nil {
+                pythonStatus
+            }
+
             if let err = installer.errorMessage, !err.isEmpty {
                 Label(err, systemImage: "exclamationmark.triangle.fill")
                     .font(.caption)
@@ -94,6 +99,44 @@ struct EngineInstallCard: View {
         .onAppear {
             installer.refreshState()
         }
+    }
+
+    private var pythonStatus: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if installer.checkingPython {
+                Text(L.t("Checking build Python…", "Проверяем Python для сборки…"))
+            } else {
+                switch installer.pythonReadiness {
+                case .some(.ready):
+                    Text(L.t("Build Python is ready", "Python для сборки готов"))
+                    Text(L.t("NSZ/XCZ support is ready", "Поддержка NSZ/XCZ готова"))
+                case .some(.missingNSZ(let detail)):
+                    Text(L.t("Build Python is ready", "Python для сборки готов"))
+                    Text(L.t("NSZ/XCZ support is missing", "Поддержка NSZ/XCZ отсутствует"))
+                    Text(detail)
+                case .some(.missingPython(let detail)):
+                    Text(L.t("Build Python is unavailable", "Python для сборки недоступен"))
+                    Text(detail)
+                    Text(L.t("NSZ/XCZ support requires a working build Python", "Для NSZ/XCZ нужен рабочий Python для сборки"))
+                case .none:
+                    Text(L.t("Build Python and NSZ/XCZ support have not been checked", "Python для сборки и поддержка NSZ/XCZ ещё не проверены"))
+                }
+                Button(L.t("Check build Python", "Проверить Python для сборки")) {
+                    installer.checkPython()
+                }
+                switch installer.pythonReadiness {
+                case .some(.missingPython), .some(.missingNSZ):
+                    Text(L.t("Downloads Python packages from PyPI into a separate Native Tactics environment. Requires Python 3.12 or later.",
+                             "Скачивает пакеты с PyPI в отдельное окружение Native Tactics. Нужен Python 3.12 или новее."))
+                        .foregroundStyle(.secondary)
+                    Button(L.t("Install build modules", "Установить модули для сборки")) {
+                        installer.installBuildModules()
+                    }
+                default: EmptyView()
+                }
+            }
+        }
+        .font(.caption)
     }
 
     @ViewBuilder

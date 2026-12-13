@@ -47,13 +47,13 @@ enum PythonEnv {
         try? requireNxNative(configured: configured, enginePath: enginePath, work: work, env: env, needsNSZ: needsNSZ)
     }
 
-    static func requireNxNative(configured: String, enginePath: String, work: String,
+    static func requireNxNative(configured: String, enginePath: String, work: String?,
                                 env: [String: String], needsNSZ: Bool) throws -> String {
         let engine = URL(fileURLWithPath: enginePath, isDirectory: true).standardizedFileURL
         let parent = engine.deletingLastPathComponent()
         let roots = [engine.appendingPathComponent(".venv"), engine.appendingPathComponent("venv"),
                      parent.appendingPathComponent(".venv"), parent.appendingPathComponent("venv")]
-            .map(\.path) + [env["VIRTUAL_ENV"], URL(fileURLWithPath: work).appendingPathComponent("venv").path].compactMap { $0 }
+            .map(\.path) + [env["VIRTUAL_ENV"], work.map { URL(fileURLWithPath: $0).appendingPathComponent("venv").path }].compactMap { $0 }
         let venvPaths = roots.filter { $0.hasPrefix("/") }.flatMap { root in
             ["bin/python3", "bin/python"].map { (root as NSString).appendingPathComponent($0) }
         }
@@ -86,11 +86,11 @@ enum PythonEnv {
         if let closest {
             let modules = closest.missing.joined(separator: ", ")
             throw BuildError.message(L.build(
-                "Python requirements not met in \(closest.path). Check \(modules) in this environment, then retry.",
-                "Окружение \(closest.path) не готово к сборке. Проверьте \(modules) в этом окружении и повторите попытку."))
+                "Python requirements not met in \(closest.path). Check \(modules) or use Settings → Engines → Check build Python → Install build modules.",
+                "Окружение \(closest.path) не готово к сборке. Проверьте \(modules) или выберите Настройки → Движки → Проверить Python для сборки → Установить модули для сборки."))
         }
-        throw BuildError.message(L.build("No working Python interpreter found for nxnative.",
-                                         "Рабочий интерпретатор Python для nxnative не найден."))
+        throw BuildError.message(L.build("Install Python 3.14 and use Settings → Engines → Check build Python → Install build modules.",
+                                         "Установите Python 3.14 и выберите Настройки → Движки → Проверить Python для сборки → Установить модули для сборки."))
     }
 
     /// Managed venv with cryptography (pinned in tools/requirements-inspect.txt); created or rebuilt on demand.
@@ -164,24 +164,24 @@ enum ProfileOverlay {
     }
 
     /// Copy of the engine checkout without game data/build output, with the profile's engine_overlay on top.
-    static func derivedEngine(_ e: EngineManifest, profile: GameProfile, profileDir: URL, onLine: @escaping (String) -> Void) throws -> String? {
+    static func derivedEngine(_ e: EngineManifest, checkout: String, profile: GameProfile, profileDir: URL, onLine: @escaping (String) -> Void) throws -> String? {
         guard let rel = profile.app_overlay?.engine_overlay else { return nil }
         let overlay = profileDir.appendingPathComponent(rel)
         guard FileManager.default.fileExists(atPath: overlay.path) else { throw BuildError.message("engine overlay missing: \(overlay.path)") }
         let dst = Paths.sub("engines-src").appendingPathComponent("\(e.id)-\(profile.title_id.uppercased())")
-        let args = sourceCommand(from: e.path, to: dst, overlay: false)
-        onLine(L.t("derived engine: \(e.path) + \(overlay.path) → \(dst.path)", "производный движок: \(e.path) + \(overlay.path) → \(dst.path)"))
+        let args = sourceCommand(from: checkout, to: dst, overlay: false)
+        onLine(L.t("derived engine: \(checkout) + \(overlay.path) → \(dst.path)", "производный движок: \(checkout) + \(overlay.path) → \(dst.path)"))
         guard Sh.run(args, onLine: onLine) == 0 else { throw BuildError.message("rsync engine → \(dst.path) failed") }
         guard Sh.run(sourceCommand(from: overlay.path, to: dst, overlay: true), onLine: onLine) == 0 else {
             throw BuildError.message("rsync overlay → \(dst.path) failed")
         }
         var head = ""
-        Sh.run(["/usr/bin/git", "-C", e.path, "rev-parse", "HEAD"]) { head = $0 }
+        Sh.run(["/usr/bin/git", "-C", checkout, "rev-parse", "HEAD"]) { head = $0 }
         if let want = profile.app_overlay?.engine_base_commit, !head.isEmpty, head != want {
             onLine(L.t("WARNING: engine is at \(head.prefix(12)), the profile overlay was made for \(want.prefix(12))",
                        "ВНИМАНИЕ: движок на \(head.prefix(12)), оверлей профиля сделан для \(want.prefix(12))"))
         }
-        let stamp: [String: String] = ["engine": e.path, "engine_head": head, "overlay": overlay.path, "made": ISO8601DateFormatter().string(from: Date())]
+        let stamp: [String: String] = ["engine": checkout, "engine_head": head, "overlay": overlay.path, "made": ISO8601DateFormatter().string(from: Date())]
         if let d = try? JSONSerialization.data(withJSONObject: stamp, options: [.prettyPrinted, .sortedKeys]) {
             try? d.write(to: dst.appendingPathComponent(".switchtomac-derived.json"))
         }

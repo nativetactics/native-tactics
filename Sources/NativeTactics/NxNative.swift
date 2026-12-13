@@ -1281,21 +1281,37 @@ enum NxNativeVerify {
         guard containedPath(host, in: contents) != nil, isRegularExecutable(host) else {
             return "missing/non-exec Contents/MacOS/dmhost"
         }
-        let romfsImg = (res as NSString).appendingPathComponent("romfs.img")
-        let romfsDir = (res as NSString).appendingPathComponent("romfs")
-        var isDir: ObjCBool = false
-        var image = stat()
-        if lstat(romfsImg, &image) == 0 {
-            guard let path = containedPath(romfsImg, in: contents),
+        // pack_app now writes GameData directly, without a Resources symlink.
+        // As in launcher.c, an image takes precedence over either directory.
+        // Keep validating an old Resources alias when both image paths exist.
+        let bundled = "PlugIns/GameData.bundle/Contents/Resources"
+        var hasImage = false
+        for root in [bundled, "Resources"] {
+            let relative = root + "/romfs.img"
+            let file = contents + "/" + relative
+            var image = stat()
+            if lstat(file, &image) != 0 {
+                if errno == ENOENT { continue }
+                return "cannot inspect Contents/\(relative)"
+            }
+            guard let path = containedPath(file, in: contents),
                   stat(path, &image) == 0,
                   (Int(image.st_mode) & Int(S_IFMT)) == Int(S_IFREG), image.st_size > 0 else {
-                return "invalid or external Contents/Resources/romfs.img"
+                return "invalid or external Contents/\(relative)"
             }
-        } else {
-            guard errno == ENOENT, let path = containedPath(romfsDir, in: contents),
+            hasImage = true
+        }
+        var isDir: ObjCBool = false
+        if !hasImage {
+            var romfsDir = contents + "/" + bundled + "/romfs"
+            var directory = stat()
+            if lstat(romfsDir, &directory) != 0 && errno == ENOENT {
+                romfsDir = res + "/romfs"
+            }
+            guard let path = containedPath(romfsDir, in: contents),
                   fm.fileExists(atPath: path, isDirectory: &isDir), isDir.boolValue,
                   let kids = try? fm.contentsOfDirectory(atPath: path), !kids.isEmpty else {
-                return "missing, empty or external Contents/Resources/romfs"
+                return "missing, empty or external romfs in GameData.bundle or Contents/Resources"
             }
         }
         let dm = (res as NSString).appendingPathComponent("dm")

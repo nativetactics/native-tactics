@@ -11,6 +11,16 @@ import Foundation
 enum CLI {
     static func say(_ s: String) { print(s); fflush(stdout) }
     static func run(_ argv: [String]) -> Int32 {
+        if argv == ["--cli", "--install-build-modules"] {
+            do {
+                try BuildPython.install()
+                say("Build Python and NSZ/XCZ modules verified.")
+                return 0
+            } catch {
+                say("ERROR: \(error)")
+                return 1
+            }
+        }
         if argv.contains(where: { $0.hasPrefix("--remote-") }) { return RemoteCLI.run(argv) }
         if argv.contains(where: { $0.hasPrefix("--cloud-") }) { return CloudSync.cli(argv) }
         if argv.contains("--secure-migrate") { SecureStore.launch(); say("[stm-secure] migration completed; " + Setup.status); return Setup.keysProblem() == nil ? 0 : 1 }
@@ -210,11 +220,8 @@ enum CLI {
             return 67
         }
         if case .missingRoute = compat { return 67 }
-        // Persist override only after a successful compat that uses that checkout.
-        if let ep = pendingEnginePath, let id = compat.engine?.id, reg.engine(id: id)?.available(at: ep) == true {
-            Prefs.setEnginePath(id, ep)
-            say("[engine-path] \(id) → \(ep)")
-        } else if pendingEnginePath != nil, compat.engine == nil {
+        let engineID = compat.engine?.id
+        if let ep = pendingEnginePath, compat.engine?.available(at: ep) != true {
             say(L.t("ERROR: --engine-path not saved (no compatible engine at checkout)",
                     "ОШИБКА: --engine-path не сохранён (нет совместимого движка в checkout)"))
             return 67
@@ -222,7 +229,14 @@ enum CLI {
         if let pr = ProfileStore.shared.profile(g.applicationID) {
             say("      " + L.t("profile", "профиль") + ": \(pr.engine), \(pr.statusLabel)\(pr.status?.tested.map { " (\($0))" } ?? ""), fps \(pr.pacing?.fps_target.map(String.init) ?? "—")")
         }
-        if flags.contains("--inspect-only") { return 0 }
+        func saveEnginePath(_ id: String, _ path: String) {
+            Prefs.setEnginePath(id, path)
+            say("[engine-path] \(id) → \(path)")
+        }
+        if flags.contains("--inspect-only") {
+            if let engineID, let pendingEnginePath { saveEnginePath(engineID, pendingEnginePath) }
+            return 0
+        }
         guard compat.buildable else { return 67 }
         // 4. build
         guard let out = o["out"] else { say("--out is required"); return 64 }
@@ -230,7 +244,7 @@ enum CLI {
         let req = BuildRequest(keys: keysCopy, titleKeys: titleKeys, firmware: firmware, base: base, update: upd?.path, dlc: dlc,
                                outDir: out, appName: name, work: o["work"], compat: compat,
                                titleID: g.applicationID, bundleID: o["bundle-id"], dataDir: o["data-dir"], macSign: o["mac-sign"],
-                               updateVersion: upd?.versionNumber.map(String.init))
+                               updateVersion: upd?.versionNumber.map(String.init), checkoutOverride: pendingEnginePath)
         say("[4/4] " + L.t("build", "сборка") + " → \(req.outApp)")
         if let c = req.shaderCorpus { say("      " + L.t("shader corpus", "записанные шейдеры") + ": \(Corpus.shaders(req.titleID)) → \(c)") }
         var last = -1
@@ -238,6 +252,11 @@ enum CLI {
             if let p, Int(p * 100) != last { last = Int(p * 100); say("[progress \(last)%]") }
             say(line)
         }
+        return finishBuild(status, engineID: engineID, checkout: pendingEnginePath, save: saveEnginePath)
+    }
+
+    static func finishBuild(_ status: Int32, engineID: String?, checkout: String?, save: (String, String) -> Void) -> Int32 {
+        if status == 0, let engineID, let checkout { save(engineID, checkout) }
         return status
     }
 

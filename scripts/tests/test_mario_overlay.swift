@@ -33,9 +33,30 @@ extension MarioOverlay {
                 try put(root.appendingPathComponent("AddOnContent.bundle/Contents/Resources/aoc/\(n).img"), test == "dlc" && base == new && n == 4 ? "A" : "a")
             }
             for (file,bundle) in [("romfs.img","GameData"),("aoc","AddOnContent")] {
+                let nested = root.appendingPathComponent("\(bundle).bundle/Contents/Resources/\(file)")
+                let flat = r.appendingPathComponent(file)
+                if (test == "flat upgrade" && base == old) || test == "late bundle"
+                    || (test == "split" && ((base == old) == (file == "aoc"))) {
+                    try fm.moveItem(at: nested, to: flat)
+                    continue
+                }
+                if test == "split" || test == "flat upgrade" || (test == "alias upgrade" && base == new)
+                    || test.hasPrefix("direct") { continue }
                 let link = test == "escape" && base == old && file == "aoc" ? "../../../other" : "../PlugIns/\(bundle).bundle/Contents/Resources/\(file)"
                 try fm.createSymbolicLink(atPath: r.appendingPathComponent(file).path, withDestinationPath: link)
             }
+        }
+        let nested = new.appendingPathComponent("Contents/PlugIns/GameData.bundle/Contents/Resources")
+        let aoc = new.appendingPathComponent("Contents/PlugIns/AddOnContent.bundle/Contents/Resources/aoc")
+        switch test {
+        case "direct duplicate": try put(new.appendingPathComponent(res + "romfs.img"), "base")
+        case "direct missing DLC": try fm.removeItem(at: aoc.appendingPathComponent("4.img"))
+        case "direct different DLC": try put(aoc.appendingPathComponent("4.img"), "A")
+        case "direct escape":
+            let external = dir.appendingPathComponent("other")
+            try fm.moveItem(at: nested, to: external)
+            try fm.createSymbolicLink(at: nested, withDestinationURL: external)
+        default: break
         }
         var records = "", anchors = [String:String]()
         for n in 0..<10 {
@@ -70,7 +91,8 @@ extension MarioOverlay {
         case "no old": try fm.removeItem(at: src)
         default: break
         }
-        let good = ["enabled", "disabled", "missing", "no old", "empty", "no-staged", "matching", "legacy", "different"].contains(test)
+        let good = ["enabled", "disabled", "missing", "no old", "empty", "no-staged", "matching", "legacy", "different",
+                    "direct", "flat upgrade", "alias upgrade", "split"].contains(test)
         do {
             if test == "different" || test == "pins" {
                 let proof = try preserve(installed: old, staging: new, titleID: test == "pins" ? game : "other")
@@ -87,6 +109,7 @@ extension MarioOverlay {
                 }
             }
             let check = try transfer(old,new,anchors,10)
+            if test == "late bundle" { try put(nested.appendingPathComponent("romfs.img"), "base") }
             if test == "late staged" { try put(out.appendingPathComponent(dat + "0"), "Z") }
             if test == "late env" { try put(after, "DM_MARIO_COMBAT=1\n") }
             if test == "late" { try put(f, "Z") }
@@ -109,7 +132,9 @@ extension MarioOverlay {
         }
     }
 }
-let suite = ["enabled","disabled","missing","no old","version","build","foreign","rom","dlc","escape","invalid","conflict",
+let suite = ["direct", "flat upgrade", "alias upgrade", "split", "direct duplicate", "direct missing DLC",
+             "direct different DLC", "direct escape", "late bundle",
+             "enabled","disabled","missing","no old","version","build","foreign","rom","dlc","escape","invalid","conflict",
              "corrupt","size","metadata","extra","double","occupied","linked","late",
              "profile", "matching", "legacy", "empty", "no-staged", "auto", "new env link", "late staged", "late env", "pins", "different", "cancel"]
 for item in suite { try MarioOverlay.test(item) }

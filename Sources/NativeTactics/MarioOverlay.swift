@@ -93,14 +93,25 @@ enum MarioOverlay {
         }
         return (modules.sorted(), hash)
     }
-    private static func gameData(_ c: URL, _ name: String, _ bundle: String) throws -> URL {
-        let u = c.appendingPathComponent("Resources/").appendingPathComponent(name)
-        let expected = "../PlugIns/\(bundle).bundle/Contents/Resources/\(name)"
-        if let link = try? FileManager.default.destinationOfSymbolicLink(atPath: u.path) {
-            guard link == expected else { throw Problem.path }
-            return c.appendingPathComponent(String(expected.dropFirst(3)))
+    private static func gameData(_ c: URL, _ name: String, _ bundle: String, watching watch: inout [URL]) throws -> URL {
+        let legacy = c.appendingPathComponent("Resources/" + name)
+        let relative = "PlugIns/\(bundle).bundle/Contents/Resources/\(name)"
+        let nested = c.appendingPathComponent(relative)
+        // Watch both locations, including a currently absent one, until publication.
+        watch += [legacy, nested]
+        let fd = open(nested.path, O_RDONLY | O_CLOEXEC | O_NONBLOCK | O_NOFOLLOW_ANY)
+        if fd < 0 {
+            guard errno == ENOENT else { throw Problem.path }
+            // directory() and input() also reject links on the legacy path.
+            return legacy
         }
-        return u
+        close(fd)
+        // Earlier packs included this exact alias. Never accept two independent copies.
+        if try stamp(legacy) != nil {
+            guard (try? FileManager.default.destinationOfSymbolicLink(atPath: legacy.path)) == "../" + relative
+            else { throw Problem.path }
+        }
+        return nested
     }
     private static func settings(_ u: URL) throws -> (Data, [String:String]) {
         guard try stamp(u) != nil else { return (Data(), [:]) }
@@ -161,8 +172,11 @@ enum MarioOverlay {
         guard names.count == 1, try !directory(s).contains(where: { $0 == active || $0 == disabled }) else { throw Problem.overlay }
         let src = r.appendingPathComponent(name), dst = s.appendingPathComponent(name)
         let env = r.appendingPathComponent("dm/env.txt"), out = s.appendingPathComponent("dm/env.txt")
-        let rom = try gameData(c, "romfs.img", "GameData"), image = try gameData(d, "romfs.img", "GameData")
-        let a = try gameData(c, "aoc", "AddOnContent"), b = try gameData(d, "aoc", "AddOnContent")
+        var watch = [old, new, r, src, env, c.appendingPathComponent("Info.plist")]
+        let rom = try gameData(c, "romfs.img", "GameData", watching: &watch)
+        let image = try gameData(d, "romfs.img", "GameData", watching: &watch)
+        let a = try gameData(c, "aoc", "AddOnContent", watching: &watch)
+        let b = try gameData(d, "aoc", "AddOnContent", watching: &watch)
         let dlc = ["1.img", "2.img", "3.img", "4.img"]
         guard try directory(a) == dlc, try directory(b) == dlc else { throw Problem.data }
         let pairs = [(rom, image)] + dlc.map { (a.appendingPathComponent($0), b.appendingPathComponent($0)) }
@@ -185,9 +199,8 @@ enum MarioOverlay {
             let expected = paths.filter { ($0 as NSString).deletingLastPathComponent == folder }.map { ($0 as NSString).lastPathComponent }
             guard try directory(src.appendingPathComponent(folder)) == expected.sorted() else { throw Problem.overlay }
         }
-        var watch = [old, new, r, src, env, c.appendingPathComponent("Info.plist"), a, b]
-        for root in [r, s] { watch += ["dm/main.fixups.tsv", "aoc", "romfs.img"].map { root.appendingPathComponent($0) } }
-        for pair in pairs { watch += [pair.0, pair.1] }
+        for root in [r, s] { watch.append(root.appendingPathComponent("dm/main.fixups.tsv")) }
+        for pair in pairs.dropFirst() { watch += [pair.0, pair.1] } // DLC image files
         watch += paths.map { src.appendingPathComponent($0) }
         let before = try watch.map(stamp)
         let first = try profile(c), second = try profile(d)

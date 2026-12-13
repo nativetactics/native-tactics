@@ -302,31 +302,74 @@ final class EngineInstaller: ObservableObject {
     @Published var logLines: [String] = []
     @Published var errorMessage: String?
     @Published var state: EngineInstallState = .notInstalled
+    @Published private(set) var checkingPython = false
+    @Published private(set) var pythonReadiness: PythonEnv.NxNativeReadiness?
+    private var pythonCheckID = UUID()
+    private var scheduledPythonCheck: Task<Void, Never>?
+
+    func installBuildModules() {
+        guard !isWorking, !checkingPython else { return }
+        clearPythonCheck()
+        isWorking = true
+        progress = 0
+        phase = L.t("Installing build modules from PyPI…", "Устанавливаем модули для сборки с PyPI…")
+        logLines = []
+        errorMessage = nil
+        Task { @MainActor in
+            do {
+                try await Task.detached(priority: .utility) { try BuildPython.install() }.value
+            } catch {
+                errorMessage = String(describing: error)
+            }
+            phase = ""
+            isWorking = false
+            checkPython()
+        }
+    }
+
+    private func clearPythonCheck() {
+        scheduledPythonCheck?.cancel()
+        pythonCheckID = UUID()
+        checkingPython = false
+        pythonReadiness = nil
+    }
+
+    /// Only called by explicit engine actions. Opening Settings never runs a checkout's Python.
+    func checkPython(at rawPath: String? = nil, afterTyping: Bool = false) {
+        clearPythonCheck()
+        guard !isWorking, let engine = EngineRegistry.shared.engine(id: "nxnative") else { return }
+        let path = rawPath.map { engine.resolvedCheckout(saved: $0) } ?? engine.path
+        guard engine.available(at: path) else { return }
+        let configured = engine.python ?? "python3"
+        let env = PythonEnv.buildEnvironment(overrides: engine.env)
+        let id = pythonCheckID
+        checkingPython = true
+        scheduledPythonCheck = Task { @MainActor in
+            if afterTyping { try? await Task.sleep(nanoseconds: 400_000_000) }
+            guard !Task.isCancelled else { return }
+            DispatchQueue.global(qos: .utility).async {
+                let result = PythonEnv.nxNativeReadiness(configured: configured, enginePath: path, env: env)
+                Task { @MainActor in
+                    guard self.pythonCheckID == id else { return }
+                    self.pythonReadiness = result
+                    self.checkingPython = false
+                }
+            }
+        }
+    }
 
     init() {
         refreshState()
     }
 
     func refreshState() {
-        let fm = FileManager.default
         let ntHost = NtHostBundle.locate()
-        let configured = Prefs.enginePath("nxnative")
-        let activePath: String? = {
-            if let c = configured, !c.isEmpty {
-                let exp = (c as NSString).expandingTildeInPath
-                if fm.fileExists(atPath: (exp as NSString).appendingPathComponent("scripts/build_ipa_from_nsp.py")) {
-                    return exp
-                }
-            }
-            return EngineLocator.discoverExisting(checkFile: "scripts/build_ipa_from_nsp.py")
-        }()
-
-        guard let path = activePath else {
+        guard let engine = EngineRegistry.shared.engine(id: "nxnative"), engine.available else {
             state = .notInstalled
             return
         }
 
-        let u = URL(fileURLWithPath: path, isDirectory: true).standardizedFileURL
+        let u = URL(fileURLWithPath: engine.path, isDirectory: true).standardizedFileURL
         let isManaged = EngineLocator.isManaged(u)
         let upstreamDir: URL = (u.lastPathComponent == "derived-nxnative")
             ? u.deletingLastPathComponent().appendingPathComponent("upstream-nxnative", isDirectory: true)
@@ -362,12 +405,14 @@ final class EngineInstaller: ObservableObject {
     @discardableResult
     func autoDetect(onChanged: (() -> Void)? = nil) -> String? {
         guard let found = EngineLocator.discoverExisting(checkFile: "scripts/build_ipa_from_nsp.py") else {
+            clearPythonCheck()
             refreshState()
             return nil
         }
         Prefs.setEnginePath("nxnative", found)
         NotificationCenter.default.post(name: .stmEnginePathsChanged, object: nil)
         refreshState()
+        checkPython(at: found)
         onChanged?()
         return found
     }
@@ -379,7 +424,7 @@ final class EngineInstaller: ObservableObject {
             errorMessage = L.t("Bundled nt-host patches not found.", "Встроенные патчи nt-host не найдены.")
             return
         }
-        let configured = Prefs.enginePath("nxnative").map { ($0 as NSString).expandingTildeInPath }
+        let configured = EngineRegistry.shared.engine(id: "nxnative")?.path
         let upstreamDir: URL = {
             if let c = configured, !c.isEmpty {
                 let u = URL(fileURLWithPath: c, isDirectory: true).standardizedFileURL
@@ -396,6 +441,7 @@ final class EngineInstaller: ObservableObject {
         errorMessage = nil
         logLines = []
         progress = 0.2
+        clearPythonCheck()
         phase = L.t("Applying Native Tactics patches…", "Применяю патчи Native Tactics…")
 
         DispatchQueue.global(qos: .userInitiated).async {
@@ -418,6 +464,7 @@ final class EngineInstaller: ObservableObject {
                     Prefs.setEnginePath("nxnative", upstreamDir.path)
                     NotificationCenter.default.post(name: .stmEnginePathsChanged, object: nil)
                     self.refreshState()
+                    self.checkPython(at: upstreamDir.path)
                     onComplete?()
                 } else {
                     self.errorMessage = L.t("Patching failed (exit \(rc)).", "Ошибка применения патчей (код \(rc)).")
@@ -439,6 +486,7 @@ final class EngineInstaller: ObservableObject {
         errorMessage = nil
         logLines = []
         progress = 0.05
+        clearPythonCheck()
         phase = L.t("Preparing engine folder…", "Подготовка папки движка…")
 
         DispatchQueue.global(qos: .userInitiated).async {
@@ -506,6 +554,7 @@ final class EngineInstaller: ObservableObject {
                 Prefs.setEnginePath("nxnative", upstream.path)
                 NotificationCenter.default.post(name: .stmEnginePathsChanged, object: nil)
                 self.refreshState()
+                self.checkPython(at: upstream.path)
                 onComplete?()
             }
         }

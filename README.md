@@ -16,9 +16,11 @@ This repository does **not** include games, encryption keys, firmware, or save d
 
 Support / Поддержать: [Boosty](https://boosty.to/nativetactics)
 
-### Current build: [v0.4.27](https://github.com/nativetactics/native-tactics/releases/latest)
+### Current build: [v0.4.28](https://github.com/nativetactics/native-tactics/releases/latest)
 
-Rebuild a game to use the updated runtime. For Mario + Rabbids Kingdom Battle 1.9, see [mouse controls and camera limits](nt-host/README.md#kingdom-battle-mouse-controls).
+**Build failed in 0.4.27?** Update the launcher and retry the build in the same working folder. If Python modules are missing, select **Settings → Engines → Check build Python → Install build modules**. Native Tactics downloads packages from PyPI into an isolated environment. Use Python 3.14 for Apple Silicon when available. The command-line equivalent is `"/Applications/Native Tactics.app/Contents/MacOS/NativeTactics" --cli --install-build-modules`.
+
+Games built on 0.4.27 need no rebuild for this hotfix. For Mario + Rabbids Kingdom Battle 1.9, see [mouse controls and camera limits](nt-host/README.md#kingdom-battle-mouse-controls).
 
 Download the [`.dmg` or `.zip`](https://github.com/nativetactics/native-tactics/releases/latest) from GitHub Releases, or install with Homebrew below.
 

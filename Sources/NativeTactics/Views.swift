@@ -1400,6 +1400,9 @@ struct SettingsView: View {
                             TextField(L.t("Checkout path", "Путь к движку"), text: Binding(get: { paths[e.id] ?? "" }, set: { newValue in
                                 paths[e.id] = newValue
                                 Prefs.setEnginePath(e.id, newValue)
+                                if e.id == "nxnative" {
+                                    EngineInstaller.shared.checkPython(at: newValue.isEmpty ? nil : newValue, afterTyping: true)
+                                }
                                 NotificationCenter.default.post(name: .stmEnginePathsChanged, object: nil)
                                 wizard?.refreshCompat()
                             }))
@@ -1407,6 +1410,7 @@ struct SettingsView: View {
                                 if let p = pick(files: false, dirs: true).first {
                                     paths[e.id] = p
                                     Prefs.setEnginePath(e.id, p)
+                                    if e.id == "nxnative" { EngineInstaller.shared.checkPython(at: p) }
                                     NotificationCenter.default.post(name: .stmEnginePathsChanged, object: nil)
                                     wizard?.refreshCompat()
                                 }

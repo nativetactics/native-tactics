@@ -749,6 +749,57 @@
         }
       }
     },
+    "Build Python and NSZ/XCZ support have not been checked": {
+      "comment": "EngineInstallerView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Build Python and NSZ/XCZ support have not been checked"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Python для сборки и поддержка NSZ/XCZ ещё не проверены"
+          }
+        }
+      }
+    },
+    "Build Python is ready": {
+      "comment": "EngineInstallerView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Build Python is ready"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Python для сборки готов"
+          }
+        }
+      }
+    },
+    "Build Python is unavailable": {
+      "comment": "EngineInstallerView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Build Python is unavailable"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Python для сборки недоступен"
+          }
+        }
+      }
+    },
     "Build log": {
       "comment": "Views.swift",
       "localizations": {
@@ -762,6 +813,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Подробный журнал"
+          }
+        }
+      }
+    },
+    "Build modules are already being installed.": {
+      "comment": "BuildPython.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Build modules are already being installed."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Установка модулей сборки уже идёт."
+          }
+        }
+      }
+    },
+    "Build modules failed verification. The previous environment is unchanged.": {
+      "comment": "BuildPython.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Build modules failed verification. The previous environment is unchanged."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Модули не прошли проверку. Предыдущее окружение сохранено."
           }
         }
       }
@@ -1157,6 +1242,23 @@
         }
       }
     },
+    "Check build Python": {
+      "comment": "EngineInstallerView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check build Python"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверить Python для сборки"
+          }
+        }
+      }
+    },
     "Check cloud": {
       "comment": "LibraryView.swift",
       "localizations": {
@@ -1221,6 +1323,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Проверка архива…"
+          }
+        }
+      }
+    },
+    "Checking build Python…": {
+      "comment": "EngineInstallerView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking build Python…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверяем Python для сборки…"
           }
         }
       }
@@ -1527,6 +1646,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Выберите хост или введите адрес в локальной сети"
+          }
+        }
+      }
+    },
+    "Choose a local build environment folder.": {
+      "comment": "BuildPython.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a local build environment folder."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выберите локальную папку для окружения сборки."
           }
         }
       }
@@ -2415,6 +2551,40 @@
         }
       }
     },
+    "Could not create an isolated build environment.": {
+      "comment": "BuildPython.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not create an isolated build environment."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось создать отдельное окружение сборки."
+          }
+        }
+      }
+    },
+    "Could not install build modules from PyPI. Check your connection and try Python 3.14.": {
+      "comment": "BuildPython.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not install build modules from PyPI. Check your connection and try Python 3.14."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось установить модули с PyPI. Проверьте соединение и попробуйте Python 3.14."
+          }
+        }
+      }
+    },
     "Could not pack or unpack the save archive.": {
       "comment": "SaveTransfer.swift",
       "localizations": {
@@ -2921,6 +3091,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Загружено: "
+          }
+        }
+      }
+    },
+    "Downloads Python packages from PyPI into a separate Native Tactics environment. Requires Python 3.12 or later.": {
+      "comment": "EngineInstallerView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Downloads Python packages from PyPI into a separate Native Tactics environment. Requires Python 3.12 or later."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Скачивает пакеты с PyPI в отдельное окружение Native Tactics. Нужен Python 3.12 или новее."
           }
         }
       }
@@ -4132,6 +4319,40 @@
         }
       }
     },
+    "Install Python 3.14 for Apple Silicon and try again. Python 3.12 or later is required.": {
+      "comment": "BuildPython.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Install Python 3.14 for Apple Silicon and try again. Python 3.12 or later is required."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Установите Python 3.14 для Apple Silicon и повторите попытку. Требуется Python 3.12 или новее."
+          }
+        }
+      }
+    },
+    "Install build modules": {
+      "comment": "EngineInstallerView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Install build modules"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Установить модули для сборки"
+          }
+        }
+      }
+    },
     "Install rclone": {
       "comment": "Views.swift",
       "localizations": {
@@ -4179,6 +4400,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Установлен"
+          }
+        }
+      }
+    },
+    "Installing build modules from PyPI…": {
+      "comment": "EngineInstaller.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installing build modules from PyPI…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Устанавливаем модули для сборки с PyPI…"
           }
         }
       }
@@ -5148,6 +5386,57 @@
           "stringUnit": {
             "state": "translated",
             "value": "NSP/XCI + обновление + DLC подхватываются сами"
+          }
+        }
+      }
+    },
+    "NSZ/XCZ support is missing": {
+      "comment": "EngineInstallerView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "NSZ/XCZ support is missing"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Поддержка NSZ/XCZ отсутствует"
+          }
+        }
+      }
+    },
+    "NSZ/XCZ support is ready": {
+      "comment": "EngineInstallerView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "NSZ/XCZ support is ready"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Поддержка NSZ/XCZ готова"
+          }
+        }
+      }
+    },
+    "NSZ/XCZ support requires a working build Python": {
+      "comment": "EngineInstallerView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "NSZ/XCZ support requires a working build Python"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Для NSZ/XCZ нужен рабочий Python для сборки"
           }
         }
       }

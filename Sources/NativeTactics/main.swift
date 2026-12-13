@@ -35,7 +35,7 @@ let isCLI = args.contains("--cli") || args.contains("--list-engines") || args.co
 let isSnapshots = args.contains("--snapshots")
 // CLI / secure-migrate / snapshots: synchronous SecureStore.launch.
 // GUI: schedule migration on Setup.queue BEFORE WizardModel.revalidate (same serial queue).
-if !isRemote && !isSelfTest && !isSecureMigrate {
+if !isRemote && !isSelfTest && !isSecureMigrate && args != ["--cli", "--install-build-modules"] {
     if isCLI || isSnapshots {
         SecureStore.launch()
     } else {
