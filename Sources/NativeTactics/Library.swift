@@ -1,5 +1,6 @@
 import Foundation
 import AppKit
+import ImageIO
 import CoreServices
 import UniformTypeIdentifiers
 
@@ -1040,12 +1041,41 @@ final class LibraryStore: ObservableObject {
                 cache[entry.path]?.hasCustomCover = true
                 icons[entry.path] = cover
             } else if !missing {
-                icons[entry.path] = normalizedIcon(NSWorkspace.shared.icon(forFile: entry.path))
+                icons[entry.path] = localShelfIcon(entry)
             } else if let tid = entry.titleID, let cloudIcon = CloudAppStore.loadCloudIcon(titleID: tid) {
                 icons[entry.path] = normalizedIcon(cloudIcon)
             }
         }
         return (cache, icons)
+    }
+
+    /// Avoid a Launch Services request for unfinished bundles. For a standard
+    /// nxnative app, read its own icon without waiting on the system icon service.
+    /// User-selected covers have already taken precedence in buildCardCache.
+    static func localShelfIcon(_ entry: LibraryEntry) -> NSImage? {
+        let fm = FileManager.default
+        let contents = entry.url.appendingPathComponent("Contents")
+        let macOS = contents.appendingPathComponent("MacOS")
+        guard ["nxnative", "NativeTactics", "SwitchToMac"].contains(where: {
+            fm.isExecutableFile(atPath: macOS.appendingPathComponent($0).path)
+        }) else { return nil }
+        if entry.engine == "nxnative",
+           !fm.fileExists(atPath: entry.url.appendingPathComponent("Icon\r").path) {
+            let icon = contents.appendingPathComponent("Resources/AppIcon.icns")
+            let root = entry.url.resolvingSymlinksInPath()
+            let expected = root.appendingPathComponent("Contents/Resources/AppIcon.icns")
+            if icon.resolvingSymlinksInPath().path == expected.path,
+               let info = try? icon.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
+               info.isRegularFile == true, let size = info.fileSize, size > 0, size <= 16 * 1024 * 1024,
+               let source = CGImageSourceCreateWithURL(icon as CFURL, nil),
+               let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                   kCGImageSourceCreateThumbnailFromImageAlways: true,
+                   kCGImageSourceThumbnailMaxPixelSize: 256
+               ] as CFDictionary) {
+                return normalizedIcon(NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height)))
+            }
+        }
+        return normalizedIcon(NSWorkspace.shared.icon(forFile: entry.path))
     }
 
     /// Trims uniform transparent macOS .icns padding so full-bleed and HIG-padded app icons match size on the shelf.

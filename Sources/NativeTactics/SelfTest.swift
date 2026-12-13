@@ -1199,6 +1199,8 @@ enum SelfTest {
             check("library detects game title and title ID", LibraryIndex.detect(game.path)?.title == "Demo" && LibraryIndex.detect(game.path)?.titleID == "0100123456789000")
             check("library detects legacy SwitchToMac game bundle", LibraryIndex.detect(nested.path)?.bundleID == "local.switchtomac.game.nested")
             check("library rejects wizards, random apps and wrong executable", LibraryIndex.detect(wizard.path) == nil && LibraryIndex.detect(legacyWizard.path) == nil && LibraryIndex.detect(random.path) == nil && LibraryIndex.detect(wrongExe.path) == nil)
+            check("incomplete library bundle defers the icon without losing the entry",
+                  LibraryIndex.detect(game.path).map { LibraryStore.localShelfIcon($0) == nil } == true)
             let store = LibraryStore()
             check("library initialization does not discover apps or write index", store.entries.isEmpty && !fm.fileExists(atPath: LibraryIndex.url.path))
             var scannedOnMain = false, scanDone = false
@@ -1249,7 +1251,7 @@ enum SelfTest {
             offlineSynced.path = "\(offlineVolume)/Demo.app"
             offlineSynced.cloudSynced = true
             try LibraryIndex.save(withActivity.filter { $0.path != game.path } + [offline, offlineSynced])
-            try LibraryIndex.scan()
+            _ = try LibraryIndex.scan()
             let afterOfflineScan = try LibraryIndex.load()
             check("library rescan retains unsynced game on an unplugged external volume",
                   offline.isExternalVolumeOffline && afterOfflineScan.contains {
