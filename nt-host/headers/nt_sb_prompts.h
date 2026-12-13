@@ -285,17 +285,34 @@ static inline bool nt_sb_prompt_size_ok(uint32_t w, uint32_t h) {
     return w == 48u || w == 60u || w == 72u || w == 80u || w == 128u || w == 256u;
 }
 
+#define NT_SB_MAIN_BUILD_ID "7dd1a600b0d3d1a623d1f77c44eb8f25"
+
+static inline bool nt_sb_build_id_matches(const char *build_id) {
+    return build_id && strcmp(build_id, NT_SB_MAIN_BUILD_ID) == 0;
+}
+
+static inline bool nt_sb_rows_in_bounds(size_t buf_len, size_t offset, uint32_t w, uint32_t h, size_t stride) {
+    if (!w || !h || offset > buf_len) return false;
+    size_t row_bytes = (size_t)w * 4u;
+    if (row_bytes / 4u != (size_t)w || stride < row_bytes) return false;
+    size_t avail = buf_len - offset;
+    if (h > 1u && stride > (SIZE_MAX - row_bytes) / (size_t)(h - 1u)) return false;
+    size_t needed = (size_t)(h - 1u) * stride + row_bytes;
+    return needed <= avail;
+}
+
 /* Disable hardcoded Switch 2 FSBGameOption_ReverseOKCancel (Enable=1 -> Disable=0)
  * in Stellar Blade main (build 7dd1a600b0d3d1a623d1f77c44eb8f25) so UI uses native PS5
  * Confirm=Cross (FaceButton_Bottom) / Back=Circle (FaceButton_Right) + matching prompts,
  * leaving combat buttons (Dodge=Circle, Jump=Cross) completely untouched. */
-static inline bool nt_sb_apply_confirm_back_patch(uint8_t *base, size_t size) {
+static inline bool nt_sb_apply_confirm_back_patch(uint8_t *base, size_t size, const char *build_id) {
     static const struct { uint64_t off; uint32_t orig; uint32_t repl; } k_sites[4] = {
         { 0x04203e04ull, 0x52800028u, 0x52800008u }, /* Apply: mov w8, #1 -> #0 */
         { 0x04203e10ull, 0xf9475a88u, 0x140000e7u }, /* Apply: skip 3 Switch UI remaps -> b 0x042041ac */
         { 0x042042c0ull, 0x52800020u, 0x52800000u }, /* GetDefaultValue: mov w0, #1 -> #0 */
         { 0x042043a4ull, 0x52800028u, 0x52800008u }, /* Create: mov w8, #1 -> #0 */
     };
+    if (!nt_sb_build_id_matches(build_id)) return false;
     if (!base || size < 0x042043a8ull) return false;
     for (size_t i = 0; i < 4; i++) {
         uint32_t cur = 0;

@@ -46,6 +46,7 @@ INPUT_PATHS = (
     "nt-host/games",
     "nt-host/tests",
     "scripts/package_app.sh",
+    "scripts/check_payload.py",
     "scripts/sparkle_config.py",
     "scripts/sparkle-release.env",
     "scripts/build_receipt.py",
@@ -65,6 +66,7 @@ OUTPUT_RELPATHS = (
     "Contents/Resources/AppIcon.icns",
     "Contents/Resources/Localizable.xcstrings",
     "Contents/Resources/nt-intro-glow.mp4",
+    "Contents/Resources/nt-host/include/dmsh_xlate",
 )
 
 IGNORE_NAMES = {"__pycache__", ".DS_Store"}

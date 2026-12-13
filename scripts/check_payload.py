@@ -16,8 +16,36 @@ XLATE = 'Contents/Resources/nt-host/include/dmsh_xlate'
 XLATE_SHA256 = '5f56958ef20b1af29b0ce46157b5ec61b08ceef32994975529978f4764e7f01c'
 BIG = {XLATE: 10, 'Contents/MacOS/NativeTactics': 48, 'Contents/Resources/Assets.car': 16,
        'Contents/Resources/nt-intro-glow.mp4': 16, 'Contents/Resources/AppIcon.icns': 8}
-REQUIRED = ('MacOS/NativeTactics', 'Info.plist', 'Resources/nt-host/UPSTREAM_PIN',
-            'Resources/nt-host/apply_nt_host.py', 'Resources/Localizable.xcstrings')
+REQUIRED_99Y = (
+    'Resources/nt-host/patches/99y_container_stream.json',
+    'Resources/nt-host/patches/99y_cps_clock.json',
+    'Resources/nt-host/patches/99y_keyboard_detach.json',
+    'Resources/nt-host/patches/99y_mesh_check.json',
+    'Resources/nt-host/patches/99y_profile_controls.json',
+    'Resources/nt-host/patches/99y_ps_confirm.json',
+    'Resources/nt-host/patches/99y_ps_toggle.json',
+    'Resources/nt-host/patches/99y_record_offset.json',
+    'Resources/nt-host/patches/99y_shader_guard.json',
+    'Resources/nt-host/patches/99y_shader_scan.json',
+    'Resources/nt-host/patches/99y_sm86_xlate.json',
+    'Resources/nt-host/patches/99y_sparse_retry.json',
+    'Resources/nt-host/patches/99y_text_pad.json',
+    'Resources/nt-host/patches/99y_thread_core.json',
+    'Resources/nt-host/patches/99y_user_maps.json',
+    'Resources/nt-host/patches/99y_vertex_guard.json',
+    'Resources/nt-host/patches/99y_view_slices.json',
+    'Resources/nt-host/patches/99y_views.json',
+    'Resources/nt-host/patches/99y_vk_subpass.json',
+    'Resources/nt-host/patches/99y_zero_copies.json',
+)
+REQUIRED = (
+    'MacOS/NativeTactics',
+    'Info.plist',
+    'Resources/nt-host/UPSTREAM_PIN',
+    'Resources/nt-host/apply_nt_host.py',
+    'Resources/nt-host/include/dmsh_xlate',
+    'Resources/Localizable.xcstrings',
+) + REQUIRED_99Y
 
 
 def audit(root):
@@ -28,8 +56,6 @@ def audit(root):
             yield 'missing required file: ' + name
     if not any((root / 'Contents/Resources/nt-host/patches').glob('*.json')):
         yield 'missing host patches'
-    if (root / 'Contents/Resources/nt-host/patches/99y_sm86_xlate.json').is_file() and not (root / XLATE).is_file():
-        yield 'missing translator: ' + XLATE
     for f in root.rglob('*'):
         rel = f.relative_to(root).as_posix()
         sparkle = rel.startswith('Contents/Frameworks/Sparkle.framework/')

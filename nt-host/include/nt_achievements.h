@@ -337,6 +337,10 @@ static NSDictionary *ach_read_state(NSString *title) {
     id x = [NSJSONSerialization JSONObjectWithData:d options:0 error:nil];
     if (![x isKindOfClass:NSDictionary.class] || ![x[@"schema"] isEqual:@1] || ![x[@"titleId"] isEqual:title])
         ach_fail();
+    id unlocked = x[@"unlocked"], progress = x[@"progress"];
+    if ((unlocked && ![unlocked isKindOfClass:NSDictionary.class]) ||
+        (progress && ![progress isKindOfClass:NSDictionary.class]))
+        ach_fail();
     return x;
 }
 static NSDictionary *ach_merge(NSDictionary *result, NSString *fp, NSDictionary *rules) {
@@ -411,8 +415,10 @@ static NSDictionary *ach_merge(NSDictionary *result, NSString *fp, NSDictionary 
     }
 }
 
-/* Shared with nt_overlay.h in the same translation unit. */
+/* Shared with nt_overlay.h in the same translation unit (published on main queue). */
 static NSDictionary *ntAchRules, *ntAchState;
+/* Worker-queue private rules reference to avoid cross-thread strong-ivar races. */
+static NSDictionary *ntAchQueueRules;
 static dispatch_queue_t ntAchQueue;
 static dispatch_source_t ntAchTimer;
 static dispatch_semaphore_t ntAchGate;
@@ -475,22 +481,37 @@ static void nt_ach_init_from_disk(void) {
         return;
     NSString *path = nt_ach_rules_path();
     NSData *d = path ? [NSData dataWithContentsOfFile:path] : nil;
-    if (d)
-        ntAchRules = [NSJSONSerialization JSONObjectWithData:d options:0 error:nil];
+    NSDictionary *parsedRules = nil;
+    if (d) {
+        id obj = [NSJSONSerialization JSONObjectWithData:d options:0 error:nil];
+        if ([obj isKindOfClass:NSDictionary.class])
+            parsedRules = obj;
+    }
     @try {
-        if (ntAchRules)
-            ach_validate(ntAchRules);
+        if (parsedRules)
+            ach_validate(parsedRules);
     } @catch (NSException *e) {
         (void)e;
-        ntAchRules = nil;
+        parsedRules = nil;
         fprintf(stderr, "[nt-ach] invalid rules; disabled\n");
     }
+    NSDictionary *parsedState = @{};
     @try {
-        ntAchState = ach_read_state(ntAchRules[@"titleId"] ?: NTAchTitle);
+        parsedState = ach_read_state(parsedRules[@"titleId"] ?: NTAchTitle);
     } @catch (NSException *e) {
         (void)e;
-        ntAchState = @{};
+        parsedState = @{};
     }
+    ntAchQueueRules = parsedRules;
+#ifdef NT_M6B_UNIT_TEST
+    ntAchRules = parsedRules;
+    ntAchState = parsedState;
+#else
+    dispatch_async(dispatch_get_main_queue(), ^{
+        ntAchRules = parsedRules;
+        ntAchState = parsedState;
+    });
+#endif
     if (!ntAchTimer && ntAchQueue) {
         ntAchTimer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, ntAchQueue);
         dispatch_source_set_timer(ntAchTimer, dispatch_time(DISPATCH_TIME_NOW, 120 * NSEC_PER_SEC),
@@ -535,15 +556,16 @@ static void nt_ach_request(BOOL force) {
     /* When already on ntAchQueue (from commit handler), do work inline after init. */
     void (^body)(void) = ^{
         nt_ach_init_from_disk();
-        if (!ntAchRules || dispatch_semaphore_wait(ntAchGate, DISPATCH_TIME_NOW))
+        NSDictionary *rules = ntAchQueueRules;
+        if (!rules || dispatch_semaphore_wait(ntAchGate, DISPATCH_TIME_NOW))
             return;
 #ifdef NT_M6B_UNIT_TEST
         (void)force;
         @autoreleasepool {
             @try {
                 NSString *root = ach_save_dir(nt_ach_save_root(ntAchPendingSave)), *fp = ach_fingerprint(root);
-                NSDictionary *result = ach_evaluate(root, ntAchRules, &fp);
-                ach_merge(result, fp, ntAchRules);
+                NSDictionary *result = ach_evaluate(root, rules, &fp);
+                ach_merge(result, fp, rules);
                 ntAchLastFingerprint = fp;
                 ntAchPendingSave = nil;
             } @catch (NSException *e) {
@@ -573,7 +595,7 @@ static void nt_ach_request(BOOL force) {
                 }
                 NSString *root = ach_save_dir(nt_ach_save_root(ntAchPendingSave)), *fp = ach_fingerprint(root);
                 if (!force && [fp isEqual:ntAchLastFingerprint]) {
-                    NSDictionary *cached = ach_read_state(ntAchRules[@"titleId"]);
+                    NSDictionary *cached = ach_read_state(rules[@"titleId"]);
                     dispatch_async(dispatch_get_main_queue(), ^{
                         if (![ntAchState isEqual:cached])
                             ntAchState = cached;
@@ -584,16 +606,16 @@ static void nt_ach_request(BOOL force) {
                     fprintf(stderr, "[nt-ach] skipped: save busy\n");
                     return;
                 }
-                NSDictionary *result = ach_evaluate(root, ntAchRules, &fp);
-                NSDictionary *before = ach_read_state(ntAchRules[@"titleId"]);
-                NSDictionary *state = ach_merge(result, fp, ntAchRules);
+                NSDictionary *result = ach_evaluate(root, rules, &fp);
+                NSDictionary *before = ach_read_state(rules[@"titleId"]);
+                NSDictionary *state = ach_merge(result, fp, rules);
                 ntAchLastFingerprint = fp;
+                ntAchPendingSave = nil;
                 NSUInteger count = [state[@"unlocked"] count], prior = [before[@"unlocked"] count];
                 fprintf(stderr, "[nt-ach] eval unlocked=%lu/%lu new=%lu\n", (unsigned long)count,
-                        (unsigned long)[ntAchRules[@"achievements"] count], (unsigned long)(count - prior));
+                        (unsigned long)[rules[@"achievements"] count], (unsigned long)(count - prior));
                 dispatch_async(dispatch_get_main_queue(), ^{
                     ntAchState = state;
-                    ntAchPendingSave = nil;
                 });
             } @catch (NSException *e) {
                 (void)e;

@@ -194,15 +194,30 @@ enum ProfileOverlay {
         guard let ov = profile.app_overlay, ov.romfs_patches?.isEmpty == false || ov.info_plist?.isEmpty == false else { return nil }
         let res = (app as NSString).appendingPathComponent("Contents/Resources/totk")
         let fm = FileManager.default
+        let resURL = URL(fileURLWithPath: res, isDirectory: true).standardizedFileURL
+        let resPrefix = resURL.path.hasSuffix("/") ? resURL.path : resURL.path + "/"
         for p in ov.romfs_patches ?? [] {
             guard let py = PythonEnv.base ?? (Sh.ok(["/usr/bin/python3", "-V"]) ? "/usr/bin/python3" : nil) else { return "no python for romfs_patch.py" }
-            let out = (res as NSString).appendingPathComponent(p.into)
-            try? fm.removeItem(atPath: out)
+            let outURL = resURL.appendingPathComponent(p.into).standardizedFileURL
+            guard !p.into.hasPrefix("/"), outURL.path.hasPrefix(resPrefix) else {
+                return "RomFS patch \(p.patch) target escapes build directory: \(p.into)"
+            }
+            let out = outURL.path
+            let staged = out + ".partial-\(UUID().uuidString)"
+            try? fm.removeItem(atPath: staged)
             onLine(L.t("RomFS patch \(p.patch) → \(p.into)", "RomFS-патч \(p.patch) → \(p.into)"))
             let tool = Paths.resources.appendingPathComponent("tools/romfs_patch.py").path
             if Sh.run([py, tool, "apply", "--patch", profileDir.appendingPathComponent(p.patch).path,
-                       "--romfs", (res as NSString).appendingPathComponent(p.romfs), "--out", out], onLine: onLine) != 0 {
+                       "--romfs", (res as NSString).appendingPathComponent(p.romfs), "--out", staged], onLine: onLine) != 0 {
+                try? fm.removeItem(atPath: staged)
                 return L.t("RomFS patch \(p.patch) failed (is this the same game version?)", "RomFS-патч \(p.patch) не применился (та же версия игры?)")
+            }
+            try? fm.removeItem(atPath: out)
+            do {
+                try fm.moveItem(atPath: staged, toPath: out)
+            } catch {
+                try? fm.removeItem(atPath: staged)
+                return "RomFS patch \(p.patch) install failed: \(error.localizedDescription)"
             }
         }
         let plistURL = URL(fileURLWithPath: app).appendingPathComponent("Contents/Info.plist")

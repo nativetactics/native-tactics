@@ -54,10 +54,19 @@ int main(void) {
     nt_sb_render_dualsense_bgra(buf, 256, 256, NT_SB_BTN_FACE_BOTTOM, NT_SB_STYLE_ITEM);
     free(buf);
 
-    /* 5. Verify ReverseOKCancel 4-word patcher bounds & exact-word guard */
-    assert(!nt_sb_apply_confirm_back_patch(NULL, 0));
+    /* 5. Verify ReverseOKCancel 4-word patcher bounds, build ID guard & row bounds */
+    assert(!nt_sb_apply_confirm_back_patch(NULL, 0, NT_SB_MAIN_BUILD_ID));
     uint8_t small[64] = {0};
-    assert(!nt_sb_apply_confirm_back_patch(small, sizeof(small)));
+    assert(!nt_sb_apply_confirm_back_patch(small, sizeof(small), NT_SB_MAIN_BUILD_ID));
+    assert(!nt_sb_apply_confirm_back_patch(small, sizeof(small), "00000000000000000000000000000000"));
+    assert(!nt_sb_apply_confirm_back_patch(small, sizeof(small), NULL));
+
+    assert(nt_sb_rows_in_bounds(1024, 0, 16, 16, 64));
+    assert(!nt_sb_rows_in_bounds(1023, 0, 16, 16, 64));
+    assert(!nt_sb_rows_in_bounds(1024, 1, 16, 16, 64));
+    assert(!nt_sb_rows_in_bounds(1024, 1025, 16, 16, 64));
+    assert(!nt_sb_rows_in_bounds(1024, 0, 16, 16, 60)); /* stride < w * 4 */
+    assert(!nt_sb_rows_in_bounds(SIZE_MAX, 0, 16, 16, SIZE_MAX / 4)); /* overflow */
 
     printf("test_sb_prompts: ALL PASS (%zu icons verified)\n", NT_SB_SW2_ICON_COUNT);
     return 0;

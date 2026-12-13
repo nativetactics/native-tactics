@@ -694,9 +694,10 @@ static void sr_encoded(void *ref, void *frame, OSStatus status, VTEncodeInfoFlag
         if (data) {
             const void *p = NULL;
             size_t n = 0;
-            dispatch_data_t mapped = dispatch_data_create_map(data, &p, &n);
+            __attribute__((objc_precise_lifetime)) dispatch_data_t mapped = dispatch_data_create_map(data, &p, &n);
+            if (mapped && p && n)
+                [self.incoming appendBytes:p length:n];
             (void)mapped;
-            [self.incoming appendBytes:p length:n];
             while (self.peer == c && self.incoming.length >= 4) {
                 uint32_t len = 0;
                 memcpy(&len, self.incoming.bytes, 4);
@@ -901,11 +902,30 @@ static void sr_encoded(void *ref, void *frame, OSStatus status, VTEncodeInfoFlag
             (id)kCVPixelBufferPixelFormatTypeKey : @(kCVPixelFormatType_32BGRA),
             (id)kCVPixelBufferIOSurfacePropertiesKey : @{}
         };
-        CVPixelBufferPoolCreate(NULL, NULL, (__bridge CFDictionaryRef)attrs, &_encodePool);
-        VTPixelTransferSessionCreate(NULL, &_transfer);
+        CVReturn poolErr = CVPixelBufferPoolCreate(NULL, NULL, (__bridge CFDictionaryRef)attrs, &_encodePool);
+        OSStatus xferErr = VTPixelTransferSessionCreate(NULL, &_transfer);
+        if (poolErr != kCVReturnSuccess || xferErr != noErr || !self.encodePool || !self.transfer) {
+            fprintf(stderr, "[nt-remote] transfer/pool unavailable pool=%d xfer=%d\n", (int)poolErr, (int)xferErr);
+            if (_transfer) {
+                VTPixelTransferSessionInvalidate(_transfer);
+                CFRelease(_transfer);
+                _transfer = NULL;
+            }
+            if (_encodePool) {
+                CVPixelBufferPoolRelease(_encodePool);
+                _encodePool = NULL;
+            }
+            if (_encoder) {
+                VTCompressionSessionInvalidate(_encoder);
+                CFRelease(_encoder);
+                _encoder = NULL;
+            }
+            [self drop:@"encoder unavailable"];
+            return;
+        }
     }
     CVPixelBufferRef scaled = NULL;
-    if (!self.encodePool ||
+    if (!self.encodePool || !self.transfer ||
         CVPixelBufferPoolCreatePixelBufferWithAuxAttributes(
             NULL, self.encodePool, (__bridge CFDictionaryRef) @{ (id)kCVPixelBufferPoolAllocationThresholdKey : @2 }, &scaled))
         return;
