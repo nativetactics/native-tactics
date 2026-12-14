@@ -4,20 +4,20 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <channel>
         <title>Native Tactics</title>
         <item>
-            <title>0.4.31</title>
-            <pubDate>Mon, 14 Dec 2026 15:14:47 +1000</pubDate>
-            <link>https://github.com/nativetactics/native-tactics/releases/tag/v0.4.31</link>
-            <sparkle:version>0.4.31</sparkle:version>
-            <sparkle:shortVersionString>0.4.31</sparkle:shortVersionString>
+            <title>0.4.32</title>
+            <pubDate>Tue, 15 Dec 2026 06:16:54 +1000</pubDate>
+            <link>https://github.com/nativetactics/native-tactics/releases/tag/v0.4.32</link>
+            <sparkle:version>0.4.32</sparkle:version>
+            <sparkle:shortVersionString>0.4.32</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
             <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <enclosure url="https://github.com/nativetactics/native-tactics/releases/download/v0.4.31/Native-Tactics-v0.4.31.zip" length="13622545" type="application/octet-stream" sparkle:edSignature="a0cdx+lsoVIDF05pPT/nKlBnC4lyPlB0bDR9iJCIT0+2ET8E3csvzoBE7JNbnyMonkCXE1ctaUSC5N/RVEfJAA=="></enclosure>
+            <enclosure url="https://github.com/nativetactics/native-tactics/releases/download/v0.4.32/Native-Tactics-v0.4.32.zip" length="13629769" type="application/octet-stream" sparkle:edSignature="1sISyofDxMGJYm5R0zZOuS4aYfTBWBAk1nBw/4PcAfJyBHxVSFv8z6+BW8vFSnQf0x5sdWbNoQjLzfpqeaO1BA=="></enclosure>
             <sparkle:deltas>
-                <enclosure url="https://github.com/nativetactics/native-tactics/releases/download/v0.4.31/Native-Tactics-v0.4.31-from-0.4.30.delta" sparkle:deltaFrom="0.4.30" length="634850" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="976240" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="I7AxpCSI2N4oKSXDtQjN8Lq7225ejr7/u1iDbHGtWVasbyPMovkTv7TDsQNdW7tCLKLNNGfdhvUEtIDuGTM+CA=="></enclosure>
+                <enclosure url="https://github.com/nativetactics/native-tactics/releases/download/v0.4.32/Native-Tactics-v0.4.32-from-0.4.31.delta" sparkle:deltaFrom="0.4.31" length="674466" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="976240" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="CIOAM00IK/ms5MH0M64ImAwbj5r8RDvSzzQwLd51UKPTQxGoaoEyqgjXTyoMbmYjAsskvB8Zw2dEXfZudiX5Aw=="></enclosure>
             </sparkle:deltas>
         </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: ayT49YSvwhMr1mzZ0lw4K6DNqYo4Q8YPmLcSjajfFzmxFvCRusc+VctzMpHxE6GdJamzMGjYQieVlA4SeTL8AA==
+edSignature: WzH7vs/lndsVKESr7LJZqtpgpHKCcirHHH5N4YCrqg1uthrRYH8ROmZ7ccUH+7W/jKVFamigid1wPs76NJVrAQ==
 length: 1757
 -->
