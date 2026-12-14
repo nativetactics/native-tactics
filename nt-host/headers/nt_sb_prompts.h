@@ -306,20 +306,30 @@ static inline bool nt_sb_rows_in_bounds(size_t buf_len, size_t offset, uint32_t 
  * Confirm=Cross (FaceButton_Bottom) / Back=Circle (FaceButton_Right) + matching prompts,
  * leaving combat buttons (Dodge=Circle, Jump=Cross) completely untouched. */
 static inline bool nt_sb_apply_confirm_back_patch(uint8_t *base, size_t size, const char *build_id) {
-    static const struct { uint64_t off; uint32_t orig; uint32_t repl; } k_sites[4] = {
+    /* Self-healing FSBGameOption_ReverseOKCancel patch (PS5 Cross=Confirm / Circle=Back):
+     * 1) Force option value = 0 in Apply / GetDefaultValue / Create so 0xeb04d20 prompt swap clears.
+     * 2) Flip the 3 UI action remaps in Apply (UI_FaceButton_Bottom, UI_FaceButton_Right, UI_SubtitleJump)
+     *    so existing Switch-swapped saves/ActionMappings are actively restored to Bottom(Cross)/Right(Circle)
+     *    while leaving combat actions (Dodge/Jump) completely untouched. */
+    static const struct { uint64_t off; uint32_t orig; uint32_t repl; } k_sites[9] = {
         { 0x04203e04ull, 0x52800028u, 0x52800008u }, /* Apply: mov w8, #1 -> #0 */
-        { 0x04203e10ull, 0xf9475a88u, 0x140000e7u }, /* Apply: skip 3 Switch UI remaps -> b 0x042041ac */
+        { 0x04203e7cull, 0xf946f6f9u, 0xf946eaf9u }, /* UI_FaceButton_Bottom: NewKey #0xde8(Right) -> #0xdd0(Bottom) */
+        { 0x04203e80ull, 0xf946eb1bu, 0xf946f71bu }, /* UI_FaceButton_Bottom: OldKey #0xdd0(Bottom) -> #0xde8(Right) */
+        { 0x04203fb4ull, 0xf946eb19u, 0xf946f719u }, /* UI_FaceButton_Right:  NewKey #0xdd0(Bottom) -> #0xde8(Right) */
+        { 0x04203fb8ull, 0xf946f6fbu, 0xf946eafbu }, /* UI_FaceButton_Right:  OldKey #0xde8(Right) -> #0xdd0(Bottom) */
+        { 0x042040e0ull, 0xf946f6f4u, 0xf946eaf4u }, /* UI_SubtitleJump:      NewKey #0xde8(Right) -> #0xdd0(Bottom) */
+        { 0x042040e4ull, 0xf946eb17u, 0xf946f717u }, /* UI_SubtitleJump:      OldKey #0xdd0(Bottom) -> #0xde8(Right) */
         { 0x042042c0ull, 0x52800020u, 0x52800000u }, /* GetDefaultValue: mov w0, #1 -> #0 */
         { 0x042043a4ull, 0x52800028u, 0x52800008u }, /* Create: mov w8, #1 -> #0 */
     };
     if (!nt_sb_build_id_matches(build_id)) return false;
     if (!base || size < 0x042043a8ull) return false;
-    for (size_t i = 0; i < 4; i++) {
+    for (size_t i = 0; i < 9; i++) {
         uint32_t cur = 0;
         memcpy(&cur, base + k_sites[i].off, 4);
         if (cur != k_sites[i].orig) return false;
     }
-    for (size_t i = 0; i < 4; i++) {
+    for (size_t i = 0; i < 9; i++) {
         uint32_t val = k_sites[i].repl;
         memcpy(base + k_sites[i].off, &val, 4);
     }

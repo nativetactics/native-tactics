@@ -1056,7 +1056,7 @@
       }
     },
     "Cancel": {
-      "comment": "Library.swift, LibraryView.swift, ManualSaveProfilePicker.swift, Views.swift",
+      "comment": "GameDetailsSheet.swift, Library.swift, LibraryView.swift, ManualSaveProfilePicker.swift, Views.swift",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -1888,6 +1888,40 @@
         }
       }
     },
+    "Clear Cache": {
+      "comment": "GameDetailsSheet.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear Cache"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Очистить кэш"
+          }
+        }
+      }
+    },
+    "Clear Shader Cache…": {
+      "comment": "GameDetailsSheet.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear Shader Cache…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Очистить кэш шейдеров…"
+          }
+        }
+      }
+    },
     "Clear search": {
       "comment": "LibraryView.swift",
       "localizations": {
@@ -1935,6 +1969,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Закройте все игры перед синхронизацией."
+          }
+        }
+      }
+    },
+    "Close the game before clearing its shader cache.": {
+      "comment": "GameDetailsSheet.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close the game before clearing its shader cache."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Закройте игру перед очисткой кэша шейдеров."
           }
         }
       }
@@ -6308,6 +6359,23 @@
         }
       }
     },
+    "No shader cache folder found for this game.": {
+      "comment": "GameDetailsSheet.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No shader cache folder found for this game."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Папка кэша шейдеров для этой игры не найдена."
+          }
+        }
+      }
+    },
     "No vault file yet.": {
       "comment": "Views.swift",
       "localizations": {
@@ -7243,6 +7311,23 @@
         }
       }
     },
+    "Removes temporary runtime shader caches and Metal archives (saves and cheats are kept). The game must be closed.": {
+      "comment": "GameDetailsSheet.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Removes temporary runtime shader caches and Metal archives (saves and cheats are kept). The game must be closed."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Удаляет временный кэш шейдеров и архивы Metal (сохранения и читы не затрагиваются). Игра должна быть закрыта."
+          }
+        }
+      }
+    },
     "Replace App": {
       "comment": "Views.swift",
       "localizations": {
@@ -7987,6 +8072,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Настройки"
+          }
+        }
+      }
+    },
+    "Shader cache is already empty.": {
+      "comment": "GameDetailsSheet.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shader cache is already empty."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Кэш шейдеров уже пуст."
           }
         }
       }

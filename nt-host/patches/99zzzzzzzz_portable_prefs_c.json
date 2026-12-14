@@ -1,0 +1,30 @@
+{
+  "description": "Portable Mode Phase 2 (C): export DM_PORTABLE_PREFS=<sup >/launcher-prefs.plist when portable and read launcher/account/cloud/mic prefs from it via CFPropertyList without touching host CFPreferences.",
+  "file": "dm/mac/launcher.c",
+  "replacements": [
+    {
+      "old": "// Saved control remaps (launcher.DM_KEYMAP, launcher.DM_PAD_MAP): validated whole by the host's parser (input_map.h), applied after launch env and env.txt on both windowed and no-window launches.\nstatic void saved_control(CFStringRef domain, const char *env, int pad) {\n    CFStringRef key = CFStringCreateWithFormat(NULL, NULL, CFSTR(\"launcher.%s\"), env);\n    if (!key) return;\n    CFPropertyListRef v = CFPreferencesCopyAppValue(key, domain); CFRelease(key);\n",
+      "new": "// Portable prefs helper: when DM_PORTABLE_PREFS points to an XML plist on an external SSD, read from it directly without touching host CFPreferences.\nstatic int nt_portable_prefs_active(void) {\n    const char *p = getenv(\"DM_PORTABLE_PREFS\");\n    return p && p[0] == '/';\n}\nstatic CFPropertyListRef nt_pref_copy_value(CFStringRef key, CFStringRef domain) {\n    const char *path = getenv(\"DM_PORTABLE_PREFS\");\n    if (path && path[0] == '/') {\n        FILE *f = fopen(path, \"rb\");\n        if (!f) return NULL;\n        if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return NULL; }\n        long sz = ftell(f);\n        if (sz <= 0 || sz > (1 << 20) || fseek(f, 0, SEEK_SET) != 0) { fclose(f); return NULL; }\n        unsigned char *buf = malloc((size_t)sz);\n        if (!buf) { fclose(f); return NULL; }\n        size_t got = fread(buf, 1, (size_t)sz, f);\n        fclose(f);\n        if (got != (size_t)sz) { free(buf); return NULL; }\n        CFDataRef data = CFDataCreateWithBytesNoCopy(kCFAllocatorDefault, buf, (CFIndex)got, kCFAllocatorMalloc);\n        if (!data) { free(buf); return NULL; }\n        CFPropertyListRef plist = CFPropertyListCreateWithData(kCFAllocatorDefault, data, kCFPropertyListImmutable, NULL, NULL);\n        CFRelease(data);\n        if (!plist) return NULL;\n        CFPropertyListRef res = NULL;\n        if (CFGetTypeID(plist) == CFDictionaryGetTypeID()) {\n            const void *val = CFDictionaryGetValue((CFDictionaryRef)plist, key);\n            if (val) res = CFRetain(val);\n        }\n        CFRelease(plist);\n        return res;\n    }\n    return domain ? CFPreferencesCopyAppValue(key, domain) : NULL;\n}\n\n// Saved control remaps (launcher.DM_KEYMAP, launcher.DM_PAD_MAP): validated whole by the host's parser (input_map.h), applied after launch env and env.txt on both windowed and no-window launches.\nstatic void saved_control(CFStringRef domain, const char *env, int pad) {\n    CFStringRef key = CFStringCreateWithFormat(NULL, NULL, CFSTR(\"launcher.%s\"), env);\n    if (!key) return;\n    CFPropertyListRef v = nt_pref_copy_value(key, domain); CFRelease(key);\n"
+    },
+    {
+      "old": "static void saved_controls(void) {\n    CFBundleRef bundle = CFBundleGetMainBundle();\n    CFStringRef domain = bundle ? CFBundleGetIdentifier(bundle) : NULL;\n    if (!domain) return;\n    const char *off = getenv(\"DM_SAVED_CHOICES\");\n    if (off && !strcmp(off, \"0\")) { fprintf(stderr, \"launcher: saved controls ignored (DM_SAVED_CHOICES=0)\\n\"); return; }\n    CFPreferencesAppSynchronize(domain);\n",
+      "new": "static void saved_controls(void) {\n    CFBundleRef bundle = CFBundleGetMainBundle();\n    CFStringRef domain = bundle ? CFBundleGetIdentifier(bundle) : NULL;\n    int portable = nt_portable_prefs_active();\n    if (!domain && !portable) return;\n    const char *off = getenv(\"DM_SAVED_CHOICES\");\n    if (off && !strcmp(off, \"0\")) { fprintf(stderr, \"launcher: saved controls ignored (DM_SAVED_CHOICES=0)\\n\"); return; }\n    if (!portable && domain) CFPreferencesAppSynchronize(domain);\n"
+    },
+    {
+      "old": "    CFStringRef domain = CFBundleGetIdentifier(CFBundleGetMainBundle());\n    if (!domain || !mask) return 0;\n    CFPropertyListRef v = CFPreferencesCopyAppValue(CFSTR(\"account.user\"), domain); char s[32];\n",
+      "new": "    CFStringRef domain = CFBundleGetIdentifier(CFBundleGetMainBundle());\n    if ((!domain && !nt_portable_prefs_active()) || !mask) return 0;\n    CFPropertyListRef v = nt_pref_copy_value(CFSTR(\"account.user\"), domain); char s[32];\n"
+    },
+    {
+      "old": "    CFStringRef domain = CFBundleGetIdentifier(CFBundleGetMainBundle());\n    if (getenv(\"DM_SAVE_SYNC\") || !domain) return;\n    CFPropertyListRef v = CFPreferencesCopyAppValue(CFSTR(\"cloudSaves.folder\"), domain); char s[PATH_MAX];\n",
+      "new": "    CFStringRef domain = CFBundleGetIdentifier(CFBundleGetMainBundle());\n    if (getenv(\"DM_SAVE_SYNC\") || (!domain && !nt_portable_prefs_active())) return;\n    CFPropertyListRef v = nt_pref_copy_value(CFSTR(\"cloudSaves.folder\"), domain); char s[PATH_MAX];\n"
+    },
+    {
+      "old": "    CFStringRef domain = CFBundleGetIdentifier(CFBundleGetMainBundle());\n    if (getenv(\"DM_MIC_DEVICE\") || (ignore && !strcmp(ignore, \"0\")) || !domain) return;\n    CFPropertyListRef value = CFPreferencesCopyAppValue(CFSTR(\"launcher.DM_MIC_DEVICE\"), domain);\n",
+      "new": "    CFStringRef domain = CFBundleGetIdentifier(CFBundleGetMainBundle());\n    if (getenv(\"DM_MIC_DEVICE\") || (ignore && !strcmp(ignore, \"0\")) || (!domain && !nt_portable_prefs_active())) return;\n    CFPropertyListRef value = nt_pref_copy_value(CFSTR(\"launcher.DM_MIC_DEVICE\"), domain);\n"
+    },
+    {
+      "old": "    mkdirs(save); mkdirs(temp); mkdirs(logs);\n    rename(log, prev);\n",
+      "new": "    mkdirs(save); mkdirs(temp); mkdirs(logs);\n    if (use_portable) {\n        snprintf(p, sizeof p, \"%s/launcher-prefs.plist\", sup);\n        setenv(\"DM_PORTABLE_PREFS\", p, 0);\n    }\n    rename(log, prev);\n"
+    }
+  ]
+}

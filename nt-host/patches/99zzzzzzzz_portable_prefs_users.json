@@ -1,0 +1,18 @@
+{
+  "description": "Portable Mode Phase 2 (AccountUsers): default to NTLauncherPrefs.current on macOS so active user slot travels in launcher-prefs.plist.",
+  "file": "dm/ios/Sources/LauncherUsers.swift",
+  "replacements": [
+    {
+      "old": "    static func effectiveSlot(defaults: UserDefaults = .standard) -> Int {\n",
+      "new": "    #if os(macOS)\n    static var defaultStore: UserDefaults { NTLauncherPrefs.current }\n    #else\n    static var defaultStore: UserDefaults { .standard }\n    #endif\n\n    static func effectiveSlot(defaults: UserDefaults = AccountUsers.defaultStore) -> Int {\n"
+    },
+    {
+      "old": "    static func select(_ slot: Int, defaults: UserDefaults = .standard) {\n",
+      "new": "    static func select(_ slot: Int, defaults: UserDefaults = AccountUsers.defaultStore) {\n"
+    },
+    {
+      "old": "    static func applyToEnv(defaults: UserDefaults = .standard) -> Int {\n",
+      "new": "    static func applyToEnv(defaults: UserDefaults = AccountUsers.defaultStore) -> Int {\n"
+    }
+  ]
+}

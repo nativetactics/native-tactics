@@ -50,9 +50,23 @@ struct ManualSaveProfiles: Equatable {
         }
         guard let id = entry.titleID, CloudGate.title(id) else { throw Problem.path }
         let root = Paths.nxNativeDataRoot.appendingPathComponent(id, isDirectory: true)
-        let saved = entry.bundleID.isEmpty ? nil :
-            CFPreferencesCopyAppValue("account.user" as CFString, entry.bundleID as CFString) as? String
+        let saved: String?
+        if Paths.mode.isPortableOrCustom {
+            saved = readPortableAccountUser(in: root)
+        } else {
+            saved = entry.bundleID.isEmpty ? nil :
+                CFPreferencesCopyAppValue("account.user" as CFString, entry.bundleID as CFString) as? String
+        }
         return try read(app: URL(fileURLWithPath: entry.path), titleRoot: root, savedUser: saved)
+    }
+
+    static func readPortableAccountUser(in titleRoot: URL) -> String? {
+        let plist = titleRoot.appendingPathComponent("launcher-prefs.plist")
+        guard let data = try? Data(contentsOf: plist), data.count <= (1 << 20),
+              let dict = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any] else {
+            return nil
+        }
+        return dict["account.user"] as? String
     }
 
     /// The macOS launcher reads the local env before the bundled one. Its relative

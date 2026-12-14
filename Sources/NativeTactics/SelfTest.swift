@@ -4724,14 +4724,55 @@ enum SelfTest {
         let nxEnv = LibraryStore.portableLaunchEnvironment(
             titleID: tid, engine: "nxnative", appPath: "/Volumes/SSD/Games/Mario.app", mode: .portable(ssdData)
         )
-        check("portableLaunchEnvironment injects DM_SUPPORT_ROOT/DM_SAVE/DM_CHEATS for nxnative",
+        check("portableLaunchEnvironment injects DM_SUPPORT_ROOT/DM_SAVE/DM_CHEATS/DM_PORTABLE_PREFS for nxnative",
               nxEnv["DM_SUPPORT_ROOT"] == ssdData.appendingPathComponent("nxnative").path &&
               nxEnv["DM_SAVE"] == ssdData.appendingPathComponent("nxnative/\(tid)/save").path &&
-              nxEnv["DM_CHEATS"] == ssdData.appendingPathComponent("nxnative/\(tid)/cheats").path)
+              nxEnv["DM_CHEATS"] == ssdData.appendingPathComponent("nxnative/\(tid)/cheats").path &&
+              nxEnv["DM_PORTABLE_PREFS"] == ssdData.appendingPathComponent("nxnative/\(tid)/launcher-prefs.plist").path)
         let stdEnv = LibraryStore.portableLaunchEnvironment(
             titleID: tid, engine: "nxnative", appPath: "/tmp/Mario.app", mode: .standard(fakeAppSupport)
         )
         check("portableLaunchEnvironment is empty in standard mode", stdEnv.isEmpty)
+
+        // 3b. Portable launcher-prefs.plist account.user reading & ShaderCacheCleaner safety
+        let portableTitleDir = ssdData.appendingPathComponent("nxnative/\(tid)", isDirectory: true)
+        try fm.createDirectory(at: portableTitleDir.appendingPathComponent("save", isDirectory: true), withIntermediateDirectories: true)
+        try fm.createDirectory(at: portableTitleDir.appendingPathComponent("cheats", isDirectory: true), withIntermediateDirectories: true)
+        try fm.createDirectory(at: portableTitleDir.appendingPathComponent("temp", isDirectory: true), withIntermediateDirectories: true)
+        try Data("archive".utf8).write(to: portableTitleDir.appendingPathComponent("pso_archive.bin"))
+        try Data("savedata".utf8).write(to: portableTitleDir.appendingPathComponent("save/slot0.sav"))
+        let plistData = try PropertyListSerialization.data(fromPropertyList: ["account.user": "3", "window.show": false], format: .xml, options: 0)
+        try plistData.write(to: portableTitleDir.appendingPathComponent("launcher-prefs.plist"), options: .atomic)
+        check("ManualSaveProfiles.readPortableAccountUser reads account.user from launcher-prefs.plist",
+              ManualSaveProfiles.readPortableAccountUser(in: portableTitleDir) == "3")
+
+        let cacheEntry = LibraryEntry(path: "/Volumes/SSD/Games/Mario.app", title: "Mario", bundleID: "org.nxnative.test", titleID: tid, engine: "nxnative")
+        var blockedWhileRunning = false
+        do {
+            _ = try ShaderCacheCleaner.clear(for: cacheEntry, nxRoot: ssdData.appendingPathComponent("nxnative", isDirectory: true), isRunning: { true })
+        } catch ShaderCacheCleaner.ClearError.gameRunning {
+            blockedWhileRunning = true
+        }
+        check("ShaderCacheCleaner refuses to clear while game is running (SteaMac PR #186)",
+              blockedWhileRunning && fm.fileExists(atPath: portableTitleDir.appendingPathComponent("pso_archive.bin").path))
+
+        let partialRes = try ShaderCacheCleaner.clear(
+            for: cacheEntry,
+            nxRoot: ssdData.appendingPathComponent("nxnative", isDirectory: true),
+            isRunning: { false },
+            removeItem: { url in
+                if url.lastPathComponent == "temp" {
+                    throw NSError(domain: NSCocoaErrorDomain, code: NSFileWriteNoPermissionError, userInfo: [NSLocalizedDescriptionKey: "busy"])
+                }
+                try fm.removeItem(at: url)
+            }
+        )
+        check("ShaderCacheCleaner reports failures explicitly and preserves save/cheats (SteaMac PR #189)",
+              partialRes.removedCount == 1 &&
+              partialRes.failures.count == 1 && partialRes.failures[0].name == "temp" &&
+              !fm.fileExists(atPath: portableTitleDir.appendingPathComponent("pso_archive.bin").path) &&
+              fm.fileExists(atPath: portableTitleDir.appendingPathComponent("save/slot0.sav").path) &&
+              fm.fileExists(atPath: portableTitleDir.appendingPathComponent("cheats").path))
 
         // 4. Atmosphère Cheats parser, store, precedence, import, and Build ID extraction
         let cheatText = """

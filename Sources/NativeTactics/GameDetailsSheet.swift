@@ -1,6 +1,97 @@
 import Foundation
 import SwiftUI
+import AppKit
 import Darwin
+
+/// Safe per-game runtime shader-cache cleaner (inspired by fxgl/steamac PR #186/#189, implemented from scratch):
+/// refuses to clear while the game is running so live Metal archives stay intact, and reports every removal failure explicitly.
+enum ShaderCacheCleaner {
+    struct Failure: Equatable, Sendable {
+        let name: String
+        let reason: String
+    }
+
+    struct Result: Equatable, Sendable {
+        let removedCount: Int
+        let freedBytes: Int64
+        let failures: [Failure]
+    }
+
+    enum ClearError: LocalizedError, Equatable {
+        case gameRunning
+        case noDataFolder
+
+        var errorDescription: String? {
+            switch self {
+            case .gameRunning:
+                return L.t("Close the game before clearing its shader cache.",
+                           "Закройте игру перед очисткой кэша шейдеров.")
+            case .noDataFolder:
+                return L.t("No shader cache folder found for this game.",
+                           "Папка кэша шейдеров для этой игры не найдена.")
+            }
+        }
+    }
+
+    static func cacheTargets(for entry: LibraryEntry, nxRoot: URL = Paths.nxNativeDataRoot, legacyRoot: URL = Paths.support) -> [URL] {
+        guard let tid = entry.titleID, tid.count == 16 else { return [] }
+        let fm = FileManager.default
+        if GameDataPaths.engine(of: entry) == .nxnative {
+            let titleDir = nxRoot.appendingPathComponent(tid, isDirectory: true)
+            guard let items = try? fm.contentsOfDirectory(at: titleDir, includingPropertiesForKeys: nil, options: []) else {
+                return []
+            }
+            return items.filter { u in
+                let name = u.lastPathComponent
+                return name == "temp"
+                    || name == "shader_missing.txt"
+                    || name.hasPrefix("pso_archive")
+                    || name.hasSuffix(".metallib.cache")
+            }.sorted { $0.lastPathComponent < $1.lastPathComponent }
+        } else {
+            let dir = legacyRoot.appendingPathComponent("games/\(tid)/shader-cache", isDirectory: true)
+            return fm.fileExists(atPath: dir.path) ? [dir] : []
+        }
+    }
+
+    static func isGameRunning(_ entry: LibraryEntry) -> Bool {
+        let std = entry.url.standardizedFileURL
+        return NSWorkspace.shared.runningApplications.contains { app in
+            if let u = app.bundleURL?.standardizedFileURL, u == std { return true }
+            if !entry.bundleID.isEmpty, app.bundleIdentifier == entry.bundleID { return true }
+            return false
+        }
+    }
+
+    static func clear(
+        for entry: LibraryEntry,
+        nxRoot: URL = Paths.nxNativeDataRoot,
+        legacyRoot: URL = Paths.support,
+        isRunning: (() -> Bool)? = nil,
+        removeItem: ((URL) throws -> Void)? = nil
+    ) throws -> Result {
+        if (isRunning ?? { isGameRunning(entry) })() {
+            throw ClearError.gameRunning
+        }
+        let targets = cacheTargets(for: entry, nxRoot: nxRoot, legacyRoot: legacyRoot)
+        let remover = removeItem ?? { try FileManager.default.removeItem(at: $0) }
+        var removed = 0
+        var freed: Int64 = 0
+        var failures: [Failure] = []
+        for url in targets {
+            let bytes = (try? ManagedStorageReport.selectedDirectoryBytes(url))
+                ?? ((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init) ?? 0)
+            do {
+                try remover(url)
+                removed += 1
+                freed += bytes
+            } catch {
+                failures.append(Failure(name: url.lastPathComponent, reason: error.localizedDescription))
+            }
+        }
+        return Result(removedCount: removed, freedBytes: freed, failures: failures)
+    }
+}
 
 /// Only inspect a selected local game. The launcher's CFBundle version and UI
 /// language are not reliable sources for the game's version or language list.
@@ -96,6 +187,9 @@ struct GameDetailsSheet: View {
     let entry: LibraryEntry
     @Environment(\.dismiss) private var dismiss
     @State private var requests = GameDetailRequests()
+    @State private var cacheStatus: String?
+    @State private var cacheStatusIsError = false
+    @State private var confirmClearCache = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -126,11 +220,35 @@ struct GameDetailsSheet: View {
             } else {
                 ProgressView().frame(maxWidth: .infinity, minHeight: 140)
             }
+            if let cacheStatus {
+                Text(cacheStatus)
+                    .font(.caption)
+                    .foregroundStyle(cacheStatusIsError ? .red : .secondary)
+                    .textSelection(.enabled)
+            }
             HStack {
                 Button(L.t("Refresh", "Обновить")) { requests.refresh() }
+                if entry.titleID?.count == 16 {
+                    Button(L.t("Clear Shader Cache…", "Очистить кэш шейдеров…")) {
+                        confirmClearCache = true
+                    }
+                }
                 Spacer()
                 Button(L.t("Done", "Готово")) { dismiss() }.keyboardShortcut(.defaultAction)
             }
+        }
+        .confirmationDialog(
+            L.t("Clear shader cache for «\(entry.title)»?", "Очистить кэш шейдеров для «\(entry.title)»?"),
+            isPresented: $confirmClearCache,
+            titleVisibility: .visible
+        ) {
+            Button(L.t("Clear Cache", "Очистить кэш"), role: .destructive) {
+                clearShaderCache()
+            }
+            Button(L.t("Cancel", "Отмена"), role: .cancel) {}
+        } message: {
+            Text(L.t("Removes temporary runtime shader caches and Metal archives (saves and cheats are kept). The game must be closed.",
+                     "Удаляет временный кэш шейдеров и архивы Metal (сохранения и читы не затрагиваются). Игра должна быть закрыта."))
         }
         .padding(24).frame(width: 530)
         .task(id: requests.id) {
@@ -144,6 +262,30 @@ struct GameDetailsSheet: View {
 
     private func size(_ bytes: Int64?) -> String? {
         bytes.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) }
+    }
+
+    private func clearShaderCache() {
+        do {
+            let res = try ShaderCacheCleaner.clear(for: entry)
+            if !res.failures.isEmpty {
+                cacheStatusIsError = true
+                let list = res.failures.map { "\($0.name): \($0.reason)" }.joined(separator: "; ")
+                cacheStatus = L.t("Cleared \(res.removedCount) item(s), \(res.failures.count) failed: \(list)",
+                                  "Удалено: \(res.removedCount), ошибок: \(res.failures.count): \(list)")
+            } else if res.removedCount == 0 {
+                cacheStatusIsError = false
+                cacheStatus = L.t("Shader cache is already empty.", "Кэш шейдеров уже пуст.")
+            } else {
+                cacheStatusIsError = false
+                let freed = ByteCountFormatter.string(fromByteCount: res.freedBytes, countStyle: .file)
+                cacheStatus = L.t("Cleared \(res.removedCount) cache item(s) (\(freed) freed).",
+                                  "Очищено элементов кэша: \(res.removedCount) (освобождено \(freed)).")
+                requests.refresh()
+            }
+        } catch {
+            cacheStatusIsError = true
+            cacheStatus = error.localizedDescription
+        }
     }
 
     private func row(_ title: String, _ value: String) -> some View {

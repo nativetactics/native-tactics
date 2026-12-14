@@ -1935,6 +1935,7 @@ final class LibraryStore: ObservableObject {
             return [
                 "DM_SUPPORT_ROOT": nxRoot.path,
                 "DM_ROOT": titleDir.path,
+                "DM_PORTABLE_PREFS": titleDir.appendingPathComponent("launcher-prefs.plist").path,
                 "DM_SAVE": titleDir.appendingPathComponent("save", isDirectory: true).path,
                 "DM_CHEATS": titleDir.appendingPathComponent("cheats", isDirectory: true).path,
                 "DM_TEMP": titleDir.appendingPathComponent("temp", isDirectory: true).path,

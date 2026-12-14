@@ -326,7 +326,6 @@ static void nt_xcom_ui_observe(uintptr_t frame) {
     for (int i = 0; i < NT_XCOM_UI_OWNER_COUNT && kind == NT_XCOM_UI_OWNER_NONE; ++i)
         if (nt_xcom_node_is(owner, k_nt_xcom_ui_owners[i].name)) kind = k_nt_xcom_ui_owners[i].kind;
     if (kind == NT_XCOM_UI_OWNER_NONE) return;
-    g_xcom_ui_next_ns = now + 250000000ULL;
     const void *object = (const void *)nt_xcom_read_word((const unsigned char *)(frame + 0x20));
     if (!object || ((uintptr_t)object & 7)) return;
     const bool want_mouse = !g_xcom_pad_recent;
@@ -334,7 +333,10 @@ static void nt_xcom_ui_observe(uintptr_t frame) {
     int changed = 0;
     if (kind == NT_XCOM_UI_OWNER_MOVIE) {
         changed += nt_xcom_ui_set_movie_mouse(object, want_mouse);
+        /* Don't throttle when a single movie just flipped so sibling/modal movies (e.g. UIProgressDialogue) update immediately. */
+        if (!changed) g_xcom_ui_next_ns = now + 250000000ULL;
     } else {
+        g_xcom_ui_next_ns = now + 250000000ULL;
         for (int m = 0; m < 3; ++m) {
             uintptr_t params[4] = {0};
             if (nt_xcom_call_movie_script(object, nt_xcom_ui_name(m), params) && params[0])
@@ -389,7 +391,9 @@ static void nt_xcom_gfx_dispatch(uint32_t type, uint32_t button, float scroll_de
         if (!mv || ((uintptr_t)mv & 7)) continue;
         if ((*(const uint32_t *)(mv + 0x25d8) & 0x40000u) == 0) continue;
         if (set_cc && *(const uint32_t *)(mv + 0xa60) == 0) set_cc(mv, 1u);
-        handle_ev(mv, &ev);
+        uint32_t res = handle_ev(mv, &ev);
+        /* Stop click/wheel propagation once a top/modal Scaleform movie consumes the event (HE_NoDefaultAction = 1). */
+        if (type != 1u && (res & 1u) != 0) break;
     }
 }
 
