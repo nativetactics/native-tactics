@@ -9,8 +9,8 @@
           "new": "    if (g_merge && (!g.valueChangedHandler || g.controller.extendedGamepad != g)) return;\n    if (nt_text_pad_event(g, YES)) return;"
         },
         {
-          "old": "        if (gone) { if (!jc1_gc_unread(gone)) pad_lights(gone, -1); dm_motion_detach(gone, 0); }",
-          "new": "        if (gone) { gone.extendedGamepad.valueChangedHandler = nil; if (!jc1_gc_unread(gone)) pad_lights(gone, -1); dm_motion_detach(gone, 0); }"
+          "old": "        if (gone) { if (!pad_gc_unread(gone)) pad_lights(gone, -1); dm_motion_detach(gone, 0); }",
+          "new": "        if (gone) { gone.extendedGamepad.valueChangedHandler = nil; if (!pad_gc_unread(gone)) pad_lights(gone, -1); dm_motion_detach(gone, 0); }"
         },
         {
           "old": "if (!any) { if (!g_hidpads && !g_gippads && !g_jc1_pads && !dm_switch2_pads()) dm_pad_set(0, 0, 0, 0, 0);",
@@ -26,7 +26,7 @@
         },
         {
           "old": "static void input_apply(front_mac_input_diff d) {",
-          "new": "// Mirror GC pad routing for gyroscopes. A background connection owns its\n// player slot but starts a fresh sensor stream only when pads resume.\nstatic void pads_gc_motion_active(int on) {\n    if (g_merge) {\n        for (GCController *c in GCController.controllers) if (c.extendedGamepad && !jc1_gc_unread(c)) {\n            if (on) dm_motion_attach(c, 0); else dm_motion_detach(c, 0);\n        }\n    } else for (int p = 0; p < DM_PLAYERS; p++) if (g_held[p]) {\n        if (on) dm_motion_attach(g_held[p], p); else dm_motion_detach(g_held[p], p);\n    }\n}\nstatic void input_apply(front_mac_input_diff d) {"
+          "new": "// Mirror GC pad routing for gyroscopes. A background connection owns its\n// player slot but starts a fresh sensor stream only when pads resume.\nstatic void pads_gc_motion_active(int on) {\n    if (g_merge) {\n        for (GCController *c in GCController.controllers) if (c.extendedGamepad && !pad_gc_unread(c)) {\n            if (on) dm_motion_attach(c, 0); else dm_motion_detach(c, 0);\n        }\n    } else for (int p = 0; p < DM_PLAYERS; p++) if (g_held[p]) {\n        if (on) dm_motion_attach(g_held[p], p); else dm_motion_detach(g_held[p], p);\n    }\n}\nstatic void input_apply(front_mac_input_diff d) {"
         },
         {
           "old": "        dm_motion_pro_active(0); hidpad_motion_clear();",
