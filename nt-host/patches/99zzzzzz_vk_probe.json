@@ -3,8 +3,8 @@
   "file": "dm/gfx/tools/vk_shaders.py",
   "replacements": [
     {
-      "old": "    for d, _, fs in os.walk(root):\n        for f in sorted(fs):\n            p = os.path.join(d, f)\n            with open(p, 'rb') as fh: head = fh.read(8)\n            if head.startswith(SPIRV_MAGIC): yield p, 'spirv'\n            elif head == MATERIAL_MAGIC: yield p, 'material'\n            elif head.startswith(b'ucfb'): yield p, 'ucfb'\n",
-      "new": "    for d, _, fs in os.walk(root):\n        for f in sorted(fs):\n            p = os.path.join(d, f)\n            # This probe closes the file immediately, so avoid buffering payload bytes.\n            with open(p, 'rb', buffering=0) as fh: head = fh.read(8)\n            if head.startswith(SPIRV_MAGIC): yield p, 'spirv'\n            elif head == MATERIAL_MAGIC: yield p, 'material'\n            elif head.startswith(b'ucfb'): yield p, 'ucfb'\n"
+      "old": "    for d, _, fs in os.walk(root):\n        for f in sorted(fs):\n            p = os.path.join(d, f)\n            with open(p, 'rb') as fh: head = fh.read(8)\n            if head.startswith(SPIRV_MAGIC): yield p, 'spirv'\n            elif head.startswith(FSL_MAGIC): yield p, 'fsl'\n            elif head == MATERIAL_MAGIC: yield p, 'material'\n            elif head.startswith(b'ucfb'): yield p, 'ucfb'",
+      "new": "    for d, _, fs in os.walk(root):\n        for f in sorted(fs):\n            p = os.path.join(d, f)\n            # This probe closes the file immediately, so avoid buffering payload bytes.\n            with open(p, 'rb', buffering=0) as fh: head = fh.read(8)\n            if head.startswith(SPIRV_MAGIC): yield p, 'spirv'\n            elif head.startswith(FSL_MAGIC): yield p, 'fsl'\n            elif head == MATERIAL_MAGIC: yield p, 'material'\n            elif head.startswith(b'ucfb'): yield p, 'ucfb'"
     }
   ]
 }

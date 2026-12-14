@@ -13,7 +13,7 @@ PRIVATE = re.compile(rb'/(?:Users|home)/[\w.\x80-\xff-][^/\x00\r\n]{0,254}/[^\s"
 GAME_DATA = {'.nsp', '.nsz', '.xci', '.xcz', '.nup', '.nca', '.nro', '.nso', '.romfs',
              '.npdm', '.nacp', '.keys', '.ipsw', '.tfc', '.upk', '.sav', '.dmg', '.iso'}
 XLATE = 'Contents/Resources/nt-host/include/dmsh_xlate'
-XLATE_SHA256 = '5f56958ef20b1af29b0ce46157b5ec61b08ceef32994975529978f4764e7f01c'
+XLATE_SHA256 = '927e83314690508c2c3bbff03484c4de0c92ee1d9ffa22ee785778f2309bdee1'
 BIG = {XLATE: 10, 'Contents/MacOS/NativeTactics': 48, 'Contents/Resources/Assets.car': 16,
        'Contents/Resources/nt-intro-glow.mp4': 16, 'Contents/Resources/AppIcon.icns': 8}
 REQUIRED_99Y = (

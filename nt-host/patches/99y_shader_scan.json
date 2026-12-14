@@ -32,8 +32,8 @@
           "new": "            say('shader prep: NVN translation skipped (cache hit)')\n            PROG.end(f'{note}, reused (inputs unchanged)'); return out"
         },
         {
-          "old": "run([py, repo / 'dm/gfx/tools/shader_split.py', '--json-paths'",
-          "new": "run([py, repo / 'dm/gfx/tools/nt_shader_timing.py', '--json-paths'"
+          "old": "run([py, repo / 'dm/gfx/tools/shader_split.py', *flags,",
+          "new": "run([py, repo / 'dm/gfx/tools/nt_shader_timing.py', *flags,"
         },
         {
           "old": "    text = (logs / 'shader_split.log').read_text(errors='replace')",

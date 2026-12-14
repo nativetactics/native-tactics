@@ -27,10 +27,6 @@
           "new": "    with open(dmsh_chain.LOCK) as f: lock = f.read()\n    return ('lock\\0' + lock +"
         },
         {
-          "old": "                    value = json.load(open(src))",
-          "new": "                    with open(src) as f: value = json.load(f)"
-        },
-        {
           "old": "    path = os.path.join(w, f'{vk}_{gk}_m3.metal'); open(path, 'w').write(msl)",
           "new": "    path = os.path.join(w, f'{vk}_{gk}_m3.metal')\n    with open(path, 'w') as f: f.write(msl)"
         }

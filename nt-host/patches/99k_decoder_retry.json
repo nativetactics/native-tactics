@@ -26,8 +26,8 @@
       "new": "if gone and 'no streaming decoder to find' not in oodle_said(): oodle_red(comp, n, gone=True)"
     },
     {
-      "old": "try: return scan_file_in(args)\n    except (Exception, SystemExit)",
-      "new": "try: return scan_file_in(args)\n    except DecoderHostError: raise\n    except (Exception, SystemExit)"
+      "old": "    try:\n        res = scan_file_in(args)\n        return _filter_sibling_nvn2(res) if args[1].startswith('program/') else res\n    except (Exception, SystemExit)",
+      "new": "    try:\n        res = scan_file_in(args)\n        return _filter_sibling_nvn2(res) if args[1].startswith('program/') else res\n    except DecoderHostError: raise\n    except (Exception, SystemExit)"
     },
     {
       "old": "try: ue_inline_shaders(read(), label, out)\n        except (Exception, SystemExit)",
