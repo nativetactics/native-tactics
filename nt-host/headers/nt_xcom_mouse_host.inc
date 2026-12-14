@@ -391,9 +391,9 @@ static void nt_xcom_gfx_dispatch(uint32_t type, uint32_t button, float scroll_de
         if (!mv || ((uintptr_t)mv & 7)) continue;
         if ((*(const uint32_t *)(mv + 0x25d8) & 0x40000u) == 0) continue;
         if (set_cc && *(const uint32_t *)(mv + 0xa60) == 0) set_cc(mv, 1u);
-        uint32_t res = handle_ev(mv, &ev);
-        /* Stop click/wheel propagation once a top/modal Scaleform movie consumes the event (HE_NoDefaultAction = 1). */
-        if (type != 1u && (res & 1u) != 0) break;
+        (void)handle_ev(mv, &ev);
+        /* Do NOT break on HandleEvent return bits: XCOM 2's top overlay movie returns 0x3 (HE_Completed)
+         * unconditionally for every click, which would starve movies[0] (e.g. UIProgressDialogue ACCEPT). */
     }
 }
 
