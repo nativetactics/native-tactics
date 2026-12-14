@@ -1,0 +1,18 @@
+{
+  "description": "Support Portable Mode / external SSD data root in dm/mac/launcher.c via DM_SUPPORT_ROOT env or auto-detection of a portable marker (NativeTactics.portable) or external-volume (/Volumes/) library root when launching a game .app from <root>/Games/<Game>.app.",
+  "file": "dm/mac/launcher.c",
+  "replacements": [
+    {
+      "old": "int main(int argc, char **argv) {\n",
+      "new": "static int nt_portable_support_root(const char *contents_real, char *out, size_t n) {\n    const char *env = getenv(\"DM_SUPPORT_ROOT\");\n    if (env && env[0] == '/') {\n        int k = snprintf(out, n, \"%s\", env);\n        return k > 0 && (size_t)k < n;\n    }\n    if (!contents_real || !*contents_real) return 0;\n    char dir[PATH_MAX];\n    int k = snprintf(dir, sizeof dir, \"%s\", contents_real);\n    if (k <= 0 || (size_t)k >= sizeof dir) return 0;\n    /* contents_real = <root>/Games/<Game>.app/Contents -> strip Contents, <Game>.app, Games */\n    for (int up = 0; up < 3; up++) {\n        char *sl = strrchr(dir, '/');\n        if (!sl || sl == dir) return 0;\n        if (up == 2 && strcmp(sl + 1, \"Games\") != 0) return 0;\n        *sl = 0;\n    }\n    char probe[PATH_MAX];\n    struct stat st;\n    int has_marker = 0;\n    if (snprintf(probe, sizeof probe, \"%s/NativeTactics.portable\", dir) < (int)sizeof probe && !stat(probe, &st)) has_marker = 1;\n    if (!has_marker && snprintf(probe, sizeof probe, \"%s/../NativeTactics.portable\", dir) < (int)sizeof probe && !stat(probe, &st)) has_marker = 1;\n    /* On external volumes (/Volumes/...), also recognize an existing Native Tactics library root (library.json). */\n    if (!has_marker && !strncmp(dir, \"/Volumes/\", 9) && snprintf(probe, sizeof probe, \"%s/library.json\", dir) < (int)sizeof probe && !stat(probe, &st)) has_marker = 1;\n    if (!has_marker) return 0;\n    k = snprintf(out, n, \"%s/nxnative\", dir);\n    return k > 0 && (size_t)k < n;\n}\n\nint main(int argc, char **argv) {\n"
+    },
+    {
+      "old": "    const char *home = getenv(\"HOME\"); if (!home || !*home) { boot_failed(id); return 1; }\n    char sup[PATH_MAX], save[PATH_MAX], temp[PATH_MAX], logs[PATH_MAX], log[PATH_MAX], prev[PATH_MAX];\n    snprintf(sup, sizeof sup, \"%s/Library/Application Support/nxnative/%s\", home, id);\n",
+      "new": "    const char *home = getenv(\"HOME\"); if (!home || !*home) { boot_failed(id); return 1; }\n    char sup[PATH_MAX], save[PATH_MAX], temp[PATH_MAX], logs[PATH_MAX], log[PATH_MAX], prev[PATH_MAX], portable_root[PATH_MAX] = \"\";\n    int use_portable = nt_portable_support_root(contents_real, portable_root, sizeof portable_root);\n    if (use_portable) snprintf(sup, sizeof sup, \"%s/%s\", portable_root, id);\n    else snprintf(sup, sizeof sup, \"%s/Library/Application Support/nxnative/%s\", home, id);\n"
+    },
+    {
+      "old": "    snprintf(p, sizeof p, \"%s/Library/Application Support/nxnative/system\", home); setenv(\"DM_SYSTEM_DIR\", p, 0);   // the player's own console files, for every game\n",
+      "new": "    if (use_portable) snprintf(p, sizeof p, \"%s/system\", portable_root);\n    else snprintf(p, sizeof p, \"%s/Library/Application Support/nxnative/system\", home);\n    setenv(\"DM_SYSTEM_DIR\", p, 0);   // the player's own console files, for every game\n"
+    }
+  ]
+}

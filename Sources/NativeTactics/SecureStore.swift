@@ -91,7 +91,7 @@ enum SecureStore {
             if let memoryTestKey { return memoryTestKey }
             guard create else { throw SecureError.unavailable }
             for folder in ["keys","firmware"] {
-                if let e = fm.enumerator(at: Paths.support.appendingPathComponent(folder),includingPropertiesForKeys:nil), e.allObjects.compactMap({ $0 as? URL }).contains(where: { $0.pathExtension.lowercased() == "enc" }) { throw SecureError.unavailable }
+                if let e = fm.enumerator(at: Paths.localSupport.appendingPathComponent(folder),includingPropertiesForKeys:nil), e.allObjects.compactMap({ $0 as? URL }).contains(where: { $0.pathExtension.lowercased() == "enc" }) { throw SecureError.unavailable }
             }
             let generated = SymmetricKey(size:.bits256); memoryTestKey = generated; return generated
         }
@@ -101,7 +101,7 @@ enum SecureStore {
         var item: CFTypeRef?; let status = SecItemCopyMatching(q as CFDictionary, &item)
         if status == errSecItemNotFound && create {
             for folder in ["keys", "firmware"] {
-                let u = Paths.support.appendingPathComponent(folder)
+                let u = Paths.localSupport.appendingPathComponent(folder)
                 if let e = fm.enumerator(at: u, includingPropertiesForKeys: nil), e.allObjects.compactMap({ $0 as? URL }).contains(where: { $0.pathExtension.lowercased() == "enc" }) { throw SecureError.unavailable }
             }
             let generated = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }
@@ -228,7 +228,7 @@ enum SecureStore {
     /// Tests can simulate separate launches explicitly; production always uses one ID per process.
     static func launch(invocation: String = launchID) {
         cleanupStale()
-        let support = Paths.support
+        let support = Paths.localSupport
         let fd = open(support.appendingPathComponent("secure-migration.lock").path, O_CREAT | O_RDWR | O_NOFOLLOW, 0o600)
         guard fd >= 0 else { return }; defer { flock(fd, LOCK_UN); close(fd) }; guard flock(fd, LOCK_EX | LOCK_NB) == 0 else { return }
         let old = ((try? fm.contentsOfDirectory(at: support, includingPropertiesForKeys: nil)) ?? []).filter { $0.lastPathComponent.hasPrefix("keys.migrating-") }

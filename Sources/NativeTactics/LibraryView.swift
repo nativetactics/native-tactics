@@ -18,6 +18,22 @@ struct LibraryShelf: View {
         let hasHiddenOnly = !searching && counts.all == 0 && !store.entries.isEmpty && !store.showHidden && store.entries.contains(where: \.hidden)
         let isFilteredEmpty = visible.isEmpty && (searching || (counts.all > 0 && store.platformFilter != .all))
         VStack(alignment: .leading, spacing: 14) {
+            if let offline = store.offlineCustomRoot {
+                HStack(spacing: 10) {
+                    Image(systemName: "externaldrive.badge.xmark").foregroundStyle(.orange)
+                    Text(L.t("External library drive «\(offline.volumeName)» is disconnected. Connect it to access your portable games and saves.",
+                             "Внешний диск с библиотекой «\(offline.volumeName)» отключён. Подключите его для доступа к играм и сохранениям."))
+                        .font(.callout)
+                    Spacer()
+                    Button(L.t("Use Local Library", "Перейти на локальную")) {
+                        store.switchToLocalLibrary()
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+                .padding(.horizontal, 12).padding(.vertical, 8)
+                .background(RoundedRectangle(cornerRadius: 10).fill(Color.orange.opacity(0.14)))
+            }
             if let upd = updater.availableUpdate {
                 HStack(spacing: 10) {
                     Image(systemName: "arrow.down.app.fill").foregroundStyle(.blue)
@@ -218,6 +234,11 @@ struct LibraryShelf: View {
             if let entry = store.engineUpdateEntry {
                 EngineUpdateSheet(store: store, entry: entry, report: store.cardCache[entry.path]?.engineUpdate, openBuilder: build)
                     .id(entry.path)
+            }
+        }
+        .sheet(isPresented: Binding(get: { store.cheatsEntry != nil }, set: { if !$0 { store.cheatsEntry = nil } })) {
+            if let entry = store.cheatsEntry {
+                CheatsSheet(entry: entry).id(entry.path)
             }
         }
         .confirmationDialog(L.t("Add this game to the Dock?", "Добавить игру в Dock?"), isPresented: $store.confirmDock, titleVisibility: .visible) {
@@ -633,6 +654,11 @@ struct LibraryShelf: View {
                             }
                         }
                         if !missing && entry.engine == "nxnative" {
+                            Button {
+                                store.cheatsEntry = entry
+                            } label: {
+                                Label(L.t("Cheats…", "Читы…"), systemImage: "wand.and.stars")
+                            }
                             Button {
                                 store.engineUpdateEntry = entry
                             } label: {

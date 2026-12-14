@@ -49,8 +49,7 @@ struct ManualSaveProfiles: Equatable {
             return Self(slots: [Slot(number: 0, nickname: nil, directory: save)], preferred: 0, registry: nil)
         }
         guard let id = entry.titleID, CloudGate.title(id) else { throw Problem.path }
-        let root = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Application Support/nxnative/\(id)", isDirectory: true)
+        let root = Paths.nxNativeDataRoot.appendingPathComponent(id, isDirectory: true)
         let saved = entry.bundleID.isEmpty ? nil :
             CFPreferencesCopyAppValue("account.user" as CFString, entry.bundleID as CFString) as? String
         return try read(app: URL(fileURLWithPath: entry.path), titleRoot: root, savedUser: saved)

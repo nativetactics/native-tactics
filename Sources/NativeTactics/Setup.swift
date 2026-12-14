@@ -34,9 +34,9 @@ enum SetupError: LocalizedError {
 enum Setup {
     /// Single serial queue for SecureStore migration, revalidate, and Setup mutations.
     static let queue = DispatchQueue(label: "local.nativetactics.setup", qos: .userInitiated)
-    static var settingsURL: URL { Paths.support.appendingPathComponent("settings.json") }
-    static var keysDir: URL { Paths.sub("keys") }
-    static var firmwareDir: URL { Paths.sub("firmware") }
+    static var settingsURL: URL { Paths.localSupport.appendingPathComponent("settings.json") }
+    static var keysDir: URL { Paths.localSub("keys") }
+    static var firmwareDir: URL { Paths.localSub("firmware") }
     static var keysPath: String { keysDir.appendingPathComponent("prod.keys.enc").path }
     static var titleKeysPath: String { keysDir.appendingPathComponent("title.keys.enc").path }
     /// Test counters: reading a published SetupSnapshot must not bump these.
@@ -178,10 +178,10 @@ enum Setup {
         let fonts = needed.filter { ($0["title"] as? String ?? "") != "0100000000000809" }
         guard fonts.count >= 5 else { throw SetupError.invalid(L.t("the firmware lacks the shared-font packages", "в прошивке нет пакетов системных шрифтов")) }
         let total = needed.reduce(0) { $0 + ($1["size"] as? Int ?? 0) }
-        let free: Int64 = ((try? Paths.support.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?.volumeAvailableCapacityForImportantUsage).flatMap { $0 } ?? Int64.max
+        let free: Int64 = ((try? Paths.localSupport.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?.volumeAvailableCapacityForImportantUsage).flatMap { $0 } ?? Int64.max
         guard Int64(total) * 2 < free else { throw SetupError.invalid(L.t("not enough disk space", "мало места на диске")) }
         // build in firmware.partial, then swap: a failure leaves the previous stored firmware intact
-        let partial = Paths.support.appendingPathComponent("firmware.partial")
+        let partial = Paths.localSupport.appendingPathComponent("firmware.partial")
         try? fm.removeItem(at: partial); try fm.createDirectory(at: partial, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: partial) }   // our own scratch folder (gone after a successful swap)
         var files: [String: Int] = [:]
@@ -194,8 +194,8 @@ enum Setup {
         }
         let check = Inspector.firmware(partial.path, keys: keys, enginePathOverride: enginePathOverride)
         guard check.version == v, check.fontNCAs == fonts.count else { throw SetupError.invalid(L.t("the copied firmware does not verify", "скопированная прошивка не проходит проверку")) }
-        let old = Paths.support.appendingPathComponent("firmware.old")
-        let dst = Paths.support.appendingPathComponent("firmware", isDirectory: true)   // not `firmwareDir`: that getter recreates it
+        let old = Paths.localSupport.appendingPathComponent("firmware.old")
+        let dst = Paths.localSupport.appendingPathComponent("firmware", isDirectory: true)   // not `firmwareDir`: that getter recreates it
         try? fm.removeItem(at: old)
         if fm.fileExists(atPath: dst.path) { try fm.moveItem(at: dst, to: old) }
         do { try fm.moveItem(at: partial, to: dst) } catch { try? fm.moveItem(at: old, to: dst); throw error }
@@ -259,7 +259,7 @@ enum Setup {
     static func reset() {
         let fm = FileManager.default
         for u in [keysDir, firmwareDir, settingsURL] { try? fm.removeItem(at: u) }
-        for u in (try? fm.contentsOfDirectory(at: Paths.support, includingPropertiesForKeys: nil)) ?? [] where u.lastPathComponent.hasPrefix("keys.migrating-") { try? fm.removeItem(at: u) }
+        for u in (try? fm.contentsOfDirectory(at: Paths.localSupport, includingPropertiesForKeys: nil)) ?? [] where u.lastPathComponent.hasPrefix("keys.migrating-") { try? fm.removeItem(at: u) }
         _ = SecureStore.deleteKey()
     }
 }

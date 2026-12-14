@@ -39,7 +39,7 @@ enum PythonEnv {
     private static var cachedBase: String?
     private static var cachedInspector: String?
     static var lastInspectorHint: String?
-    static var venv: URL { Paths.sub("python").appendingPathComponent("venv") }
+    static var venv: URL { Paths.localSub("python").appendingPathComponent("venv") }
     static func healthy(_ py: String, imports: String = "cryptography, compression.zstd") -> Bool { Sh.ok([py, "-c", "import \(imports)"]) }
 
     /// Use the checkout or workspace venv before falling back to PATH. Keep the venv invocation path intact.

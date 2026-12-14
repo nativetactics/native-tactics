@@ -4441,6 +4441,12 @@ enum SelfTest {
             check("DiagnosticReport/L10n suite threw: \(error.localizedDescription)", false)
         }
 
+        do {
+            try checkPortableModeAndCheats(in: tmp, check: { check($0, $1) })
+        } catch {
+            check("PortableMode/Cheats suite threw: \(error.localizedDescription)", false)
+        }
+
         check("secure in-memory test key deleted", SecureStore.deleteKey() && (try? SecureStore.key()) == nil)
         print("self-test: \(passed) passed, \(failed) failed")
         return failed == 0 ? 0 : 1
@@ -4639,6 +4645,154 @@ enum SelfTest {
         _ = try git(["commit", "-qm", "rewriter and host"])
         check("unclassified guest build changes block an otherwise host-only update",
               report()?.recommendation == .fullRebuild && report()?.fastSource == nil)
+    }
+
+    private static func checkPortableModeAndCheats(in tmp: URL, check: (String, Bool) -> Void) throws {
+        let fm = FileManager.default
+        let base = tmp.appendingPathComponent("portable-and-cheats", isDirectory: true)
+        try fm.createDirectory(at: base, withIntermediateDirectories: true)
+
+        // 1. Portable mode resolution precedence
+        let fakeAppSupport = base.appendingPathComponent("AppSupport", isDirectory: true)
+        try fm.createDirectory(at: fakeAppSupport, withIntermediateDirectories: true)
+        let ssdDir = base.appendingPathComponent("FakeSSD", isDirectory: true)
+        let ssdApp = ssdDir.appendingPathComponent("Native Tactics.app", isDirectory: true)
+        let ssdData = ssdDir.appendingPathComponent(Paths.portableFolderName, isDirectory: true)
+        try fm.createDirectory(at: ssdApp, withIntermediateDirectories: true)
+        try fm.createDirectory(at: ssdData, withIntermediateDirectories: true)
+
+        let envMode = Paths.resolveMode(
+            env: ["NT_DATA_DIR": base.appendingPathComponent("EnvRoot").path],
+            appBundleURL: ssdApp,
+            customPath: "/Volumes/Other/Data",
+            appSupport: fakeAppSupport
+        )
+        check("NT_DATA_DIR takes highest precedence", envMode == .envOverride(base.appendingPathComponent("EnvRoot", isDirectory: true)))
+
+        let portableMode = Paths.resolveMode(
+            env: [:],
+            appBundleURL: ssdApp,
+            customPath: "/Volumes/Other/Data",
+            appSupport: fakeAppSupport
+        )
+        check("sibling NativeTacticsData next to .app auto-enables portable mode", portableMode == .portable(ssdData))
+
+        let markerOnlyDir = base.appendingPathComponent("MarkerOnly", isDirectory: true)
+        let markerApp = markerOnlyDir.appendingPathComponent("Native Tactics.app", isDirectory: true)
+        try fm.createDirectory(at: markerApp, withIntermediateDirectories: true)
+        try Data("portable=1\n".utf8).write(to: markerOnlyDir.appendingPathComponent(Paths.portableMarkerName))
+        let markerMode = Paths.resolveMode(env: [:], appBundleURL: markerApp, customPath: nil, appSupport: fakeAppSupport)
+        check("NativeTactics.portable marker triggers portable mode",
+              markerMode == .portable(markerOnlyDir.appendingPathComponent(Paths.portableFolderName, isDirectory: true)))
+
+        let offlineMode = Paths.resolveMode(
+            env: [:],
+            appBundleURL: URL(fileURLWithPath: "/Applications/Native Tactics.app"),
+            customPath: "/Volumes/MissingSSD/NativeTacticsData",
+            appSupport: fakeAppSupport,
+            volumeMounted: { _ in false }
+        )
+        if case .customOffline(let cfgPath, let vol, _) = offlineMode {
+            check("unmounted external custom root reports customOffline without creating dir",
+                  cfgPath == "/Volumes/MissingSSD/NativeTacticsData" && vol == "MissingSSD")
+        } else {
+            check("unmounted external custom root reports customOffline without creating dir", false)
+        }
+
+        let mountedCustom = Paths.resolveMode(
+            env: [:],
+            appBundleURL: URL(fileURLWithPath: "/Applications/Native Tactics.app"),
+            customPath: "/Volumes/ConnectedSSD/NativeTacticsData",
+            appSupport: fakeAppSupport,
+            volumeMounted: { $0 == "ConnectedSSD" }
+        )
+        check("mounted external custom root activates .custom mode",
+              mountedCustom == .custom(URL(fileURLWithPath: "/Volumes/ConnectedSSD/NativeTacticsData", isDirectory: true)))
+
+        // 2. Relative path round-trip in LibraryIndex (Mac #1 -> Mac #2 volume rename)
+        let rootMac1 = URL(fileURLWithPath: "/Volumes/SSD_A/NativeTacticsData", isDirectory: true)
+        let rootMac2 = URL(fileURLWithPath: "/Volumes/SSD_B/NativeTacticsData", isDirectory: true)
+        let rel = LibraryIndex.relativize("/Volumes/SSD_A/NativeTacticsData/Games/Mario.app", to: rootMac1)
+        check("LibraryIndex.relativize strips active root prefix", rel == "Games/Mario.app")
+        check("LibraryIndex.resolve re-anchors relative path on second Mac",
+              LibraryIndex.resolve(rel, relativeTo: rootMac2) == "/Volumes/SSD_B/NativeTacticsData/Games/Mario.app")
+        check("LibraryIndex.relativize preserves outside absolute paths",
+              LibraryIndex.relativize("/Applications/External.app", to: rootMac1) == "/Applications/External.app")
+
+        // 3. Portable launch environment injection
+        let tid = "010067300059A000"
+        let nxEnv = LibraryStore.portableLaunchEnvironment(
+            titleID: tid, engine: "nxnative", appPath: "/Volumes/SSD/Games/Mario.app", mode: .portable(ssdData)
+        )
+        check("portableLaunchEnvironment injects DM_SUPPORT_ROOT/DM_SAVE/DM_CHEATS for nxnative",
+              nxEnv["DM_SUPPORT_ROOT"] == ssdData.appendingPathComponent("nxnative").path &&
+              nxEnv["DM_SAVE"] == ssdData.appendingPathComponent("nxnative/\(tid)/save").path &&
+              nxEnv["DM_CHEATS"] == ssdData.appendingPathComponent("nxnative/\(tid)/cheats").path)
+        let stdEnv = LibraryStore.portableLaunchEnvironment(
+            titleID: tid, engine: "nxnative", appPath: "/tmp/Mario.app", mode: .standard(fakeAppSupport)
+        )
+        check("portableLaunchEnvironment is empty in standard mode", stdEnv.isEmpty)
+
+        // 4. Atmosphère Cheats parser, store, precedence, import, and Build ID extraction
+        let cheatText = """
+        {Master Code}
+        04000000 00123456 14000001
+
+        [--SectionStart:Combat--]
+        [Max HP]
+        04000000 00AABBCC 000003E7
+
+        [Max HP]
+        04000000 00AABBDD 000003E7
+        [--SectionEnd:Combat--]
+
+        [Section Label Only]
+        [Inline Code] 04000000 00112233 00000001
+        """
+        let parsed = CheatsManager.parse(cheatText, enabledKeys: ["Max HP #2", "Inline Code"])
+        check("CheatsManager.parse identifies master, duplicates, section, label, inline hex",
+              parsed.count == 5 &&
+              parsed[0].kind == .master && parsed[0].enabled &&
+              parsed[1].id == "Max HP" && !parsed[1].enabled && parsed[1].section == "Combat" &&
+              parsed[2].id == "Max HP #2" && parsed[2].enabled && parsed[2].section == "Combat" &&
+              parsed[3].kind == .label && !parsed[3].isToggleable &&
+              parsed[4].id == "Inline Code" && parsed[4].enabled && parsed[4].lineCount == 1)
+
+        let cheatsRoot = base.appendingPathComponent("cheats-root", isDirectory: true)
+        let nestedDir = cheatsRoot.appendingPathComponent("atmosphere/contents/\(tid)/cheats", isDirectory: true)
+        try fm.createDirectory(at: nestedDir, withIntermediateDirectories: true)
+        let buildID = "0123456789ABCDEF"
+        try "[Nested Cheat]\n04000000 00000004 00000001\n".write(
+            to: nestedDir.appendingPathComponent("\(buildID).txt"), atomically: true, encoding: .utf8
+        )
+        try "[Flat Cheat]\n04000000 00000008 00000002\n".write(
+            to: cheatsRoot.appendingPathComponent("\(buildID).txt"), atomically: true, encoding: .utf8
+        )
+        try CheatsManager.writeEnabled(["Flat Cheat"], to: cheatsRoot.appendingPathComponent("\(buildID).enabled"))
+        try CheatsManager.setMasterDisabled(true, in: cheatsRoot, titleID: tid)
+        let snap = CheatsManager.load(cheatsFolder: cheatsRoot, titleID: tid, expectedBuildID: buildID)
+        check("CheatsManager.load prefers flat file over nested and reads .enabled + master flag",
+              snap.masterDisabled && snap.files.count == 1 &&
+              snap.files[0].matchesInstalledBuild == true &&
+              snap.files[0].items.first?.name == "Flat Cheat" &&
+              snap.files[0].items.first?.enabled == true)
+
+        try CheatsManager.setMasterDisabled(false, in: cheatsRoot, titleID: tid)
+        let importSrc = base.appendingPathComponent("custom_cheats.txt")
+        try "[Imported]\n04000000 00000010 00000003\n".write(to: importSrc, atomically: true, encoding: .utf8)
+        let importedURL = try CheatsManager.importFile(from: importSrc, into: cheatsRoot, buildIDOverride: buildID)
+        check("CheatsManager.importFile replaces atomically with .bak backup",
+              importedURL.lastPathComponent == "\(buildID).txt" &&
+              fm.fileExists(atPath: cheatsRoot.appendingPathComponent("\(buildID).txt.bak").path))
+
+        let fakeGame = base.appendingPathComponent("CheatGame.app", isDirectory: true)
+        let dmDir = fakeGame.appendingPathComponent("Contents/Resources/dm", isDirectory: true)
+        try fm.createDirectory(at: dmDir, withIntermediateDirectories: true)
+        try "# BUILD_ID\t0123456789abcdef9988776655443322\n".write(
+            to: dmDir.appendingPathComponent("main.fixups.tsv"), atomically: true, encoding: .utf8
+        )
+        check("GameDataPaths.mainBuildID extracts 16-hex uppercase build ID",
+              GameDataPaths.mainBuildID(forAppPath: fakeGame.path) == buildID)
     }
 }
 

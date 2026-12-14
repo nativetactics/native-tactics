@@ -161,7 +161,7 @@ enum BuildHints {
     static func stagingApp(for outApp: String) -> String {
         let base = ((outApp as NSString).lastPathComponent as NSString).deletingPathExtension
         let id = UUID().uuidString
-        return Paths.sub("staging").appendingPathComponent("\(base).\(id).building.app").path
+        return Paths.localSub("staging").appendingPathComponent("\(base).\(id).building.app").path
     }
 
     /// Publish staging → final. Uses replace when final exists (APFS-atomic on same volume,

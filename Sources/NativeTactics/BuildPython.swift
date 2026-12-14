@@ -4,7 +4,7 @@ import Foundation
 /// Never move a venv: console scripts contain absolute paths. Publish a small pointer only
 /// after all imports work. Interrupted or failed installs cannot replace a working selection.
 enum BuildPython {
-    static var directory: URL { Paths.support.appendingPathComponent("build-python", isDirectory: true) }
+    static var directory: URL { Paths.localSupport.appendingPathComponent("build-python", isDirectory: true) }
 
     static func selectedBin(in root: URL) -> String? {
         let marker = root.appendingPathComponent("current")

@@ -10,11 +10,7 @@ extension CloudSync {
         if let override = env["NATIVETACTICS_NXNATIVE_SAVES_DIR"], !override.isEmpty {
             return URL(fileURLWithPath: override, isDirectory: true).standardizedFileURL
         }
-        if Paths.envSupport != nil {
-            return Paths.support.appendingPathComponent("nxnative-saves", isDirectory: true)
-        }
-        return FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Application Support/nxnative", isDirectory: true)
+        return Paths.nxNativeDataRoot
     }
 
     static func nxNativeTitleRoot(_ id: String) -> URL {

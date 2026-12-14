@@ -290,7 +290,7 @@ enum SetupVault {
 
         // Fully stage encrypted blobs + settings before touching the live tree.
         let fm = FileManager.default
-        let stage = Paths.support.appendingPathComponent("vault-restore-\(UUID().uuidString)")
+        let stage = Paths.localSupport.appendingPathComponent("vault-restore-\(UUID().uuidString)")
         try SecureStore.privateDir(stage)
         defer { try? fm.removeItem(at: stage) }
         let keysStage = stage.appendingPathComponent("keys", isDirectory: true)
@@ -329,12 +329,12 @@ enum SetupVault {
 
         testing_beforePublish?()
 
-        let keysDest = Paths.subURL("keys")
-        let fwDest = Paths.subURL("firmware")
+        let keysDest = Paths.localSubURL("keys")
+        let fwDest = Paths.localSubURL("firmware")
         let settingsDest = Setup.settingsURL
-        let oldKeys = Paths.support.appendingPathComponent("keys.old-\(UUID().uuidString)")
-        let oldFw = Paths.support.appendingPathComponent("firmware.old-\(UUID().uuidString)")
-        let oldSettings = Paths.support.appendingPathComponent("settings.old-\(UUID().uuidString)")
+        let oldKeys = Paths.localSupport.appendingPathComponent("keys.old-\(UUID().uuidString)")
+        let oldFw = Paths.localSupport.appendingPathComponent("firmware.old-\(UUID().uuidString)")
+        let oldSettings = Paths.localSupport.appendingPathComponent("settings.old-\(UUID().uuidString)")
         var movedKeys = false, movedFw = false, movedSettings = false
         var installedKeys = false, installedFw = false, installedSettings = false
         do {

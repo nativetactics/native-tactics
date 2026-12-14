@@ -1222,6 +1222,11 @@ final class SettingsModel: ObservableObject {
     @Published var lang = Prefs.d.string(forKey: "language") ?? "system"
     @Published var diagBusy = false
     @Published var diagStatus = ""
+    @Published var dataRootMode: DataRootMode = Paths.mode
+
+    func refreshDataRoot() {
+        dataRootMode = Paths.mode
+    }
 }
 
 struct SettingsView: View {
@@ -1323,6 +1328,7 @@ struct SettingsView: View {
             if let wizard {
                 Section(L.t("Build", "Сборка")) { WorkFolderRow(m: wizard) }
             }
+            storageSection
             Section(L.t("Updates", "Обновления")) {
                 HStack(spacing: 10) {
                     Text(L.t("Current version: \(AppUpdater.versionDisplay)", "Текущая версия: \(AppUpdater.versionDisplay)"))
@@ -1382,6 +1388,88 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
+    }
+
+    private var storageSection: some View {
+        Section(L.t("Library & Portable Mode", "Библиотека и портативный режим")) {
+            HStack(spacing: 8) {
+                Text(storageModeLabel)
+                    .font(.caption.weight(.semibold))
+                    .padding(.horizontal, 7).padding(.vertical, 2)
+                    .background(storageModeColor.opacity(0.16), in: Capsule())
+                    .foregroundStyle(storageModeColor)
+                Text(storageDisplayPath)
+                    .font(.caption.monospaced())
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+                Spacer()
+            }
+            HStack(spacing: 8) {
+                if case .portable = s.dataRootMode {
+                    // Auto-detected next to Native Tactics.app on an external drive.
+                } else if case .envOverride = s.dataRootMode {
+                    // Controlled by NT_DATA_DIR / NATIVETACTICS_SUPPORT environment variable.
+                } else {
+                    Button(L.t("Choose Folder…", "Выбрать папку…")) {
+                        if let chosen = pick(files: false, dirs: true).first {
+                            applyCustomDataDir(chosen)
+                        }
+                    }
+                    if Prefs.customDataDir != nil {
+                        Button(L.t("Use Default", "По умолчанию")) {
+                            applyCustomDataDir(nil)
+                        }
+                    }
+                }
+                Button(L.t("Open in Finder", "Открыть в Finder")) {
+                    let u = Paths.support
+                    try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true)
+                    NSWorkspace.shared.activateFileViewerSelecting([u])
+                }
+            }
+            Text(L.t("Keep games, saves, cheats and library metadata on an external SSD to use across multiple Macs without symlinks. Tip: placing Native Tactics.app next to a NativeTacticsData folder (or a NativeTactics.portable file) enables Portable Mode automatically.",
+                     "Храните игры, сохранения, читы и библиотеку на внешнем SSD, чтобы запускать их на нескольких Mac без симлинков. Совет: если положить Native Tactics.app рядом с папкой NativeTacticsData (или файлом NativeTactics.portable), портативный режим включится автоматически."))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .onAppear { s.refreshDataRoot() }
+    }
+
+    private var storageModeLabel: String {
+        switch s.dataRootMode {
+        case .portable: return L.t("Portable Mode", "Портативный режим")
+        case .custom: return L.t("Custom / External SSD", "Своя папка / SSD")
+        case .customOffline(_, let vol, _): return L.t("Offline: \(vol)", "Отключён: \(vol)")
+        case .envOverride: return L.t("Environment Override", "Переменная среды")
+        case .standard: return L.t("Default", "По умолчанию")
+        }
+    }
+
+    private var storageModeColor: Color {
+        switch s.dataRootMode {
+        case .portable, .custom: return .green
+        case .customOffline: return .orange
+        case .envOverride: return .blue
+        case .standard: return .secondary
+        }
+    }
+
+    private var storageDisplayPath: String {
+        switch s.dataRootMode {
+        case .customOffline(let configured, _, _): return configured
+        default: return s.dataRootMode.activeURL.path
+        }
+    }
+
+    private func applyCustomDataDir(_ path: String?) {
+        Prefs.customDataDir = path
+        s.refreshDataRoot()
+        if let wizard, Prefs.outputDir == nil {
+            wizard.outDir = Paths.defaultGamesDir.path
+        }
+        NotificationCenter.default.post(name: .stmLibraryChanged, object: nil)
     }
 
     private var enginesTab: some View {

@@ -1225,6 +1225,23 @@
         }
       }
     },
+    "Cheats…": {
+      "comment": "LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cheats…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Читы…"
+          }
+        }
+      }
+    },
     "Check again": {
       "comment": "Views.swift",
       "localizations": {
@@ -1527,6 +1544,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Выбрать другую папку…"
+          }
+        }
+      }
+    },
+    "Choose Folder…": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose Folder…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выбрать папку…"
           }
         }
       }
@@ -2483,6 +2517,40 @@
         }
       }
     },
+    "Copied": {
+      "comment": "Cheats.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copied"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Скопировано"
+          }
+        }
+      }
+    },
+    "Copy": {
+      "comment": "Cheats.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Копировать"
+          }
+        }
+      }
+    },
     "Copy brew upgrade": {
       "comment": "AppUpdater.swift",
       "localizations": {
@@ -2687,6 +2755,23 @@
         }
       }
     },
+    "Custom / External SSD": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Custom / External SSD"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Своя папка / SSD"
+          }
+        }
+      }
+    },
     "DLC NSPs (optional)": {
       "comment": "Views.swift",
       "localizations": {
@@ -2734,6 +2819,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Расшифровать ключи и прошивку из E2E облачного сейфа мастер-фразой."
+          }
+        }
+      }
+    },
+    "Default": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Default"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "По умолчанию"
           }
         }
       }
@@ -2802,6 +2904,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Диагностика"
+          }
+        }
+      }
+    },
+    "Different Build ID": {
+      "comment": "Cheats.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Different Build ID"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Другой Build ID"
           }
         }
       }
@@ -2960,7 +3079,7 @@
       }
     },
     "Done": {
-      "comment": "GameDetailsSheet.swift, Views.swift",
+      "comment": "Cheats.swift, GameDetailsSheet.swift, Views.swift",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -3112,6 +3231,23 @@
         }
       }
     },
+    "Drop an Atmosphère .txt cheat file here or click Import .txt…": {
+      "comment": "Cheats.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drop an Atmosphère .txt cheat file here or click Import .txt…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Перетащите сюда файл читов Atmosphère (.txt) или нажмите «Импорт .txt…»."
+          }
+        }
+      }
+    },
     "ERROR: --engine-path not saved (no compatible engine at checkout)": {
       "comment": "CLI.swift",
       "localizations": {
@@ -3159,6 +3295,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "ОШИБКА: обновление не от этой игры"
+          }
+        }
+      }
+    },
+    "Enable Cheats": {
+      "comment": "Cheats.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enable Cheats"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Включить читы"
           }
         }
       }
@@ -3448,6 +3601,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Введите шестизначный код с экрана хост-Mac."
+          }
+        }
+      }
+    },
+    "Environment Override": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Environment Override"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Переменная среды"
           }
         }
       }
@@ -4217,6 +4387,23 @@
         }
       }
     },
+    "Import .txt…": {
+      "comment": "Cheats.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import .txt…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Импорт .txt…"
+          }
+        }
+      }
+    },
     "Import Save": {
       "comment": "Library.swift",
       "localizations": {
@@ -4264,6 +4451,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Сначала в облаке"
+          }
+        }
+      }
+    },
+    "In-game: ⌘⇧C": {
+      "comment": "Cheats.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In-game: ⌘⇧C"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В игре: ⌘⇧C"
           }
         }
       }
@@ -4536,6 +4740,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Присоединиться по локальной сети"
+          }
+        }
+      }
+    },
+    "Keep games, saves, cheats and library metadata on an external SSD to use across multiple Macs without symlinks. Tip: placing Native Tactics.app next to a NativeTacticsData folder (or a NativeTactics.portable file) enables Portable Mode automatically.": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep games, saves, cheats and library metadata on an external SSD to use across multiple Macs without symlinks. Tip: placing Native Tactics.app next to a NativeTacticsData folder (or a NativeTactics.portable file) enables Portable Mode automatically."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Храните игры, сохранения, читы и библиотеку на внешнем SSD, чтобы запускать их на нескольких Mac без симлинков. Совет: если положить Native Tactics.app рядом с папкой NativeTacticsData (или файлом NativeTactics.portable), портативный режим включится автоматически."
           }
         }
       }
@@ -4897,6 +5118,23 @@
         }
       }
     },
+    "Library & Portable Mode": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Library & Portable Mode"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Библиотека и портативный режим"
+          }
+        }
+      }
+    },
     "Library actions": {
       "comment": "Views.swift",
       "localizations": {
@@ -5084,6 +5322,23 @@
         }
       }
     },
+    "Master": {
+      "comment": "Cheats.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Master"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Мастер"
+          }
+        }
+      }
+    },
     "Master passphrase": {
       "comment": "Views.swift",
       "localizations": {
@@ -5097,6 +5352,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Мастер-фраза"
+          }
+        }
+      }
+    },
+    "Matches build": {
+      "comment": "Cheats.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Matches build"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Совпадает с версией"
           }
         }
       }
@@ -5866,6 +6138,23 @@
         }
       }
     },
+    "No Atmosphère cheat files found": {
+      "comment": "Cheats.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No Atmosphère cheat files found"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Файлы читов Atmosphère не найдены"
+          }
+        }
+      }
+    },
     "No archive found in connected clouds yet. Upload the game from the Mac where it is installed, or wait for cloud sync.": {
       "comment": "CloudAppStore.swift",
       "localizations": {
@@ -6172,6 +6461,23 @@
         }
       }
     },
+    "Open Folder": {
+      "comment": "Cheats.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Folder"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Открыть папку"
+          }
+        }
+      }
+    },
     "Open Library (set up later)": {
       "comment": "Views.swift",
       "localizations": {
@@ -6253,6 +6559,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Открыть мастер"
+          }
+        }
+      }
+    },
+    "Open in Finder": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open in Finder"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Открыть в Finder"
           }
         }
       }
@@ -6457,6 +6780,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Прогрев конвейеров"
+          }
+        }
+      }
+    },
+    "Portable Mode": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Portable Mode"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Портативный режим"
           }
         }
       }
@@ -6835,6 +7175,23 @@
         }
       }
     },
+    "Reload cheats": {
+      "comment": "Cheats.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reload cheats"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Обновить список читов"
+          }
+        }
+      }
+    },
     "Remove from Favorites": {
       "comment": "LibraryView.swift",
       "localizations": {
@@ -7192,6 +7549,23 @@
         }
       }
     },
+    "Safe mode active: the last session exited while cheats were running. Re-enable cheats to resume.": {
+      "comment": "Cheats.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Safe mode active: the last session exited while cheats were running. Re-enable cheats to resume."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Безопасный режим: прошлая сессия завершилась с активными читами. Включите читы снова для продолжения."
+          }
+        }
+      }
+    },
     "Save": {
       "comment": "Views.swift",
       "localizations": {
@@ -7443,6 +7817,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Искать снова"
+          }
+        }
+      }
+    },
+    "Search cheats…": {
+      "comment": "Cheats.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search cheats…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Поиск читов…"
           }
         }
       }
@@ -9075,6 +9466,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Использовать"
+          }
+        }
+      }
+    },
+    "Use Default": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use Default"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "По умолчанию"
+          }
+        }
+      }
+    },
+    "Use Local Library": {
+      "comment": "LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use Local Library"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Перейти на локальную"
           }
         }
       }

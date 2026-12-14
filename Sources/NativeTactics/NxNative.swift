@@ -1436,18 +1436,47 @@ enum GameDataPaths {
         return .macnativegames
     }
 
-    /// Prefer DM_SAVE from the app's bundled env when present; else default nxnative / legacy trees.
+    /// Prefer DM_SAVE from the app's bundled env when present; else active nxnative / legacy trees (portable-aware).
     static func saveDirectory(for entry: LibraryEntry) -> URL? {
         guard let tid = entry.titleID, tid.count == 16 else { return nil }
-        if let custom = dmSave(from: entry.path) { return URL(fileURLWithPath: custom, isDirectory: true) }
-        let home = FileManager.default.homeDirectoryForCurrentUser
+        if let custom = dmEnvValue("DM_SAVE", from: entry.path, titleID: tid) {
+            return anchorPath(custom, relativeTo: Paths.nxNativeDataRoot.appendingPathComponent(tid, isDirectory: true))
+        }
         switch engine(of: entry) {
         case .nxnative:
-            return home.appendingPathComponent("Library/Application Support/nxnative/\(tid)/save", isDirectory: true)
+            return Paths.nxNativeDataRoot.appendingPathComponent("\(tid)/save", isDirectory: true)
         case .macnativegames, .unknown:
-            let folder = Paths.usingLegacySupport ? "SwitchToMac" : "NativeTactics"
-            return home.appendingPathComponent("Library/Application Support/\(folder)/games/\(tid)", isDirectory: true)
+            return Paths.support.appendingPathComponent("games/\(tid)", isDirectory: true)
         }
+    }
+
+    /// Atmosphère cheats folder for an `nxnative` game (`<nxNativeDataRoot>/<TID>/cheats`, or `DM_CHEATS`/`DM_ROOT`).
+    static func cheatsDirectory(for entry: LibraryEntry) -> URL? {
+        guard engine(of: entry) == .nxnative, let tid = entry.titleID, tid.count == 16 else { return nil }
+        let titleRoot = Paths.nxNativeDataRoot.appendingPathComponent(tid, isDirectory: true)
+        if let rawCheats = dmEnvValue("DM_CHEATS", from: entry.path, titleID: tid) {
+            return anchorPath(rawCheats, relativeTo: titleRoot)
+        }
+        if let rawRoot = dmEnvValue("DM_ROOT", from: entry.path, titleID: tid) {
+            return anchorPath(rawRoot, relativeTo: titleRoot).appendingPathComponent("cheats", isDirectory: true)
+        }
+        return titleRoot.appendingPathComponent("cheats", isDirectory: true)
+    }
+
+    /// First 16 hex characters (uppercased) of the main NSO Build ID from `Contents/Resources/dm/main.fixups.tsv`.
+    static func mainBuildID(forAppPath appPath: String) -> String? {
+        let fixups = URL(fileURLWithPath: appPath).appendingPathComponent("Contents/Resources/dm/main.fixups.tsv")
+        guard let text = try? String(contentsOf: fixups, encoding: .utf8) else { return nil }
+        for rawLine in text.split(whereSeparator: \.isNewline) {
+            let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard line.hasPrefix("# BUILD_ID") else { continue }
+            let parts = line.split(whereSeparator: { $0 == "\t" || $0 == " " })
+            if let hex = parts.last, hex.count >= 16 {
+                let id = String(hex.prefix(16)).uppercased()
+                if id.allSatisfy(\.isHexDigit) { return id }
+            }
+        }
+        return nil
     }
 
     static func logFile(for entry: LibraryEntry) -> URL? {
@@ -1461,29 +1490,37 @@ enum GameDataPaths {
         }
     }
 
-    private static func dmSave(from app: String) -> String? {
-        // pack_app.py writes DM_SAVE into Contents/Resources/dm/env.txt (launcher.c reads it there);
-        // also accept root env.txt for older / custom packs.
-        let candidates = [
+    private static func anchorPath(_ raw: String, relativeTo base: URL) -> URL {
+        let expanded = (raw as NSString).expandingTildeInPath
+        if expanded.hasPrefix("/") {
+            return URL(fileURLWithPath: expanded, isDirectory: true).standardizedFileURL
+        }
+        return URL(fileURLWithPath: expanded, isDirectory: true, relativeTo: base).standardizedFileURL
+    }
+
+    private static func dmEnvValue(_ key: String, from app: String, titleID: String) -> String? {
+        let prefix = "\(key)="
+        let playerEnv = Paths.nxNativeDataRoot.appendingPathComponent("\(titleID)/env.txt")
+        let appURL = URL(fileURLWithPath: app)
+        let bundleCandidates = [
             "Contents/Resources/dm/env.txt",
             "Contents/Resources/env.txt",
             "Contents/Resources/nativetactics-env.txt",
             "Contents/Resources/launcher.json"
-        ]
-        let appURL = URL(fileURLWithPath: app)
-        for rel in candidates {
-            let url = appURL.appendingPathComponent(rel)
+        ].map { appURL.appendingPathComponent($0) }
+
+        for url in [playerEnv] + bundleCandidates {
             guard let data = try? Data(contentsOf: url), let text = String(data: data, encoding: .utf8) else { continue }
-            for line in text.split(separator: "\n") {
-                if line.hasPrefix("DM_SAVE=") {
-                    let v = String(line.dropFirst("DM_SAVE=".count)).trimmingCharacters(in: .whitespaces)
-                    if !v.isEmpty { return (v as NSString).expandingTildeInPath }
+            for line in text.split(whereSeparator: \.isNewline) {
+                if line.hasPrefix(prefix) {
+                    let v = String(line.dropFirst(prefix.count)).trimmingCharacters(in: .whitespaces)
+                    if !v.isEmpty { return v }
                 }
             }
-            if rel.hasSuffix(".json"),
+            if url.pathExtension == "json",
                let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-               let env = obj["env"] as? [String: String], let v = env["DM_SAVE"], !v.isEmpty {
-                return (v as NSString).expandingTildeInPath
+               let env = obj["env"] as? [String: String], let v = env[key], !v.isEmpty {
+                return v
             }
         }
         return nil

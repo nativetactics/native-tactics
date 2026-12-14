@@ -255,6 +255,23 @@ enum LibraryIndex {
         for root in roots { visit(root, depth: 0) }
         return found.values.sorted { $0.path < $1.path }
     }
+    /// Converts a path inside `root` into a portable relative path (e.g. `Games/Foo.app`).
+    static func relativize(_ path: String, to root: URL) -> String {
+        let stdPath = URL(fileURLWithPath: path).standardizedFileURL.path
+        let stdRoot = root.standardizedFileURL.path
+        let prefix = stdRoot.hasSuffix("/") ? stdRoot : stdRoot + "/"
+        if stdPath.hasPrefix(prefix) {
+            return String(stdPath.dropFirst(prefix.count))
+        }
+        return path
+    }
+
+    /// Resolves a stored relative path against `root`; absolute paths are returned unchanged.
+    static func resolve(_ storedPath: String, relativeTo root: URL) -> String {
+        if storedPath.hasPrefix("/") { return storedPath }
+        return root.appendingPathComponent(storedPath).standardizedFileURL.path
+    }
+
     private static func loadUnlocked() throws -> [LibraryEntry] {
         guard FileManager.default.fileExists(atPath: url.path) else {
             preservedLegacySyncTitles = []
@@ -262,6 +279,14 @@ enum LibraryIndex {
         }
         let data = try Data(contentsOf: url)
         let decoder = JSONDecoder(); decoder.dateDecodingStrategy = .iso8601
+        let rootDir = Paths.support
+        func resolvePaths(_ rows: [LibraryEntry]) -> [LibraryEntry] {
+            rows.map { row in
+                var copy = row
+                copy.path = resolve(row.path, relativeTo: rootDir)
+                return copy
+            }
+        }
         // R51: object form `{entries, preservedLegacySyncTitles}` or legacy bare array.
         if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
            let rows = obj["entries"] {
@@ -274,14 +299,20 @@ enum LibraryIndex {
             } else {
                 preservedLegacySyncTitles = []
             }
-            return entries
+            return resolvePaths(entries)
         }
         preservedLegacySyncTitles = []
-        return try decoder.decode([LibraryEntry].self, from: data)
+        return resolvePaths(try decoder.decode([LibraryEntry].self, from: data))
     }
     private static func saveUnlocked(_ entries: [LibraryEntry]) throws {
+        let rootDir = Paths.support
+        let portableEntries: [LibraryEntry] = entries.map { row in
+            var copy = row
+            copy.path = relativize(row.path, to: rootDir)
+            return copy
+        }
         let encoder = JSONEncoder(); encoder.dateEncodingStrategy = .iso8601; encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        let entryData = try encoder.encode(entries)
+        let entryData = try encoder.encode(portableEntries)
         let entryObj = try JSONSerialization.jsonObject(with: entryData)
         var root: [String: Any] = ["entries": entryObj]
         if !preservedLegacySyncTitles.isEmpty {
@@ -650,6 +681,8 @@ final class LibraryStore: ObservableObject {
     @Published var confirmDock = false
     @Published var achievementsTitle: String?
     @Published var engineUpdateEntry: LibraryEntry? = nil
+    @Published var cheatsEntry: LibraryEntry? = nil
+    @Published var offlineCustomRoot: (path: String, volumeName: String)? = Paths.offlineCustomRoot
     @Published var cloudAppBusyTitleID: String? = nil
     @Published var cloudAppBusyIsUpload: Bool = false
     let cloudTransfer = CloudTransferProgress()
@@ -736,10 +769,19 @@ final class LibraryStore: ObservableObject {
             }
         })
         observers.append(nc.addObserver(forName: NSWorkspace.didMountNotification, object: nil, queue: .main) { [weak self] _ in
-            self?.refreshMetadata(reloadIndex: false)
+            guard let self else { return }
+            let wasOffline = self.offlineCustomRoot != nil
+            self.offlineCustomRoot = Paths.offlineCustomRoot
+            if wasOffline && self.offlineCustomRoot == nil {
+                self.reload(syncCloud: false)
+            } else {
+                self.refreshMetadata(reloadIndex: false)
+            }
         })
         observers.append(nc.addObserver(forName: NSWorkspace.didUnmountNotification, object: nil, queue: .main) { [weak self] _ in
-            self?.refreshMetadata(reloadIndex: false)
+            guard let self else { return }
+            self.offlineCustomRoot = Paths.offlineCustomRoot
+            self.refreshMetadata(reloadIndex: false)
         })
         observers.append(NotificationCenter.default.addObserver(forName: .stmLibraryMetadataRefresh, object: nil, queue: .main) { [weak self] _ in
             self?.refreshMetadata(reloadIndex: true)
@@ -1854,6 +1896,10 @@ final class LibraryStore: ObservableObject {
                 finish(open(url))
             } else {
                 let cfg = NSWorkspace.OpenConfiguration()
+                let portableEnv = Self.portableLaunchEnvironment(titleID: launchTitleID, engine: expectedEngine, appPath: launchPath)
+                if !portableEnv.isEmpty {
+                    cfg.environment = portableEnv
+                }
                 Self.openWithRegistrationRecovery(open: { complete in
                     DispatchQueue.main.async {
                         NSWorkspace.shared.openApplication(at: url, configuration: cfg) { app, error in
@@ -1870,5 +1916,41 @@ final class LibraryStore: ObservableObject {
                 })
             }
         }
+    }
+
+    /// Environment overrides injected into launched game `.app` bundles when Portable or Custom Data Root is active.
+    /// Ensures saves, cheats, temp files, and system data stay on the external SSD / portable root across Macs.
+    static func portableLaunchEnvironment(
+        titleID: String?,
+        engine: String?,
+        appPath: String,
+        mode: DataRootMode = Paths.mode
+    ) -> [String: String] {
+        guard mode.isPortableOrCustom, let tid = titleID, tid.count == 16 else { return [:] }
+        let root = mode.activeURL
+        let isNx = (engine == "nxnative") || (engine == nil && NxNativeVerify.isNxNativeApp(appPath))
+        if isNx {
+            let nxRoot = root.appendingPathComponent("nxnative", isDirectory: true)
+            let titleDir = nxRoot.appendingPathComponent(tid, isDirectory: true)
+            return [
+                "DM_SUPPORT_ROOT": nxRoot.path,
+                "DM_ROOT": titleDir.path,
+                "DM_SAVE": titleDir.appendingPathComponent("save", isDirectory: true).path,
+                "DM_CHEATS": titleDir.appendingPathComponent("cheats", isDirectory: true).path,
+                "DM_TEMP": titleDir.appendingPathComponent("temp", isDirectory: true).path,
+                "DM_SYSTEM_DIR": nxRoot.appendingPathComponent("system", isDirectory: true).path,
+                "DM_ALBUM_DIR": root.appendingPathComponent("Pictures/\(tid)", isDirectory: true).path
+            ]
+        } else {
+            return [
+                "MACNATIVE_DATA_DIR": root.appendingPathComponent("games/\(tid)", isDirectory: true).path
+            ]
+        }
+    }
+
+    func switchToLocalLibrary() {
+        Prefs.customDataDir = nil
+        offlineCustomRoot = Paths.offlineCustomRoot
+        reload(syncCloud: false)
     }
 }
