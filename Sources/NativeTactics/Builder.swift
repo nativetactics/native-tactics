@@ -61,9 +61,54 @@ struct BuildRequest {
     }
 }
 
-enum BuildError: Error, CustomStringConvertible {
+enum BuildError: LocalizedError, CustomStringConvertible {
+    var errorDescription: String? { description }
     case message(String)
     var description: String { if case .message(let m) = self { return m }; return "" }
+}
+
+/// Capture codesign output without waiting for a pipe to reach EOF or buffering the entire log.
+enum SigningDiagnostics {
+    static func check(_ sign: Process, staging: String, identity: String?, run: () throws -> Int32) throws {
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.appendingPathComponent("nt-sign-" + UUID().uuidString)
+        try fm.createDirectory(at: dir, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        defer { try? fm.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("output")
+        guard fm.createFile(atPath: url.path, contents: nil, attributes: [.posixPermissions: 0o600]) else {
+            throw BuildError.message(L.t("Cannot create the codesign log.", "Не удалось создать журнал codesign."))
+        }
+        let file = try FileHandle(forUpdating: url)
+        defer { try? file.close() }
+        sign.standardOutput = file
+        sign.standardError = file
+        func scrub(_ text: String) -> String {
+            var clean = text.replacingOccurrences(of: staging, with: "<app>")
+            if let identity, identity.count >= 3 {
+                clean = clean.replacingOccurrences(of: identity, with: "<identity>")
+            }
+            return DiagnosticReport.scrub(clean)
+        }
+        let code: Int32
+        do { code = try run() }
+        catch { throw BuildError.message("codesign — " + scrub(error.localizedDescription)) }
+        guard code != 0 else { return }
+        var message = L.t("codesign failed (exit \(code)).", "Ошибка codesign (код \(code)).")
+        // A log read error must not replace the original exit status.
+        if let end = try? file.seekToEnd() {
+            let start = end > 16384 ? end - 16384 : 0
+            if (try? file.seek(toOffset: start)) != nil, let bytes = try? file.read(upToCount: 16384) {
+                var text = String(decoding: bytes, as: UTF8.self)
+                if start > 0 {
+                    // A partial line can lose a redaction prefix at the read boundary.
+                    text = text.firstIndex(where: \.isNewline).map { String(text[text.index(after: $0)...]) } ?? ""
+                }
+                let tail = scrub(text).split(whereSeparator: \.isNewline).suffix(8).joined(separator: "\n")
+                if !tail.isEmpty { message += "\n" + String(tail.suffix(1024)) }
+            }
+        }
+        throw BuildError.message(message)
+    }
 }
 
 /// Runs the engine's build command as a subprocess; streams each output line with the current progress (0…1).
@@ -310,6 +355,16 @@ final class Builder {
             .appendingPathComponent(leaf).path
     }
 
+    /// Shell display only. Execution always uses the original argument array.
+    static func commandForLog(_ argv: [String]) -> String {
+        argv.map { value in
+            if !value.isEmpty && value.range(of: #"[^a-zA-Z0-9_@%+=:,./-]"#, options: .regularExpression) == nil {
+                return value
+            }
+            return "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
+        }.joined(separator: " ")
+    }
+
     /// A work cache may not exist yet, so identify the volume through its nearest existing parent.
     static func validateWorkDir(_ path: String, internalVolume: Bool = true) throws {
         var folder = URL(fileURLWithPath: path, isDirectory: true).standardizedFileURL
@@ -428,7 +483,7 @@ final class Builder {
         p.executableURL = URL(fileURLWithPath: "/usr/bin/env"); p.arguments = [cmd.exe] + cmd.args
         p.environment = cmd.env; p.currentDirectoryURL = URL(fileURLWithPath: cmd.cwd)
         let pipe = Pipe(); p.standardOutput = pipe; p.standardError = pipe
-        onLine("$ " + ([cmd.exe] + cmd.args).map { $0.contains(" ") ? "'\($0)'" : $0 }.joined(separator: " "), 0)
+        onLine("$ " + Self.commandForLog([cmd.exe] + cmd.args), 0)
         onLine(L.t("staging: \(staging) → \(r.outApp)", "staging: \(staging) → \(r.outApp)"), nil)
         var buffer = Data(); var progressState = NxNativeProgress.State(); var progress = 0.0
         let lock = NSLock()
@@ -544,12 +599,14 @@ final class Builder {
                 let sign = Process()
                 sign.executableURL = URL(fileURLWithPath: "/usr/bin/codesign")
                 sign.arguments = ["--force", "--sign", r.macSign ?? "-", staging]
-                try sign.run()
-                if !attachProcess(sign) { sign.terminate() }
-                sign.waitUntilExit()
-                process = nil
+                try SigningDiagnostics.check(sign, staging: staging, identity: r.macSign) {
+                    try sign.run()
+                    if !attachProcess(sign) { sign.terminate() }
+                    sign.waitUntilExit()
+                    process = nil
+                    return sign.terminationStatus
+                }
                 if cancelled { return cancelStaging() }
-                if sign.terminationStatus != 0 { throw AchievementError.invalidInput }
                 if engineID == "nxnative", let err = NxNativeVerify.check(app: staging, expectedTitleID: r.titleID, onLine: { emit($0) }) {
                     throw BuildError.message(err)
                 }

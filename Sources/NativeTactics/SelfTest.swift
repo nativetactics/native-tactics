@@ -3848,6 +3848,11 @@ enum SelfTest {
             let clean = DiagnosticReport.scrub(dirty)
             check("DiagnosticReport scrubs home path", !clean.contains(NSHomeDirectory()) && clean.contains("~/Downloads/secret"))
             check("DiagnosticReport scrubs /Users/<name>", !clean.contains("/Users/alice") && clean.contains("/Users/<user>/foo"))
+            let variants = DiagnosticReport.scrub(
+                "/Users/Fake%20Name/game %2FUsers%2FFake%20Name%2Flog Demo-User.zip Demo%20User.txt\nnext",
+                extraRedactions: ["Demo", "Demo User"])
+            check("DiagnosticReport scrubs encoded user paths and hyphenated names",
+                  variants == "/Users/<user>/game /Users/<user>%2Flog <user>.zip <user>.txt\nnext")
             check("DiagnosticReport scrubs email", !clean.contains("test.user@example.com") && clean.contains("<email>"))
             check("DiagnosticReport scrubs GitHub & Bearer tokens", !clean.contains(fakeTok) && !clean.contains("eyJhbGci") && clean.contains("<redacted-token>") && clean.contains("Bearer <redacted>"))
 

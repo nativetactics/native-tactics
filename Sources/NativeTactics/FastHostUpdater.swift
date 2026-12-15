@@ -145,6 +145,23 @@ final class FastHostUpdater: ObservableObject {
     @Published var errorMessage: String?
     @Published var successMessage: String?
 
+    nonisolated static func profileIssue(exit: Int32, expected: String,
+                                         generated: @autoclosure () -> String?) -> String? {
+        guard exit == 0 else {
+            return L.t("make failed to generate game_profile.h (exit \(exit)).",
+                       "Ошибка make при подготовке game_profile.h (код \(exit)).")
+        }
+        guard let actual = generated() else {
+            return L.t("Cannot verify the generated game_profile.h.",
+                       "Не удалось проверить созданный game_profile.h.")
+        }
+        guard expected == actual else {
+            return L.t("The host game profile differs from the installed build. Use a full rebuild.",
+                       "Профиль хоста отличается от установленной сборки. Пересоберите игру.")
+        }
+        return nil
+    }
+
     nonisolated static func installVerifiedClone(at app: URL, canReplace: () -> Bool,
                                                  prepareAndVerify: (URL) throws -> Void) throws {
         let fm = FileManager.default
@@ -355,10 +372,9 @@ final class FastHostUpdater: ObservableObject {
             if let issue = PythonEnv.hostUpdateIssue(in: buildRoot, env: env) { fail(issue); return }
             let hostDir = buildRoot.appendingPathComponent("dm/host").path
             let rcProfile = Sh.run(["/usr/bin/make", "-C", hostDir, "GAME=\(titleID)", stagedProfile], env: env, onLine: stepLog)
-            guard rcProfile == 0,
-                  EngineBuildProvenance.generatedProfileDigest(at: buildRoot, titleID: titleID) == profileDigest else {
-                fail(L.t("The host game profile differs from the installed build. Use a full rebuild.",
-                         "Профиль хоста отличается от установленной сборки. Пересоберите игру."))
+            if let issue = Self.profileIssue(exit: rcProfile, expected: profileDigest,
+                    generated: EngineBuildProvenance.generatedProfileDigest(at: buildRoot, titleID: titleID)) {
+                fail(issue)
                 return
             }
 

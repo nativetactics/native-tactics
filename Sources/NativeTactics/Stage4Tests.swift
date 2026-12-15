@@ -3,7 +3,58 @@ import CryptoKit
 import Darwin
 
 enum Stage4Tests {
+    private static func diagnostics(tmp: URL, check: (String, Bool) -> Void) {
+        let cmd = Builder.commandForLog(["make", "-C", "folder name", "O'Neil", "a$b", "", "a;b"])
+        check("Build log keeps argument boundaries and embedded quotes",
+              cmd == #"make -C 'folder name' 'O'\''Neil' 'a$b' '' 'a;b'"#)
+        var digestReads = 0
+        func readDigest() -> String? { digestReads += 1; return "old" }
+        let rc = FastHostUpdater.profileIssue(exit: 23, expected: "old", generated: readDigest())
+        let missing = FastHostUpdater.profileIssue(exit: 0, expected: "old", generated: nil)
+        let mismatch = FastHostUpdater.profileIssue(exit: 0, expected: "old", generated: "new")
+        check("Fast update reports make failure without inspecting a stale profile",
+              rc?.contains("23") == true && rc?.contains("game_profile.h") == true && digestReads == 0)
+        check("Fast update distinguishes absent and different profiles",
+              missing?.contains("game_profile.h") == true && mismatch != nil && missing != mismatch && missing != rc)
+        check("Fast update accepts matching generated profile",
+              FastHostUpdater.profileIssue(exit: 0, expected: "old", generated: readDigest()) == nil && digestReads == 1)
+
+        let staging = tmp.appendingPathComponent("Synthetic game.app").path
+        let identity = "Synthetic Signing Identity"
+        let process = Process()
+        do {
+            try SigningDiagnostics.check(process, staging: staging, identity: identity) {
+                guard let out = process.standardError as? FileHandle else { return 66 }
+                try out.write(contentsOf: Data(repeating: 65, count: 1024 * 1024))
+                try out.write(contentsOf: Data("incomplete\n\(staging) \(identity) seal invalid\n".utf8))
+                return 23
+            }
+            check("Signing failure is reported", false)
+        } catch {
+            let text = error.localizedDescription
+            check("Signing error includes the exit code and a bounded reason",
+                  text.contains("codesign") && text.contains("23") && text.contains("seal invalid") && text.count < 1200)
+            check("Signing error omits personal paths, identity and partial lines",
+                  !text.contains("incomplete") && !text.contains("Synthetic") && !text.contains(staging))
+        }
+        do {
+            try SigningDiagnostics.check(Process(), staging: staging, identity: nil) {
+                throw BuildError.message(staging + " could not start")
+            }
+            check("Signing launch failure is reported", false)
+        } catch {
+            let text = error.localizedDescription
+            check("Signing launch failure names the tool and preserves the cause",
+                  text.contains("codesign") && text.contains("could not start") && !text.contains("Synthetic"))
+        }
+        do {
+            try SigningDiagnostics.check(Process(), staging: staging, identity: nil) { 0 }
+            check("Successful signing needs no output", true)
+        } catch { check("Successful signing needs no output", false) }
+    }
+
     static func run(tmp: URL, check: (String, Bool) -> Void) {
+        diagnostics(tmp: tmp, check: check)
         let fm = FileManager.default, id = "010067300059A000", uid = String(repeating: "a", count: 32)
         func save(_ text: String) -> Data { try! CloudSync.json(["myElements": [["myNamespace": "Synthetic", "myData": ["value": text]]]]) }
         let savedEnvKeys = [

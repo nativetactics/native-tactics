@@ -1140,6 +1140,23 @@
         }
       }
     },
+    "Cannot create the codesign log.": {
+      "comment": "Builder.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cannot create the codesign log."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось создать журнал codesign."
+          }
+        }
+      }
+    },
     "Cannot determine the macOS target. Check that dm/mac/min_os.mk exists and is readable as UTF-8.": {
       "comment": "MetalBuildProbe.swift",
       "localizations": {
@@ -1187,6 +1204,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Небезопасный путь к локальному моду. Соберите в новое приложение."
+          }
+        }
+      }
+    },
+    "Cannot verify the generated game_profile.h.": {
+      "comment": "FastHostUpdater.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cannot verify the generated game_profile.h."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось проверить созданный game_profile.h."
           }
         }
       }

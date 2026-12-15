@@ -117,7 +117,7 @@ enum DiagnosticReport {
         pattern: #"(?i)\b(X-[A-Z0-9_-]+|(?:Proxy-)?Authorization|(?:Set-)?Cookie)[ \t]*:[^\r\n\u0085\u2028\u2029]*"#
     )
     private static let usersPathRegex = try! NSRegularExpression(
-        pattern: #"/Users/[A-Za-z0-9._\-]+"#
+        pattern: #"(?i)(?:/|%2f)Users(?:/|%2f)(?:(?!%2f)(?:%[0-9a-f]{2}|[\p{L}\p{M}0-9._\-]))+"#
     )
     private static let volumesPathRegex = try! NSRegularExpression(
         pattern: #"/Volumes/[^/\r\n"':;]+"#
@@ -142,7 +142,18 @@ enum DiagnosticReport {
         if user.count >= 3 { secrets.append(user) }
         let full = NSFullUserName()
         if full.count >= 3 { secrets.append(full) }
+        // A generated folder or log name can contain a slug or URL-encoded display name.
+        var variants = Set<String>()
         for item in secrets where item.count >= 3 {
+            let slug = item.split(whereSeparator: \.isWhitespace).joined(separator: "-")
+            for name in [item, slug] where name.count >= 3 {
+                variants.insert(name)
+                if let encoded = name.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) {
+                    variants.insert(encoded)
+                }
+            }
+        }
+        for item in variants.sorted(by: { $0.count > $1.count }) {
             s = s.replacingOccurrences(of: item, with: "<user>")
         }
         return s
