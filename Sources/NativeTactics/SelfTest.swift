@@ -2778,16 +2778,23 @@ enum SelfTest {
             insp.invalidateInspections()
             check("C34 invalidate clears pendingInspections", insp.pendingInspectionsForTest == 0 && !insp.inspectPending)
 
-            // B6: library card missing defaults false without live disk hit; refreshMetadata exists.
+            // B6: local actions use the card cache. Only the chosen path is checked on activation.
             let lib = LibraryStore()
-            let entry = LibraryEntry(path: "/tmp/c34-missing.app", title: "Missing", bundleID: "local.nativetactics.game.dead")
-            check("C34 card missing default without cache", {
-                // Mirror LibraryView: cache?.missing ?? false
-                let cache: LibraryCardCache? = nil
-                return (cache?.missing ?? false) == false
-            }())
+            let entry = LibraryEntry(path: tmp.appendingPathComponent("c34-missing.app").path, title: "Missing", bundleID: "local.nativetactics.game.dead")
+            check("Shelf cannot launch or reveal a package before cache readiness", !lib.canUseLocalShelfApp(entry))
+            check("Two absent title IDs are not an active transfer", !lib.isShelfTransferActive(entry))
             lib.entries = [entry]
-            lib.refreshMetadata()
+            lib.cardCache[entry.path] = LibraryCardCache(path: entry.path, missing: false, unlocked: nil,
+                total: nil, saveDirectory: nil, logFile: nil, hasAchievements: false)
+            lib.movingAppPath = entry.path
+            check("Moving a game disables local shelf actions", !lib.canUseLocalShelfApp(entry))
+            lib.movingAppPath = tmp.path
+            check("Moving another game leaves local shelf actions enabled", lib.canUseLocalShelfApp(entry))
+            lib.movingAppPath = nil
+            lib.cardCache[entry.path]?.isCloudOnly = true
+            check("A cloud card is never a local package", !lib.canUseLocalShelfApp(entry))
+            lib.cardCache[entry.path]?.isCloudOnly = false
+            check("Stale shelf package is rejected at dispatch", !lib.confirmLocalShelfApp(entry))
             check("C34 refreshMetadata builds cache", waitUntil { lib.cardCache[entry.path]?.missing == true })
 
             // B7: early cancel rejects attachProcess.

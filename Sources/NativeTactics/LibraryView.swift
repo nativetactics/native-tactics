@@ -336,16 +336,17 @@ struct LibraryShelf: View {
         let icon = store.icons[entry.path]
         let cloudApps = cache?.cloudApps ?? []
         let uploadedProviders = Set(cloudApps.map(\.provider))
-        let isBusy = store.cloudAppBusyTitleID == entry.titleID
+        let isBusy = store.isShelfTransferActive(entry)
         let isDownloading = isBusy && !store.cloudAppBusyIsUpload
         let isUploading = isBusy && store.cloudAppBusyIsUpload
         let isHovered = store.hoveredPath == entry.path
         let isSelected = store.selection == entry.path
         let isCloudOnly = cache?.isCloudOnly == true
         let isExternalOffline = cache?.isExternalOffline == true
-        let canPlay = !missing && !isDownloading && store.movingAppPath != entry.path
+        let canPlay = !isDownloading && store.canUseLocalShelfApp(entry)
         let hasCloudArchive = isCloudOnly && cache?.cloudApp != nil
         let canDownload = hasCloudArchive && store.cloudAppBusyTitleID == nil
+        let canCheckCloud = isCloudOnly && !hasCloudArchive
         let showOverlay = (isHovered || isSelected) && (canPlay || hasCloudArchive || isCloudOnly)
         let detailsTooltip: String = {
             var parts: [String] = []
@@ -374,13 +375,7 @@ struct LibraryShelf: View {
             Button {
                 guard let entry = ShelfSnapshot.resolve(ShelfSnapshot.Target(entry), in: store.visibleEntries()) else { return }
                 store.selection = entry.path
-                if canPlay {
-                    store.play(entry)
-                } else if canDownload {
-                    store.downloadFromCloud(entry)
-                } else if isCloudOnly && !hasCloudArchive {
-                    store.checkCloudArchive(for: entry)
-                }
+                store.activateShelfEntry(entry)
             } label: {
                 ZStack {
                     if let icon {
@@ -470,13 +465,13 @@ struct LibraryShelf: View {
             }
             .buttonStyle(.plain)
             .id(ShelfSnapshot.Target(entry))
-            .disabled(!canPlay && !canDownload && !isCloudOnly)
+            .disabled(!canPlay && !canDownload && !canCheckCloud)
             .accessibilityLabel(canPlay ? L.t("Play \(entry.title)", "Играть в «\(entry.title)»")
                                 : (canDownload ? L.t("Download \(entry.title) from cloud", "Загрузить «\(entry.title)» из облака")
-                                   : L.t("Check cloud for \(entry.title)", "Проверить облако для «\(entry.title)»")))
+                                   : canCheckCloud ? L.t("Check cloud for \(entry.title)", "Проверить облако для «\(entry.title)»") : entry.title))
             .help(canPlay ? L.t("Play \(entry.title)", "Играть в «\(entry.title)»")
                   : (canDownload ? L.t("Download from cloud", "Загрузить из облака")
-                     : L.t("Check cloud", "Проверить облако")))
+                     : canCheckCloud ? L.t("Check cloud", "Проверить облако") : entry.title))
 
             VStack(spacing: 3) {
                 Text(entry.title)
@@ -600,8 +595,10 @@ struct LibraryShelf: View {
                                   systemImage: entry.isFavorite ? "star.slash" : "star")
                         }
                         coverItems(entry)
-                        if !missing {
+                        if store.canUseLocalShelfApp(entry) {
                             Button {
+                                guard ShelfSnapshot.validTarget(entry, in: store.visibleEntries()),
+                                      store.confirmLocalShelfApp(entry) else { return }
                                 NSWorkspace.shared.activateFileViewerSelecting([entry.url])
                             } label: {
                                 Label(L.t("Show in Finder", "Показать в Finder"), systemImage: "folder")

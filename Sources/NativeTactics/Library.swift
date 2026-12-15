@@ -989,13 +989,36 @@ final class LibraryStore: ObservableObject {
             if let first = list.first { selection = first.path }
             return
         }
+        activateShelfEntry(entry)
+    }
+
+    // Rendering reads the cache only. Check the selected path again at dispatch.
+    func canUseLocalShelfApp(_ entry: LibraryEntry) -> Bool {
+        guard movingAppPath != entry.path, let card = cardCache[entry.path] else { return false }
+        return !card.missing && !card.isCloudOnly
+    }
+
+    func isShelfTransferActive(_ entry: LibraryEntry) -> Bool {
+        guard let busy = cloudAppBusyTitleID else { return false }
+        return busy == entry.titleID
+    }
+
+    func confirmLocalShelfApp(_ entry: LibraryEntry) -> Bool {
+        guard canUseLocalShelfApp(entry) else { return false }
+        guard !entry.missing else {
+            refreshMetadata()
+            return false
+        }
+        return true
+    }
+
+    func activateShelfEntry(_ entry: LibraryEntry) {
         let cache = cardCache[entry.path]
-        let missing = cache?.missing ?? entry.missing
-        let isBusy = cloudAppBusyTitleID == entry.titleID
+        let isBusy = isShelfTransferActive(entry)
         let isDownloading = isBusy && !cloudAppBusyIsUpload
         let isCloudOnly = cache?.isCloudOnly == true
         let hasCloudArchive = isCloudOnly && cache?.cloudApp != nil
-        if !missing && !isDownloading {
+        if !isDownloading && confirmLocalShelfApp(entry) {
             play(entry)
         } else if hasCloudArchive && cloudAppBusyTitleID == nil {
             downloadFromCloud(entry)
