@@ -1474,6 +1474,80 @@ final class LibraryStore: ObservableObject {
         }
     }
 
+    struct OfflinePlan {
+        var ask = false
+        var protect: (title: String, nxNative: Bool)?
+        var participates = true
+    }
+
+    /// On the library queue. A local-only file can make a game playable without
+    /// telling us whether the last synced slot survived. Check those separately.
+    static func offlinePlan(_ entry: LibraryEntry, pullFailed: Bool,
+                            profiles: (LibraryEntry) throws -> ManualSaveProfiles = ManualSaveProfiles.load(for:),
+                            titleRoot: (String) -> URL = CloudSync.nxNativeTitleRoot) -> OfflinePlan {
+        let skip = OfflinePlan(participates: false)
+        guard pullFailed else { return skip }
+        guard let id = entry.titleID?.uppercased(), CloudGate.title(id) else { return OfflinePlan(ask: true) }
+        if GameDataPaths.engine(of: entry) != .nxnative {
+            guard CloudSync.shouldSyncLegacySaves(id) else { return skip }
+            let local = try? CloudSync.snapshot(CloudSync.titleRoot(id))
+            if local?.0.files.keys.contains(where: { $0.hasSuffix(".SAVE") }) == true { return OfflinePlan() }
+            return OfflinePlan(ask: true, protect: (id, false))
+        }
+        let uncertain = OfflinePlan(ask: true, protect: (id, true))
+        guard let users = try? profiles(entry),
+              let first = users.slots.first(where: { $0.number == 1 }) else { return uncertain }
+        let save = first.directory.standardizedFileURL
+        guard save.path == titleRoot(id).appendingPathComponent("save").standardizedFileURL.path else { return skip }
+        guard let selected = users.preferred else { return uncertain }
+        guard selected == 1 else { return skip }
+
+        // Do not open payloads or materialize placeholders.
+        var localOnly = false
+        func hasSyncedData(_ fd: Int32, parts: [String]) throws -> Bool {
+            for item in try CloudGate.listDirFD(fd) {
+                let name = item.name.lowercased()
+                guard !name.hasPrefix("."), !name.hasSuffix(".work"), !name.hasSuffix(".lock"),
+                      !name.hasSuffix(".icloud"), item.st.st_flags & UInt32(SF_DATALESS) == 0 else { continue }
+                let path = parts + [item.name]
+                if item.type == S_IFREG && item.st.st_size > 0 {
+                    if CloudGate.nxSaveName(path.joined(separator: "/")) { return true }
+                    localOnly = true
+                }
+                if item.type == S_IFDIR, path.count <= 8, !["logs", "cache", "temp", "shader-cache", "__macosx"].contains(name) {
+                    let child = try CloudGate.openDirRelative(rootFD: fd, components: [item.name])
+                    defer { close(child) }
+                    if try hasSyncedData(child, parts: path) { return true }
+                }
+            }
+            return false
+        }
+        do {
+            try CloudGate.noLinks(save)
+            let fd = Darwin.open(save.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+            guard fd >= 0 else { return uncertain }
+            defer { close(fd) }
+            if try hasSyncedData(fd, parts: ["save"]) { return OfflinePlan() }
+            return OfflinePlan(ask: !localOnly, protect: (id, true))
+        } catch { return uncertain }
+    }
+
+    private static func offlineLaunchAlert(conflict: Bool) -> NSApplication.ModalResponse {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = L.t("Couldn’t check your cloud save", "Не удалось проверить облачное сохранение")
+        alert.informativeText = conflict ? CloudError.recoveryConflict.localizedDescription : L.t(
+            "No local progress could be verified. Launching offline may start a new game. Cancel to retry syncing before you play.",
+            "Не удалось подтвердить локальный прогресс. При автономном запуске игра может начаться заново. Отмените запуск, чтобы повторить синхронизацию.")
+        alert.addButton(withTitle: L.t("Cancel", "Отмена")).keyEquivalent = "\r"
+        alert.addButton(withTitle: L.t("Launch Anyway", "Всё равно запустить")).keyEquivalent = ""
+        return alert.runModal()
+    }
+
+    static func allowOfflineLaunch(ifNeeded required: Bool, ask: () -> NSApplication.ModalResponse) -> Bool {
+        !required || ask() == .alertSecondButtonReturn
+    }
+
     private static func confirmUnverifiedCloudApp(installing: Bool) -> Bool {
         let alert = NSAlert()
         alert.alertStyle = .warning
@@ -1788,15 +1862,14 @@ final class LibraryStore: ObservableObject {
             let syncTitle = verified.titleID ?? expectedTitle
             let cloudOn = CloudSync.status().enabled
             if cloudOn {
-                // Second verify only after a real pull; a cloud error must warn rather than block playing a verified local app.
-                CloudSync.automatic(direction: "pull", title: syncTitle) { error in
-                    if let error {
-                        DispatchQueue.main.async { self.cloudMessage = error }
-                    }
+                // Reverify after the pull. A saved game remains playable offline.
+                CloudSync.automaticResult(direction: "pull", title: syncTitle) { error in
+                    if let error { self.cloudMessage = error.localizedDescription }
                     self.queue.async {
                         self.openAfterVerify(path: verified.path, expectedBundleID: verified.bundleID,
                                              expectedEngine: verified.engine, expectedTitleID: verified.titleID,
-                                             titleID: syncTitle, reverify: true, open: open,
+                                             titleID: syncTitle, reverify: true,
+                                             pullError: error, open: open,
                                              activateExisting: activateExisting, confirmUnverified: confirmUnverified,
                                              completion: completion)
                     }
@@ -1838,12 +1911,13 @@ final class LibraryStore: ObservableObject {
     }
 
     private func openAfterVerify(path: String, expectedBundleID: String?, expectedEngine: String?,
-                                 expectedTitleID: String?, titleID: String?, reverify: Bool,
+                                 expectedTitleID: String?, titleID: String?, reverify: Bool, pullError: CloudError? = nil,
                                  open: ((URL) -> Bool)?, activateExisting: ((URL) -> Bool)?,
                                  confirmUnverified: (() -> Bool)?, completion: (() -> Void)?) {
         // Still on library queue; open itself must run on main.
         let launchPath: String
         let launchTitleID: String?
+        let offline: OfflinePlan
         if reverify {
             guard let still = LibraryIndex.verifiedEntry(for: path, expectedBundleID: expectedBundleID,
                                                          expectedEngine: expectedEngine,
@@ -1854,10 +1928,12 @@ final class LibraryStore: ObservableObject {
             }
             launchPath = still.path
             launchTitleID = titleID ?? still.titleID
+            offline = Self.offlinePlan(still, pullFailed: pullError != nil)
         } else {
             // First-phase verify already succeeded; skip a redundant detect when cloud pull did not run.
             launchPath = path
             launchTitleID = titleID ?? expectedTitleID
+            offline = OfflinePlan(participates: false)
         }
         let pendingKey = LibraryIndex.normalized(launchPath)
         let pendingTitle = launchTitleID ?? ""
@@ -1913,6 +1989,24 @@ final class LibraryStore: ObservableObject {
                 if let running = NSWorkspace.shared.runningApplications.first(where: { $0.bundleURL?.standardizedFileURL == targetStd }) {
                     running.activate(options: [])
                     finish(true)
+                    return
+                }
+            }
+            let conflict = offline.participates && pullError == .recoveryConflict
+            guard Self.allowOfflineLaunch(ifNeeded: offline.ask || conflict, ask: {
+                Self.offlineLaunchAlert(conflict: conflict)
+            }) else {
+                close(lockFD)
+                completion?()
+                return
+            }
+            if let slot = offline.protect {
+                do {
+                    try CloudSaveHistory.protectOfflineStart(title: slot.title, nxNative: slot.nxNative)
+                } catch {
+                    close(lockFD)
+                    self.message = FriendlyError.describe(error)
+                    completion?()
                     return
                 }
             }

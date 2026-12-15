@@ -16,7 +16,7 @@ enum CloudProvider: String, Codable, CaseIterable, Equatable {
 }
 
 enum CloudError: LocalizedError {
-    case invalid, unavailable, running, busy, placeholder, changed, localOnlyConflict, injected
+    case invalid, unavailable, running, busy, placeholder, changed, localOnlyConflict, recoveryConflict, injected
     var errorDescription: String? {
         let p = CloudSync.status().provider.displayName
         switch self {
@@ -26,6 +26,9 @@ enum CloudError: LocalizedError {
         case .busy: return L.t("Another sync is in progress.", "Синхронизация уже выполняется.")
         case .placeholder: return L.t("Files are not downloaded yet; retry later.", "Файлы ещё не загружены; повторите позже.")
         case .changed: return L.t("Files changed during sync; retry later.", "Файлы изменились во время синхронизации; повторите позже.")
+        case .recoveryConflict:
+            return L.t("Your restored save differs from another cloud copy. Sync both ways to keep both versions before playing.",
+                       "Восстановленное сохранение отличается от другой облачной копии. Перед игрой выполните двустороннюю синхронизацию, чтобы сохранить обе версии.")
         case .localOnlyConflict:
             return L.t("The cloud save could not be restored while preserving local-only files. The local save was kept.",
                        "Облачное сохранение нельзя восстановить с сохранением всех локальных файлов. Локальное сохранение сохранено.")
@@ -577,6 +580,9 @@ struct CloudFile: Codable, Equatable {
 }
 struct CloudManifest: Codable {
     var schema = 1; var files: [String: CloudFile] = [:]; var device = ""; var timestamp = ""
+    // Only the verified local baseline carries this field. Original schema-1
+    // manifests and snapshots exchanged with a provider omit it.
+    var localRecoveryID: UUID? = nil
     var newest: Double { files.values.map(\.mtime).max() ?? 0 }
     func same(_ other: CloudManifest) -> Bool {
         files.mapValues { "\($0.size):\($0.sha256)" } == other.files.mapValues { "\($0.size):\($0.sha256)" }
@@ -1739,17 +1745,14 @@ enum CloudSync {
     }
 
     static func syncTitle(_ id: String, direction: String, ctx: SyncContext) throws -> Int {
-        let baseURL = Paths.support.appendingPathComponent("cloud-state/\(ctx.scopeKey)-\(id).base.json")
-        let legacyBaseURL = Paths.support.appendingPathComponent("cloud-state/\(id).base.json")
-        // Restrict legacy unscoped base fallback strictly to the canonical default iCloud root.
-        let baseData = (try? Data(contentsOf: baseURL)) ?? (ctx.isCanonicalDefaultICloud ? (try? Data(contentsOf: legacyBaseURL)) : nil)
-        let base = baseData.flatMap { try? JSONDecoder().decode(CloudManifest.self, from: $0) } ?? CloudManifest()
+        var history = try CloudSaveHistory(title: id, nxNative: false, context: ctx)
 
         var conflicts = 0
         for attempt in 0..<2 {
             let local = try snapshot(titleRoot(id))
             let cloud = try cloudSnapshot(id, ctx: ctx)
-            let lc = !local.0.same(base), cc = !cloud.0.same(base)
+            let changes = try history.changes(local: local.0, remote: cloud.0, direction: direction)
+            let lc = changes.local, cc = changes.remote
             do {
                 var displaced: (CloudManifest, [String: Data])?
                 if lc && cc && !local.0.same(cloud.0) {
@@ -1773,7 +1776,10 @@ enum CloudSync {
                     }
                 } else if cc && !local.0.same(cloud.0) {
                     if direction == "push" { return conflicts }
-                    let merged = union(cloud, local); try backup(id, local); try localSet(id, merged)
+                    let merged = union(cloud, local)
+                    try backup(id, local)
+                    if changes.restoring { try history.beginRestore() }
+                    try localSet(id, merged)
                     if direction != "pull" && !merged.0.same(cloud.0) { displaced = try cloudSet(id, merged, expectedRemote: cloud.0, ctx: ctx) }
                 }
                 if let displaced {
@@ -1797,7 +1803,7 @@ enum CloudSync {
             }
         }
         let final = try snapshot(titleRoot(id)), remote = try cloudSnapshot(id, ctx: ctx)
-        if final.0.same(remote.0) { try SecureStore.atomic(JSONEncoder().encode(final.0), to: baseURL) }
+        try history.confirm(local: final.0, remote: remote.0)
         return conflicts
     }
 
@@ -2487,7 +2493,8 @@ enum CloudSync {
                 } catch {
                     let safe = error as? CloudError ?? CloudError.invalid
                     // Preserve the most specific real error instead of masking placeholder/unavailable as .invalid.
-                    if lastError == nil || safe == .placeholder || safe == .busy || safe == .running {
+                    if lastError == nil || safe == .recoveryConflict ||
+                        (lastError != .recoveryConflict && (safe == .placeholder || safe == .busy || safe == .running)) {
                         lastError = safe
                     }
                     let desc = (safe == .unavailable)
@@ -2525,7 +2532,10 @@ enum CloudSync {
                 }
                 saveStatus(latest)
             }
-            if okCount == 0 {
+            // Before starting an individual game, surface a failed provider even
+            // if another provider completed successfully with no local progress.
+            if okCount == 0 || lastError == .recoveryConflict ||
+                (!explicit && normalized == "pull" && title != nil && lastError != nil) {
                 throw (lastError ?? CloudError.unavailable)
             }
             return totalConflicts
@@ -2537,7 +2547,20 @@ enum CloudSync {
     }
 
     static func automatic(direction: String = "auto", title: String? = nil, completion: ((String?) -> Void)? = nil) {
-        queue.async { var message: String?; do { try sync(direction: direction, title: title) } catch { message = error.localizedDescription }; DispatchQueue.main.async { completion?(message) } }
+        automaticResult(direction: direction, title: title) { completion?($0?.localizedDescription) }
+    }
+
+    static func automaticResult(direction: String, title: String?, completion: @escaping (CloudError?) -> Void) {
+        queue.async {
+            let failure: CloudError?
+            do {
+                try sync(direction: direction, title: title)
+                failure = nil
+            } catch {
+                failure = (error as? CloudError) ?? .invalid
+            }
+            DispatchQueue.main.async { completion(failure) }
+        }
     }
 
     static func cli(_ args: [String]) -> Int32 {

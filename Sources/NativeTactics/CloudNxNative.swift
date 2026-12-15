@@ -49,6 +49,9 @@ extension CloudSync {
 
         func walk(fd: Int32, url: URL, relPrefix: String) throws {
             for entry in try CloudGate.listDirFD(fd) {
+                // Other players and local working directories never belong to P1.
+                // An unavailable file there must not interrupt this player's sync.
+                if isLocal && relPrefix.isEmpty && entry.name != "save" { continue }
                 let childURL = url.appendingPathComponent(entry.name)
                 let relative = relPrefix.isEmpty ? entry.name : (relPrefix + "/" + entry.name)
                 try CloudGate.checkDownloaded(childURL)
@@ -249,15 +252,14 @@ extension CloudSync {
     }
 
     static func syncNxNativeTitle(_ id: String, direction: String, ctx: SyncContext) throws -> Int {
-        let baseURL = Paths.support.appendingPathComponent("cloud-state/\(ctx.scopeKey)-nx-\(id).base.json")
-        let baseData = try? Data(contentsOf: baseURL)
-        let base = baseData.flatMap { try? JSONDecoder().decode(CloudManifest.self, from: $0) } ?? CloudManifest()
+        var history = try CloudSaveHistory(title: id, nxNative: true, context: ctx)
 
         var conflicts = 0
         for attempt in 0..<2 {
             let local = try snapshotNxNative(nxNativeTitleRoot(id))
             let cloud = try cloudSnapshotNxNative(id, ctx: ctx)
-            let lc = !local.0.same(base), cc = !cloud.0.same(base)
+            let changes = try history.changes(local: local.0, remote: cloud.0, direction: direction)
+            let lc = changes.local, cc = changes.remote
             do {
                 var displaced: (CloudManifest, [String: Data])?
                 if lc && cc && !local.0.same(cloud.0) {
@@ -283,6 +285,7 @@ extension CloudSync {
                 } else if cc && !local.0.same(cloud.0) {
                     if direction == "push" { return conflicts }
                     try backupNxNative(id, local)
+                    if changes.restoring { try history.beginRestore() }
                     try localSetNxNative(id, cloud, expectedLocal: local.0)
                 }
                 if displaced != nil {
@@ -297,9 +300,7 @@ extension CloudSync {
         }
         let final = try snapshotNxNative(nxNativeTitleRoot(id))
         let remote = try cloudSnapshotNxNative(id, ctx: ctx)
-        if final.0.same(remote.0) {
-            try SecureStore.atomic(JSONEncoder().encode(final.0), to: baseURL)
-        }
+        try history.confirm(local: final.0, remote: remote.0)
         return conflicts
     }
 

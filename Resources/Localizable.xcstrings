@@ -2891,6 +2891,23 @@
         }
       }
     },
+    "Couldn’t check your cloud save": {
+      "comment": "Library.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t check your cloud save"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось проверить облачное сохранение"
+          }
+        }
+      }
+    },
     "Couldn’t update the cover. ": {
       "comment": "Library.swift",
       "localizations": {
@@ -6508,6 +6525,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Нет подключения к интернету."
+          }
+        }
+      }
+    },
+    "No local progress could be verified. Launching offline may start a new game. Cancel to retry syncing before you play.": {
+      "comment": "Library.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No local progress could be verified. Launching offline may start a new game. Cancel to retry syncing before you play."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось подтвердить локальный прогресс. При автономном запуске игра может начаться заново. Отмените запуск, чтобы повторить синхронизацию."
           }
         }
       }
@@ -10418,6 +10452,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Здесь появится игра хоста"
+          }
+        }
+      }
+    },
+    "Your restored save differs from another cloud copy. Sync both ways to keep both versions before playing.": {
+      "comment": "CloudSync.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your restored save differs from another cloud copy. Sync both ways to keep both versions before playing."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Восстановленное сохранение отличается от другой облачной копии. Перед игрой выполните двустороннюю синхронизацию, чтобы сохранить обе версии."
           }
         }
       }
