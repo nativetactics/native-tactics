@@ -16,7 +16,9 @@ Native Tactics — мастер и лаунчер для macOS, который �
 
 Поддержать: [Boosty](https://boosty.to/nativetactics)
 
-### Текущая сборка: [v0.4.33](https://github.com/nativetactics/native-tactics/releases/latest)
+### Текущая сборка: [v0.4.34](https://github.com/nativetactics/native-tactics/releases/latest)
+
+**Обновления движка.** В разделе **Настройки → Движки** можно проверить наличие [подписанного комплекта](docs/engine-kits.md). В него входят nxnative, наши патчи и совместимый переводчик шейдеров. Можно вернуться к прежнему движку. Установленные игры сохраняют свою версию до обновления каждой игры в библиотеке.
 
 **Сборка остановилась в 0.4.27?** Обновите лаунчер и повторите сборку в той же рабочей папке. Если не хватает модулей Python, выберите **Настройки → Движки → Проверить Python для сборки → Установить модули для сборки**. Native Tactics загрузит пакеты с PyPI в отдельное окружение. Рекомендуем Python 3.14 для Apple Silicon. Для терминала используйте `"/Applications/Native Tactics.app/Contents/MacOS/NativeTactics" --cli --install-build-modules`.
 

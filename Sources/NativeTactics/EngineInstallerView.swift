@@ -3,6 +3,7 @@ import SwiftUI
 /// One-click engine setup/update card shown in Settings → Engines (and Setup when engine is missing).
 struct EngineInstallCard: View {
     @ObservedObject private var installer = EngineInstaller.shared
+    @State private var confirmRollback = false
     var onEngineChanged: ((String) -> Void)?
 
     var body: some View {
@@ -35,45 +36,9 @@ struct EngineInstallCard: View {
                 }
             } else {
                 HStack(spacing: 8) {
-                    switch installer.state {
-                    case .notInstalled:
-                        Button {
-                            installer.installOrUpdate {
-                                if let p = Prefs.enginePath("nxnative") { onEngineChanged?(p) }
-                            }
-                        } label: {
-                            Label(L.t("Install Engine", "Установить движок"), systemImage: "arrow.down.circle.fill")
-                        }
-                        .buttonStyle(.borderedProminent)
-
-                    case .needsRepatch:
-                        Button {
-                            installer.repatchOnly {
-                                if let p = Prefs.enginePath("nxnative") { onEngineChanged?(p) }
-                            }
-                        } label: {
-                            Label(L.t("Update Patches (~2s)", "Обновить патчи (~2 сек)"), systemImage: "wand.and.stars")
-                        }
-                        .buttonStyle(.borderedProminent)
-
-                        Button {
-                            installer.installOrUpdate {
-                                if let p = Prefs.enginePath("nxnative") { onEngineChanged?(p) }
-                            }
-                        } label: {
-                            Label(L.t("Reinstall Engine", "Переустановить движок"), systemImage: "arrow.clockwise")
-                        }
-
-                    case .needsEngineUpdate, .ready:
-                        Button {
-                            installer.installOrUpdate {
-                                if let p = Prefs.enginePath("nxnative") { onEngineChanged?(p) }
-                            }
-                        } label: {
-                            Label(L.t("Update Engine", "Обновить движок"), systemImage: "arrow.triangle.2.circlepath")
-                        }
+                    if installer.kitSelection.active == EngineKit.bundled {
+                        bundledActions
                     }
-
                     Button {
                         if let found = installer.autoDetect() {
                             onEngineChanged?(found)
@@ -82,6 +47,7 @@ struct EngineInstallCard: View {
                         Label(L.t("Auto-detect", "Автопоиск"), systemImage: "magnifyingglass")
                     }
                 }
+                engineChannel
             }
 
             if !installer.isWorking,
@@ -96,8 +62,101 @@ struct EngineInstallCard: View {
             }
         }
         .padding(.vertical, 4)
-        .onAppear {
-            installer.refreshState()
+        .onAppear { installer.refreshState() }
+        .onReceive(NotificationCenter.default.publisher(for: .stmEnginePathsChanged)) { _ in
+            if !installer.isWorking { installer.refreshState() }
+        }
+    }
+
+    @ViewBuilder
+    private var bundledActions: some View {
+        switch installer.state {
+        case .notInstalled:
+            Button {
+                installer.installOrUpdate {
+                    if let p = Prefs.enginePath("nxnative") { onEngineChanged?(p) }
+                }
+            } label: {
+                Label(L.t("Install Engine", "Установить движок"), systemImage: "arrow.down.circle.fill")
+            }
+            .buttonStyle(.borderedProminent)
+
+        case .needsRepatch:
+            Button {
+                installer.repatchOnly {
+                    if let p = Prefs.enginePath("nxnative") { onEngineChanged?(p) }
+                }
+            } label: {
+                Label(L.t("Update Patches (~2s)", "Обновить патчи (~2 сек)"), systemImage: "wand.and.stars")
+            }
+            .buttonStyle(.borderedProminent)
+
+            Button {
+                installer.installOrUpdate {
+                    if let p = Prefs.enginePath("nxnative") { onEngineChanged?(p) }
+                }
+            } label: {
+                Label(L.t("Reinstall Engine", "Переустановить движок"), systemImage: "arrow.clockwise")
+            }
+
+        case .needsEngineUpdate:
+            Button {
+                installer.installOrUpdate {
+                    if let p = Prefs.enginePath("nxnative") { onEngineChanged?(p) }
+                }
+            } label: {
+                Label(L.t("Update Engine", "Обновить движок"), systemImage: "arrow.triangle.2.circlepath")
+            }
+        case .ready:
+            EmptyView()
+        }
+    }
+
+    private var engineChannel: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Divider()
+            if let kit = installer.activeKit {
+                Text(L.t("Active engine kit \(String(kit.sequence)) · shaders \(kit.chain)",
+                         "Активный комплект \(String(kit.sequence)) · шейдеры \(kit.chain)"))
+            } else {
+                Text(L.t("Signed engine updates", "Подписанные обновления движка"))
+            }
+            if let issue = installer.kitIssue {
+                Text(issue).font(.caption).foregroundStyle(.orange)
+            }
+            HStack {
+                Button {
+                    installer.checkEngineChannel()
+                } label: {
+                    Label(L.t("Check for Engine Updates", "Проверить обновления движка"), systemImage: "arrow.triangle.2.circlepath")
+                }
+                .disabled(installer.kitIssue != nil)
+                if installer.kitSelection.previous != nil {
+                    Button(L.t("Roll Back Engine…", "Откатить движок…")) { confirmRollback = true }
+                        .confirmationDialog(L.t("Restore the previous engine? Installed games will stay as they are.",
+                                                "Вернуть предыдущий движок? Установленные игры останутся без изменений."),
+                                            isPresented: $confirmRollback, titleVisibility: .visible) {
+                            Button(L.t("Restore Previous Engine", "Вернуть прежний движок")) {
+                                installer.switchEngineKit(rollback: true, onChanged: onEngineChanged)
+                            }
+                        }
+                }
+            }
+            if let kit = installer.kitOffer?.kit, installer.kitIssue == nil {
+                let size = ByteCountFormatter.string(fromByteCount: Int64(kit.archiveBytes), countStyle: .file)
+                Text("nxnative \(kit.upstream.prefix(9)) · nt-host × \(kit.patchCount) · \(kit.chain)")
+                    .font(.caption.monospaced())
+                Text(verbatim: kit.notes).textSelection(.enabled).font(.caption)
+                Text(L.t("Downloads only the engine kit. Update affected games separately in the library.",
+                         "Скачается только комплект движка. Затронутые игры можно обновить отдельно в библиотеке."))
+                    .font(.caption).foregroundStyle(.secondary)
+                Button(L.t("Install Kit \(String(kit.sequence)) (\(size))", "Установить комплект \(String(kit.sequence)) (\(size))")) {
+                    installer.switchEngineKit(rollback: false, onChanged: onEngineChanged)
+                }.buttonStyle(.borderedProminent)
+            }
+            if let notice = installer.kitNotice {
+                Text(notice).font(.caption).foregroundStyle(.secondary)
+            }
         }
     }
 

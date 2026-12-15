@@ -122,6 +122,9 @@ final class Builder {
         if e.missingLegacyRoute(for: r.titleID, at: configuredPath) {
             throw BuildError.message(Compat.missingRoute(e).label)
         }
+        if e.id == "nxnative" {
+            try EngineKitStore.application.checkBuild(at: URL(fileURLWithPath: configuredPath, isDirectory: true))
+        }
         if e.id == "nxnative",
            let update = NtHostBundle.managedUpdate(at: URL(fileURLWithPath: configuredPath, isDirectory: true)) {
             throw BuildError.message(update.reason + L.t(" Update the engine in Settings → Engines.",
@@ -130,8 +133,8 @@ final class Builder {
         if r.enginePath == nil, let stale = e.staleDerivedReason(from: configuredPath) {
             // Auto-repatch derived-nxnative if bundled nt-host is available so users never hit a manual CLI step.
             var repaired = false
-            if let ntHost = NtHostBundle.locate() {
-                let upstream = URL(fileURLWithPath: configuredPath, isDirectory: true).standardizedFileURL
+            let upstream = URL(fileURLWithPath: configuredPath, isDirectory: true).standardizedFileURL
+            if EngineLocator.isManaged(upstream, root: EngineLocator.baseRoot), let ntHost = NtHostBundle.bundledLocation() {
                 let derived = upstream.deletingLastPathComponent().appendingPathComponent("derived-nxnative", isDirectory: true)
                 let script = ntHost.appendingPathComponent("apply_nt_host.py").path
                 if Sh.run(["/usr/bin/python3", script, "--upstream", upstream.path, "--derived", derived.path], onLine: { _ in }) == 0,
@@ -378,6 +381,15 @@ final class Builder {
         staged.engineOut = staging
         let profileDir = ProfileStore.shared.dir(r.titleID)
         let engineID = r.compat.engine?.id
+        let lease: EngineKitStore.Lease?
+        if engineID == "nxnative", let engine = r.compat.engine {
+            let path = r.enginePath ?? r.checkoutOverride.map { ($0 as NSString).expandingTildeInPath } ?? engine.path
+            do {
+                lease = try EngineKitStore.application.buildLease(for: URL(fileURLWithPath: path, isDirectory: true))
+                if lease != nil { staged.checkoutOverride = path }
+            } catch { onLine(error.localizedDescription, nil); return 2 }
+        } else { lease = nil }
+        defer { withExtendedLifetime(lease) {} }
         let scratch = BuildScratch()
         defer { scratch.cleanup() }
         // Skip old games/totk engine-overlay for nxnative (uses nt-host / DM_* instead).

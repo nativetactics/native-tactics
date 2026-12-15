@@ -314,6 +314,9 @@ enum EngineUpdateChecker {
         let builtDate = (try? app.appendingPathComponent("Contents/MacOS/dmhost")
             .resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
         let latestShort = String(latest.prefix(9))
+        let changedChain = FastHostUpdater.expectedShaderChain(in: root).map {
+            (plist["DMChain"] as? String) != $0
+        } ?? false
         var report = EngineUpdateReport(gameTitle: entry.title, titleID: titleID,
                                         builtCommit: guest.map { String($0.prefix(9)) }, builtDate: builtDate,
                                         latestCommit: latestShort, totalCommits: 0, profileCommits: [],
@@ -349,7 +352,7 @@ enum EngineUpdateChecker {
             profileCommits: changes(.profile, in: gameChanges, history: gameHistory.profile),
             hostCommits: changes(.host, in: hostChanges, history: hostHistory.host),
             shaderCommits: changes(.shaders, in: gameChanges, history: gameHistory.shaders),
-            requiresFullRebuild: recipe != source.patchRecipe || gameChanges.contains(.fullRebuild) ||
+            requiresFullRebuild: changedChain || recipe != source.patchRecipe || gameChanges.contains(.fullRebuild) ||
                 (hostChanges.contains(.host) && EngineBuildProvenance.profileDigest(in: plist) == nil))
         if report.recommendation == .hostOnly {
             if ShaderTableProof.reusable(app, plist: plist),

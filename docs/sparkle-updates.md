@@ -1,5 +1,7 @@
 # In-app release updates (Sparkle)
 
+For separate nxnative packages, see [Versioned engine kits](engine-kits.md).
+
 Native Tactics can use Sparkle 2 to install a signed update and reopen the app.
 Builds without Sparkle still check GitHub and open the download in a browser.
 Homebrew users may continue to use `brew upgrade --cask native-tactics`. Do

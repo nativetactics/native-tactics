@@ -16,7 +16,9 @@ This repository does **not** include games, encryption keys, firmware, or save d
 
 Support / Поддержать: [Boosty](https://boosty.to/nativetactics)
 
-### Current build: [v0.4.33](https://github.com/nativetactics/native-tactics/releases/latest)
+### Current build: [v0.4.34](https://github.com/nativetactics/native-tactics/releases/latest)
+
+**Engine updates.** Open **Settings → Engines** to check for [signed engine kits](docs/engine-kits.md). A kit includes nxnative, our patches and the matching shader translator. You can switch back to the previous engine. Installed games keep their current runtime until you update each game in the library.
 
 **Build failed in 0.4.27?** Update the launcher and retry the build in the same working folder. If Python modules are missing, select **Settings → Engines → Check build Python → Install build modules**. Native Tactics downloads packages from PyPI into an isolated environment. Use Python 3.14 for Apple Silicon when available. The command-line equivalent is `"/Applications/Native Tactics.app/Contents/MacOS/NativeTactics" --cli --install-build-modules`.
 

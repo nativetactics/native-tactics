@@ -29,6 +29,11 @@ struct EngineManifest: Codable, Hashable, Identifiable {
     func resolvedCheckout(saved: String?) -> String {
         if let saved, !saved.isEmpty {
             let selected = (saved as NSString).expandingTildeInPath
+            if id == "nxnative" {
+                let url = URL(fileURLWithPath: selected, isDirectory: true)
+                let resolved = EngineLocator.resolveSelection(url, base: EngineLocator.baseRoot, active: EngineLocator.managedRoot)
+                if resolved.path != url.path { return resolved.path }
+            }
             if id == "nxnative", !available(at: selected) {
                 for dir in [EngineLocator.managedUpstream, EngineLocator.managedDerived] where available(at: dir.path) {
                     return dir.path
@@ -101,6 +106,16 @@ struct EngineManifest: Codable, Hashable, Identifiable {
     /// strip Native Tactics patches on rebuild.
     func staleDerivedReason(from configuredPath: String) -> String? {
         let upstream = URL(fileURLWithPath: configuredPath, isDirectory: true).standardizedFileURL
+        if id == "nxnative", EngineKitStore.owns(upstream, base: EngineLocator.baseRoot) {
+            guard let active = try? EngineKitStore.application.activeRoot() else {
+                return EngineKit.Failure.state.localizedDescription
+            }
+            if EngineKitStore.kitID(for: active, base: EngineLocator.baseRoot) != nil,
+               upstream.lastPathComponent == "upstream-nxnative",
+               preferredBuildPath(from: configuredPath) == configuredPath {
+                return EngineKit.Failure.layer.localizedDescription
+            }
+        }
         guard id == "nxnative", upstream.lastPathComponent == "upstream-nxnative",
               FileManager.default.fileExists(atPath: upstream.appendingPathComponent(".git").path) else { return nil }
         let derived = upstream.deletingLastPathComponent().appendingPathComponent("derived-nxnative", isDirectory: true)
@@ -115,14 +130,9 @@ struct EngineManifest: Codable, Hashable, Identifiable {
     /// Python with the engine's dependencies (cryptography) for read-only inspection.
     /// `pathOverride` is a temporary CLI `--engine-path` checkout (Prefs not written yet).
     func inspectPython(at pathOverride: String? = nil) -> String? {
-        let root = pathOverride ?? path
-        let candidates = (inspect_python ?? []) + [
-            ".venv/bin/python3", ".venv/bin/python",
-            "venv/bin/python3", "venv/bin/python",
-            "../.venv/bin/python3", "../venv/bin/python3",
-        ]
-        for rel in candidates {
-            let p = URL(fileURLWithPath: root, isDirectory: true).appendingPathComponent(rel).standardizedFileURL.path
+        let root = URL(fileURLWithPath: pathOverride ?? path, isDirectory: true)
+        let candidates = (inspect_python ?? []).map { root.appendingPathComponent($0).standardizedFileURL.path }
+        for p in candidates + PythonEnv.inspectionPaths(root) {
             if FileManager.default.isExecutableFile(atPath: p), PythonEnv.healthy(p, imports: "cryptography") { return p }
         }
         // the checkout's .venv is missing or broken (e.g. linked to a removed python3.14): the wizard's own venv

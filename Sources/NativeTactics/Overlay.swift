@@ -42,6 +42,24 @@ enum PythonEnv {
     static var venv: URL { Paths.localSub("python").appendingPathComponent("venv") }
     static func healthy(_ py: String, imports: String = "cryptography, compression.zstd") -> Bool { Sh.ok([py, "-c", "import \(imports)"]) }
 
+    /// Keep the shared Python installation available across engine switches. A custom
+    /// checkout still searches only itself and its immediate parent.
+    static func engineVenvRoots(_ engine: URL, managedBase: URL = EngineLocator.baseRoot) -> [URL] {
+        let parent = engine.deletingLastPathComponent()
+        var directories = [engine, parent]
+        if EngineKitStore.owns(engine, base: managedBase),
+           EngineKitStore.kitID(for: parent, base: managedBase) != nil {
+            directories.append(managedBase)
+        }
+        return directories.flatMap { [$0.appendingPathComponent(".venv"), $0.appendingPathComponent("venv")] }
+    }
+
+    static func inspectionPaths(_ root: URL) -> [String] {
+        engineVenvRoots(root).flatMap { env in
+            ["bin/python3", "bin/python"].map { env.appendingPathComponent($0).standardizedFileURL.path }
+        }
+    }
+
     /// Use the checkout or workspace venv before falling back to PATH. Keep the venv invocation path intact.
     static func nxNative(configured: String, enginePath: String, work: String, env: [String: String], needsNSZ: Bool) -> String? {
         try? requireNxNative(configured: configured, enginePath: enginePath, work: work, env: env, needsNSZ: needsNSZ)
@@ -50,10 +68,8 @@ enum PythonEnv {
     static func requireNxNative(configured: String, enginePath: String, work: String?,
                                 env: [String: String], needsNSZ: Bool) throws -> String {
         let engine = URL(fileURLWithPath: enginePath, isDirectory: true).standardizedFileURL
-        let parent = engine.deletingLastPathComponent()
-        let roots = [engine.appendingPathComponent(".venv"), engine.appendingPathComponent("venv"),
-                     parent.appendingPathComponent(".venv"), parent.appendingPathComponent("venv")]
-            .map(\.path) + [env["VIRTUAL_ENV"], work.map { URL(fileURLWithPath: $0).appendingPathComponent("venv").path }].compactMap { $0 }
+        let roots = engineVenvRoots(engine).map(\.path)
+            + [env["VIRTUAL_ENV"], work.map { URL(fileURLWithPath: $0).appendingPathComponent("venv").path }].compactMap { $0 }
         let venvPaths = roots.filter { $0.hasPrefix("/") }.flatMap { root in
             ["bin/python3", "bin/python"].map { (root as NSString).appendingPathComponent($0) }
         }
@@ -101,9 +117,7 @@ enum PythonEnv {
         if healthy(py) { cachedInspector = py; return py }
         for e in EngineRegistry.shared.engines where e.available {
             let root = URL(fileURLWithPath: e.path, isDirectory: true)
-            for rel in [".venv/bin/python3", ".venv/bin/python", "venv/bin/python3", "venv/bin/python",
-                        "../.venv/bin/python3", "../venv/bin/python3"] {
-                let cand = root.appendingPathComponent(rel).standardizedFileURL.path
+            for cand in inspectionPaths(root) {
                 if FileManager.default.isExecutableFile(atPath: cand), healthy(cand) {
                     cachedInspector = cand; return cand
                 }

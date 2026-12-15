@@ -1,0 +1,7 @@
+{
+  "upstream": "6304ee3c50f92b400dc1fc8dd4e2c35950b70c69",
+  "upstreamTranslatorSHA256": "dbe8e501aadf2dac1cfb796502cc149615ff00534ee39222c89d111fdbb294b2",
+  "translatorSHA256": "927e83314690508c2c3bbff03484c4de0c92ee1d9ffa22ee785778f2309bdee1",
+  "patchRecipe": "7947bf2dfcb553b4306fa2a5979b422c0cb5df404138fde1e392645f44b8ea66",
+  "chain": "5470810f147a"
+}

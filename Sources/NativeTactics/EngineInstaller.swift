@@ -74,10 +74,10 @@ enum EngineSourceCheckout {
 /// Locates bundled or workspace `nt-host` patch layer and checks whether a derived engine tree needs repatching.
 enum NtHostBundle {
     static let defaultUpstreamURL = "https://github.com/seedds/nxnative.git"
-    static let fallbackPinnedCommit = "47c77bc99c3127efe3eec6332b2cfdb1029f6805"
+    static let fallbackPinnedCommit = "6304ee3c50f92b400dc1fc8dd4e2c35950b70c69"
 
     /// Find `nt-host` containing `apply_nt_host.py` and `patches/` (Contents/Resources/nt-host first, then dev repo).
-    static func locate() -> URL? {
+    static func bundledLocation() -> URL? {
         let fm = FileManager.default
         var candidates: [URL] = [
             Paths.resources.appendingPathComponent("nt-host", isDirectory: true),
@@ -100,6 +100,16 @@ enum NtHostBundle {
             }
         }
         return nil
+    }
+
+    /// Use the layer belonging to the snapshot. Never apply a newly selected kit
+    /// to a custom checkout or to an in-flight build using an earlier kit.
+    static func locate(for checkout: URL? = nil) -> URL? {
+        let root = checkout?.standardizedFileURL.deletingLastPathComponent() ?? EngineLocator.managedRoot
+        if EngineKitStore.kitID(for: root, base: EngineLocator.baseRoot) != nil {
+            return root.appendingPathComponent("nt-host", isDirectory: true)
+        }
+        return bundledLocation()
     }
 
     /// Pinned upstream commit from `nt-host/UPSTREAM_PIN` (or fallback).
@@ -146,7 +156,7 @@ enum NtHostBundle {
                               root: URL = EngineLocator.managedRoot) -> EngineUpdate? {
         guard EngineLocator.isManaged(checkout, root: root) else { return nil }
         let installed = head ?? checkoutHead(at: root.appendingPathComponent("upstream-nxnative", isDirectory: true))
-        let required = pin ?? pinnedCommit()
+        let required = pin ?? pinnedCommit(in: locate(for: checkout))
         guard !installed.hasPrefix(required) else { return nil }
         return EngineUpdate(installed: installed, required: required)
     }
@@ -241,8 +251,19 @@ enum NtHostBundle {
 
 /// Auto-discovers an existing `nxnative` engine checkout across managed and common user locations.
 enum EngineLocator {
-    static var managedRoot: URL {
+    static var baseRoot: URL {
         Paths.support.appendingPathComponent("Engine", isDirectory: true)
+    }
+    static var managedRoot: URL {
+        let base = baseRoot
+        guard FileManager.default.fileExists(atPath: base.appendingPathComponent("engine-selection.json").path)
+        else { return base }
+        return (try? EngineKitStore.application.activeRoot()) ?? base
+    }
+
+    static func resolveSelection(_ checkout: URL, base: URL, active: URL) -> URL {
+        guard EngineKitStore.owns(checkout, base: base) else { return checkout }
+        return active.appendingPathComponent("upstream-nxnative", isDirectory: true)
     }
     static var managedUpstream: URL {
         managedRoot.appendingPathComponent("upstream-nxnative", isDirectory: true)
@@ -302,6 +323,12 @@ final class EngineInstaller: ObservableObject {
     @Published var logLines: [String] = []
     @Published var errorMessage: String?
     @Published var state: EngineInstallState = .notInstalled
+    @Published private(set) var kitOffer: EngineKit.Signed?
+    @Published private(set) var kitSelection = EngineKitStore.Selection()
+    @Published private(set) var activeKit: EngineKit?
+    @Published private(set) var kitNotice: String?
+    @Published private(set) var kitIssue: String?
+    private var selectionContext: EngineKitStore.Context?
     @Published private(set) var checkingPython = false
     @Published private(set) var pythonReadiness: PythonEnv.NxNativeReadiness?
     private var pythonCheckID = UUID()
@@ -363,13 +390,14 @@ final class EngineInstaller: ObservableObject {
     }
 
     func refreshState() {
-        let ntHost = NtHostBundle.locate()
+        updateSelection()
         guard let engine = EngineRegistry.shared.engine(id: "nxnative"), engine.available else {
             state = .notInstalled
             return
         }
 
         let u = URL(fileURLWithPath: engine.path, isDirectory: true).standardizedFileURL
+        let ntHost = NtHostBundle.locate(for: u)
         let isManaged = EngineLocator.isManaged(u)
         let upstreamDir: URL = (u.lastPathComponent == "derived-nxnative")
             ? u.deletingLastPathComponent().appendingPathComponent("upstream-nxnative", isDirectory: true)
@@ -401,6 +429,128 @@ final class EngineInstaller: ObservableObject {
         }
     }
 
+    private func updateSelection() {
+        let store = EngineKitStore.application
+        let context = EngineKitStore.Context.current
+        kitIssue = nil
+        activeKit = nil
+        do {
+            let current = try store.selection()
+            guard context.base == store.base else { throw EngineKit.Failure.changed }
+            if kitSelection != current || context != selectionContext {
+                kitOffer = nil
+                kitNotice = nil
+            }
+            selectionContext = context
+            kitSelection = current
+            if current.active != EngineKit.bundled {
+                activeKit = try store.signedRelease(current.active).kit
+            }
+            if !context.managed { kitIssue = EngineKit.Failure.custom.localizedDescription }
+        } catch {
+            selectionContext = nil
+            kitOffer = nil
+            kitNotice = nil
+            kitIssue = error.localizedDescription
+        }
+    }
+
+    func checkEngineChannel() {
+        guard !isWorking else { return }
+        updateSelection()
+        guard kitIssue == nil, let context = selectionContext else { return }
+        let store = EngineKitStore.application
+        let expected = kitSelection
+        clearPythonCheck()
+        kitNotice = nil
+        kitOffer = nil
+        isWorking = true
+        logLines = []
+        progress = 0.1
+        phase = L.t("Checking for signed engine releases…", "Проверяю подписанные выпуски движка…")
+        errorMessage = nil
+        Task {
+            defer { isWorking = false }
+            do {
+                let release = try await EngineKit.fetch(trust: store.trust)
+                guard store.base == context.base, context == .current, try store.selection() == expected else {
+                    throw EngineKit.Failure.changed
+                }
+                try expected.accepts(release)
+                if release.id == expected.active {
+                    kitNotice = L.t("The latest engine kit is active.", "Уже используется последний комплект движка.")
+                } else {
+                    kitOffer = release
+                }
+            } catch EngineKit.Failure.noRelease {
+                kitNotice = EngineKit.Failure.noRelease.localizedDescription
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    func switchEngineKit(rollback: Bool, onChanged: ((String) -> Void)?) {
+        guard !isWorking else { return }
+        let store = EngineKitStore.application
+        let expected = kitSelection
+        let offer = kitOffer
+        let context = EngineKitStore.Context.current
+        if !context.managed {
+            errorMessage = EngineKit.Failure.custom.localizedDescription
+            return
+        }
+        guard context == selectionContext, context.base == store.base, rollback || offer != nil else {
+            errorMessage = EngineKit.Failure.changed.localizedDescription
+            return
+        }
+        let activateIf: @Sendable () -> Bool = { context == .current && !Task.isCancelled }
+        clearPythonCheck()
+        isWorking = true
+        progress = 0.05
+        errorMessage = nil
+        kitNotice = nil
+        logLines = []
+        phase = rollback
+            ? L.t("Verifying the previous engine…", "Проверяю предыдущий движок…")
+            : L.t("Downloading the engine, patches and shader translator…", "Скачиваю движок, патчи и переводчик шейдеров…")
+        Task {
+            do {
+                let root: URL
+                if rollback {
+                    root = try await Task.detached(priority: .userInitiated) {
+                        try store.rollBack(expected: expected, activateIf: activateIf)
+                    }.value
+                } else if let offer {
+                    root = try await store.download(offer, expected: expected, activateIf: activateIf) { fraction in
+                        Task { @MainActor in
+                            guard self.isWorking else { return }
+                            self.progress = fraction
+                            self.phase = L.t("Checking the engine and applying patches…", "Проверяю движок и применяю патчи…")
+                        }
+                    }
+                } else { throw EngineKit.Failure.changed }
+                guard context == .current else {
+                    throw EngineKit.Failure.changed
+                }
+                let selected = root.appendingPathComponent("upstream-nxnative", isDirectory: true).path
+                Prefs.setEnginePath("nxnative", selected)
+                isWorking = false
+                progress = 1
+                refreshState()
+                kitNotice = L.t("Engine switched. Check the library for game updates. Installed games were kept.",
+                                "Движок переключён. Обновления игр смотрите в библиотеке. Установленные игры сохранены.")
+                NotificationCenter.default.post(name: .stmEnginePathsChanged, object: nil)
+                NotificationCenter.default.post(name: .stmLibraryMetadataRefresh, object: nil)
+                onChanged?(selected)
+            } catch {
+                isWorking = false
+                refreshState()
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
+
     /// Auto-detect an existing engine checkout and save it to Prefs if found.
     @discardableResult
     func autoDetect(onChanged: (() -> Void)? = nil) -> String? {
@@ -420,10 +570,6 @@ final class EngineInstaller: ObservableObject {
     /// Re-apply bundled `nt-host` patches to the existing upstream checkout (~2s, no download).
     func repatchOnly(onComplete: (() -> Void)? = nil) {
         guard !isWorking else { return }
-        guard let ntHost = NtHostBundle.locate() else {
-            errorMessage = L.t("Bundled nt-host patches not found.", "Встроенные патчи nt-host не найдены.")
-            return
-        }
         let configured = EngineRegistry.shared.engine(id: "nxnative")?.path
         let upstreamDir: URL = {
             if let c = configured, !c.isEmpty {
@@ -435,6 +581,11 @@ final class EngineInstaller: ObservableObject {
             }
             return EngineLocator.managedUpstream
         }()
+        guard EngineKitStore.kitID(for: upstreamDir.deletingLastPathComponent(), base: EngineLocator.baseRoot) == nil,
+              let ntHost = NtHostBundle.bundledLocation() else {
+            errorMessage = EngineKit.Failure.layer.localizedDescription
+            return
+        }
         let derivedDir = upstreamDir.deletingLastPathComponent().appendingPathComponent("derived-nxnative", isDirectory: true)
 
         isWorking = true
@@ -476,11 +627,15 @@ final class EngineInstaller: ObservableObject {
     /// One-click install or update `seedds/nxnative` at the pinned compatible revision + apply `nt-host` patches.
     func installOrUpdate(onComplete: (() -> Void)? = nil) {
         guard !isWorking else { return }
-        let ntHost = NtHostBundle.locate()
+        guard let selection = try? EngineKitStore.application.selection(), selection.active == EngineKit.bundled else {
+            errorMessage = EngineKit.Failure.changed.localizedDescription
+            return
+        }
+        let ntHost = NtHostBundle.bundledLocation()
         let pin = NtHostBundle.pinnedCommit(in: ntHost)
-        let root = EngineLocator.managedRoot
-        let upstream = EngineLocator.managedUpstream
-        let derived = EngineLocator.managedDerived
+        let root = EngineLocator.baseRoot
+        let upstream = root.appendingPathComponent("upstream-nxnative", isDirectory: true)
+        let derived = root.appendingPathComponent("derived-nxnative", isDirectory: true)
 
         isWorking = true
         errorMessage = nil

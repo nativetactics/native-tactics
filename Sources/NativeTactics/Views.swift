@@ -1479,6 +1479,7 @@ struct SettingsView: View {
                     paths["nxnative"] = newPath
                     wizard?.refreshCompat()
                 }
+                .disabled(wizard?.building == true || FastHostUpdater.shared.isRunning)
             }
             Section(L.t("Engine", "Движок")) {
                 ForEach(EngineRegistry.shared.engines.filter { $0.id != "macnativegames" }) { e in

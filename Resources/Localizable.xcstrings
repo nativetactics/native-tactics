@@ -154,6 +154,23 @@
         }
       }
     },
+    "A custom engine folder is selected. Choose the managed engine to use signed updates.": {
+      "comment": "EngineKit.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A custom engine folder is selected. Choose the managed engine to use signed updates."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выбрана своя папка движка. Для подписанных обновлений выберите управляемый движок."
+          }
+        }
+      }
+    },
     "A fast host update could not be verified for this game. Use a full rebuild.": {
       "comment": "FastHostUpdater.swift",
       "localizations": {
@@ -1005,7 +1022,7 @@
       }
     },
     "Bundled nt-host patches not found.": {
-      "comment": "EngineInstaller.swift, FastHostUpdater.swift",
+      "comment": "FastHostUpdater.swift",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -1293,6 +1310,23 @@
         }
       }
     },
+    "Check for Engine Updates": {
+      "comment": "EngineInstallerView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check for Engine Updates"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверить обновления движка"
+          }
+        }
+      }
+    },
     "Check for Updates": {
       "comment": "Views.swift",
       "localizations": {
@@ -1374,6 +1408,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Проверка кэша"
+          }
+        }
+      }
+    },
+    "Checking for signed engine releases…": {
+      "comment": "EngineInstaller.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking for signed engine releases…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверяю подписанные выпуски движка…"
           }
         }
       }
@@ -1493,6 +1544,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Распаковываю файлы движка…"
+          }
+        }
+      }
+    },
+    "Checking the engine and applying patches…": {
+      "comment": "EngineInstaller.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking the engine and applying patches…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверяю движок и применяю патчи…"
           }
         }
       }
@@ -2687,6 +2755,23 @@
         }
       }
     },
+    "Could not download the engine update.": {
+      "comment": "EngineKit.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not download the engine update."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось скачать обновление движка."
+          }
+        }
+      }
+    },
     "Could not install build modules from PyPI. Check your connection and try Python 3.14.": {
       "comment": "BuildPython.swift",
       "localizations": {
@@ -3265,6 +3350,23 @@
         }
       }
     },
+    "Downloading the engine, patches and shader translator…": {
+      "comment": "EngineInstaller.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Downloading the engine, patches and shader translator…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Скачиваю движок, патчи и переводчик шейдеров…"
+          }
+        }
+      }
+    },
     "Downloads Python packages from PyPI into a separate Native Tactics environment. Requires Python 3.12 or later.": {
       "comment": "EngineInstallerView.swift",
       "localizations": {
@@ -3278,6 +3380,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Скачивает пакеты с PyPI в отдельное окружение Native Tactics. Нужен Python 3.12 или новее."
+          }
+        }
+      }
+    },
+    "Downloads only the engine kit. Update affected games separately in the library.": {
+      "comment": "EngineInstallerView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Downloads only the engine kit. Update affected games separately in the library."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Скачается только комплект движка. Затронутые игры можно обновить отдельно в библиотеке."
           }
         }
       }
@@ -3550,6 +3669,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Исходники движка изменились во время сборки."
+          }
+        }
+      }
+    },
+    "Engine switched. Check the library for game updates. Installed games were kept.": {
+      "comment": "EngineInstaller.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Engine switched. Check the library for game updates. Installed games were kept."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Движок переключён. Обновления игр смотрите в библиотеке. Установленные игры сохранены."
           }
         }
       }
@@ -6359,6 +6495,23 @@
         }
       }
     },
+    "No separate engine release has been published yet.": {
+      "comment": "EngineKit.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No separate engine release has been published yet."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отдельный выпуск движка ещё не опубликован."
+          }
+        }
+      }
+    },
     "No shader cache folder found for this game.": {
       "comment": "GameDetailsSheet.swift",
       "localizations": {
@@ -6695,6 +6848,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Другое облако (rclone config)…"
+          }
+        }
+      }
+    },
+    "Outdated or conflicting engine release. Use Roll Back to return to a previous version.": {
+      "comment": "EngineKit.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Outdated or conflicting engine release. Use Roll Back to return to a previous version."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выпуск устарел или имеет повторный номер. Чтобы вернуть прежний движок, используйте откат."
           }
         }
       }
@@ -7515,6 +7685,23 @@
         }
       }
     },
+    "Restore Previous Engine": {
+      "comment": "EngineInstallerView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore Previous Engine"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вернуть прежний движок"
+          }
+        }
+      }
+    },
     "Restore from cloud vault": {
       "comment": "Views.swift",
       "localizations": {
@@ -7583,6 +7770,23 @@
         }
       }
     },
+    "Restore the previous engine? Installed games will stay as they are.": {
+      "comment": "EngineInstallerView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore the previous engine? Installed games will stay as they are."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вернуть предыдущий движок? Установленные игры останутся без изменений."
+          }
+        }
+      }
+    },
     "Restore this copy": {
       "comment": "Views.swift",
       "localizations": {
@@ -7613,6 +7817,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Восстановлено из сейфа."
+          }
+        }
+      }
+    },
+    "Roll Back Engine…": {
+      "comment": "EngineInstallerView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Roll Back Engine…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Откатить движок…"
           }
         }
       }
@@ -8331,6 +8552,23 @@
         }
       }
     },
+    "Signed engine updates": {
+      "comment": "EngineInstallerView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Signed engine updates"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подписанные обновления движка"
+          }
+        }
+      }
+    },
     "Sort games on the shelf": {
       "comment": "LibraryView.swift",
       "localizations": {
@@ -8722,6 +8960,125 @@
         }
       }
     },
+    "The engine archive is incomplete or damaged.": {
+      "comment": "EngineKit.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The engine archive is incomplete or damaged."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Архив движка неполный или повреждён."
+          }
+        }
+      }
+    },
+    "The engine is busy with a build or update.": {
+      "comment": "EngineKit.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The engine is busy with a build or update."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Движок занят сборкой или обновлением."
+          }
+        }
+      }
+    },
+    "The engine patches failed verification.": {
+      "comment": "EngineKit.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The engine patches failed verification."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Патчи движка не прошли проверку."
+          }
+        }
+      }
+    },
+    "The engine release description is invalid.": {
+      "comment": "EngineKit.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The engine release description is invalid."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Описание выпуска движка повреждено."
+          }
+        }
+      }
+    },
+    "The engine release signature is invalid.": {
+      "comment": "EngineKit.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The engine release signature is invalid."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подпись выпуска движка не прошла проверку."
+          }
+        }
+      }
+    },
+    "The engine selection changed. Check for updates again.": {
+      "comment": "EngineKit.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The engine selection changed. Check for updates again."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выбран другой движок. Проверьте обновления ещё раз."
+          }
+        }
+      }
+    },
+    "The engine sources do not match the approved revision.": {
+      "comment": "EngineKit.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The engine sources do not match the approved revision."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Исходники движка не совпали с проверенной ревизией."
+          }
+        }
+      }
+    },
     "The game could not be opened.": {
       "comment": "Library.swift",
       "localizations": {
@@ -8892,6 +9249,23 @@
         }
       }
     },
+    "The latest engine kit is active.": {
+      "comment": "EngineInstaller.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The latest engine kit is active."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Уже используется последний комплект движка."
+          }
+        }
+      }
+    },
     "The prepared derived-nxnative tree is out of date with upstream-nxnative. Re-run nt-host/apply_nt_host.py before building so Native Tactics patches are not lost.": {
       "comment": "Engines.swift",
       "localizations": {
@@ -8909,6 +9283,23 @@
         }
       }
     },
+    "The previous engine is unavailable. The active engine was kept.": {
+      "comment": "EngineKit.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The previous engine is unavailable. The active engine was kept."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Прежний движок недоступен. Активный движок сохранён."
+          }
+        }
+      }
+    },
     "The save folder or profiles changed. Select the player again.": {
       "comment": "ManualSaveProfiles.swift",
       "localizations": {
@@ -8922,6 +9313,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Папка сохранений или профили изменились. Выберите игрока заново."
+          }
+        }
+      }
+    },
+    "The saved engine selection is damaged.": {
+      "comment": "EngineKit.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The saved engine selection is damaged."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сохранённые данные о выборе движка повреждены."
           }
         }
       }
@@ -8956,6 +9364,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Изменился компилятор шейдеров. Текущая сборка обновит кэш."
+          }
+        }
+      }
+    },
+    "The shader translator does not match this engine.": {
+      "comment": "EngineKit.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The shader translator does not match this engine."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Переводчик шейдеров не соответствует движку."
           }
         }
       }
@@ -9126,6 +9551,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "У этой игры пока нет файлов сохранений."
+          }
+        }
+      }
+    },
+    "This launcher has no engine verification key.": {
+      "comment": "EngineKit.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This launcher has no engine verification key."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В этой сборке лаунчера нет ключа проверки движка."
           }
         }
       }
@@ -9721,6 +10163,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Проверка целостности (SHA-256)…"
+          }
+        }
+      }
+    },
+    "Verifying the previous engine…": {
+      "comment": "EngineInstaller.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verifying the previous engine…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверяю предыдущий движок…"
           }
         }
       }

@@ -7,6 +7,7 @@ let package = Package(
     targets: [
         .target(name: "RemoteWire", path: "Sources/RemoteWire", publicHeadersPath: "include", linkerSettings: [.linkedFramework("Security")]),
         .systemLibrary(name: "SaveArchive"),
-        .executableTarget(name: "NativeTactics", dependencies: ["RemoteWire", "SaveArchive"], path: "Sources/NativeTactics")
+        .executableTarget(name: "NativeTactics", dependencies: ["RemoteWire", "SaveArchive"], path: "Sources/NativeTactics"),
+        .testTarget(name: "EngineKitTests", dependencies: ["NativeTactics"], path: "Tests/EngineKitTests")
     ]
 )

@@ -179,7 +179,7 @@ final class FastHostUpdater: ObservableObject {
     }
 
     nonisolated static func stageEngine(_ source: EngineBuildSource, in directory: URL,
-                                        patchLayer: URL? = NtHostBundle.locate(),
+                                        patchLayer: URL? = nil,
                                         onLine: @escaping (String) -> Void) throws -> EngineBuildSource {
         let upstream = directory.appendingPathComponent("upstream-nxnative", isDirectory: true)
         func run(_ command: [String]) throws {
@@ -195,7 +195,8 @@ final class FastHostUpdater: ObservableObject {
         if source.patchRecipe == "stock" {
             root = upstream
         } else {
-            guard let patchLayer else {
+            try EngineKitStore.application.checkBuild(at: source.repo)
+            guard let patchLayer = patchLayer ?? NtHostBundle.locate(for: source.repo) else {
                 throw BuildError.message(L.t("Bundled nt-host patches not found.", "Встроенные патчи nt-host не найдены."))
             }
             root = directory.appendingPathComponent("derived-nxnative", isDirectory: true)
@@ -212,12 +213,16 @@ final class FastHostUpdater: ObservableObject {
 
     /// The engine chooses its own chain. A plist or a matching filename alone
     /// does not prove that the linked shader library can be opened.
-    nonisolated static func matchingShaderChain(_ declared: String?, in buildRoot: URL, app: URL) -> String? {
+    nonisolated static func expectedShaderChain(in buildRoot: URL) -> String? {
         guard let header = try? String(contentsOf: buildRoot.appendingPathComponent("dm/gfx/nvn/dmsh_chain.h"), encoding: .utf8),
               let re = try? NSRegularExpression(pattern: #"(?m)^#define[ \t]+DMSH_CHAIN[ \t]+"([0-9a-f]{12})"[ \t]*\r?$"#),
               let match = re.firstMatch(in: header, range: NSRange(header.startIndex..., in: header)),
               let id = Range(match.range(at: 1), in: header) else { return nil }
-        let chain = String(header[id])
+        return String(header[id])
+    }
+
+    nonisolated static func matchingShaderChain(_ declared: String?, in buildRoot: URL, app: URL) -> String? {
+        guard let chain = expectedShaderChain(in: buildRoot) else { return nil }
         guard declared == nil || declared == chain, ShaderBank.valid(in: app, chain: chain) else { return nil }
         return chain
     }
@@ -309,6 +314,10 @@ final class FastHostUpdater: ObservableObject {
             }
             let tmp = fm.temporaryDirectory.resolvingSymlinksInPath()
                 .appendingPathComponent("nt-fast-host-\(UUID().uuidString)", isDirectory: true)
+            let engineLease: EngineKitStore.Lease?
+            do { engineLease = try EngineKitStore.application.buildLease(for: source.repo) }
+            catch { fail(error.localizedDescription); return }
+            defer { withExtendedLifetime(engineLease) {} }
             defer { try? fm.removeItem(at: tmp) }
             let snapshot: EngineBuildSource
             let stagedProfile = "gen/\(titleID)/game_profile.h"
