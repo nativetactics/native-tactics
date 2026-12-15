@@ -1044,6 +1044,12 @@ enum SelfTest {
         let good = MetalToolchain.detect(dirs: [clt, x27], probe: { $0 == x27 ? "Apple metal version 32023.1" : nil })
         check("metal: toolchain found with Xcode version", good.ok && good.developerDir == x27 && good.label.contains("27.1"))
         check("metal: CommandLineTools never chosen without metal", MetalToolchain.detect(dirs: [clt], probe: { _ in nil }).developerDir == nil)
+        let nxHint = noTC.detail(for: "nxnative"), macHint = noTC.detail(for: "macnativegames")
+        check("metal: guidance follows the engine", nxHint.contains("nxnative") && !nxHint.contains("MacNativeGames")
+              && macHint.contains("MacNativeGames") && !macHint.contains("nxnative"))
+        check("metal: unresolved engine explains both paths", none.detail(for: nil) == nxHint + " " + macHint)
+        check("metal: detected compiler supersedes either hint", good.detail(for: nil).contains("32023.1")
+              && good.detail(for: "nxnative") == good.detail(for: "macnativegames"))
         // Task 40 — LumaDock-style build hints + staging path
         let staged = BuildHints.stagingApp(for: "/tmp/Out/Game.app")
         let supportEnv = Paths.envSupport != nil
@@ -1361,6 +1367,21 @@ enum SelfTest {
             check("nxnative.json loads", nx != nil && nx?.id == "nxnative")
             check("nxnative progress_mode is json", nx?.usesJSONProgress == true)
             check("macnativegames remains as fallback engine", mac != nil && mac?.id == "macnativegames")
+            firstRun.metal = noTC
+            firstRun.preferredEngine = "macnativegames"
+            firstRun.metalSkipped = false
+            check("metal: MacNativeGames offers a choice before skipping", firstRun.canSkipMetal && firstRun.metalNeedsAttention)
+            firstRun.metalSkipped = true
+            check("metal: MacNativeGames honors saved skip", firstRun.metalSkipApplies && !firstRun.metalNeedsAttention)
+            if let nx {
+                firstRun.compat = .experimental(nx)
+                check("metal: resolved nxnative ignores saved skip", firstRun.metalNeedsAttention && !firstRun.canSkipMetal)
+            }
+            firstRun.compat = .none
+            firstRun.preferredEngine = nil
+            check("metal: unresolved engine ignores saved skip", firstRun.metalNeedsAttention && !firstRun.canSkipMetal)
+            firstRun.preferredEngine = "macnativegames"
+            check("metal: switching back preserves the choice", firstRun.metalSkipApplies)
             check("nxnative check_file is build_ipa_from_nsp.py", nx?.check_file == "scripts/build_ipa_from_nsp.py")
             check("nxnative Mario extra_args empty (no hard-coded v589824)", (nx?.titles.first?.extra_args ?? []).isEmpty)
 

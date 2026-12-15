@@ -7,7 +7,8 @@ An engine release pairs one nxnative revision with the Native Tactics patch laye
 1. Open Settings → Engines and check for an engine update. The launcher checks the signature, release number and minimum launcher version before showing an offer.
 2. Review the revision, patch count, shader chain and download size. Click Install Kit to stage the files. A build in progress prevents switching.
 3. Review the library after installation. The existing game updater checks each build. A change to the shader chain or patch recipe requires a full rebuild. An in-place host update is offered only for compatible changes.
-4. Use Roll Back to switch to the previous verified engine. This works offline and leaves the games as installed. The highest accepted release number is preserved.
+4. The launcher checks the selected engine’s Python environment. If any build modules are missing, use **Install build modules** in Settings → Engines before building a game.
+5. When a previous verified engine is available, use Roll Back to switch to it offline. On a clean Mac, the first kit has no previous engine to restore. Switching leaves installed games as they are and preserves the highest accepted release number.
 
 The channel is opt-in. A custom engine path remains under its owner's control. Changing libraries or choosing a custom engine while an update is being prepared cancels activation. The original managed installation remains available when its revision, translator and patches match the bundled layer.
 

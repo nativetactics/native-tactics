@@ -5492,6 +5492,23 @@
         }
       }
     },
+    "MacNativeGames can continue without the toolchain. Compiling shaders may slow the first launch and the first launch after moving the app.": {
+      "comment": "Toolchain.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MacNativeGames can continue without the toolchain. Compiling shaders may slow the first launch and the first launch after moving the app."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В MacNativeGames можно продолжить без Metal Toolchain. Компиляция шейдеров может замедлить первый запуск и повториться после переноса приложения."
+          }
+        }
+      }
+    },
     "Managed automatically in Application Support/NativeTactics/Engine.": {
       "comment": "EngineInstallerView.swift",
       "localizations": {
@@ -9096,23 +9113,6 @@
         }
       }
     },
-    "The game still builds and runs, but its first start is slower: the shaders are compiled on this Mac (again after moving the app).": {
-      "comment": "Toolchain.swift",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The game still builds and runs, but its first start is slower: the shaders are compiled on this Mac (again after moving the app)."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Игра всё равно соберётся и запустится, но первый запуск будет медленнее: шейдеры компилируются на этом Mac (и снова после перемещения приложения)."
-          }
-        }
-      }
-    },
     "The game version or profile differs. Keep the existing app.": {
       "comment": "MarioOverlay.swift",
       "localizations": {
@@ -11217,6 +11217,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Движок nxnative не найден. Установите его в Настройках → Движки."
+          }
+        }
+      }
+    },
+    "nxnative requires Xcode’s Metal Toolchain to compile game shaders.": {
+      "comment": "Toolchain.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "nxnative requires Xcode’s Metal Toolchain to compile game shaders."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Для компиляции шейдеров игры в nxnative нужен Metal Toolchain из Xcode."
           }
         }
       }

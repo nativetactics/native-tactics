@@ -130,12 +130,6 @@ enum CLI {
             return 67
         }
         let keysOptionalInput = inputKind != .switch1
-        let mt = MetalToolchain.detect()
-        say("[env] " + mt.label + (mt.developerDir.map { " (\($0))" } ?? " — " + mt.detail))
-        if !mt.ok {
-            say(mt.hasXcode ? L.t("[env] install it: DEVELOPER_DIR=\(mt.xcodeDir!) xcodebuild -downloadComponent MetalToolchain", "[env] установка: DEVELOPER_DIR=\(mt.xcodeDir!) xcodebuild -downloadComponent MetalToolchain")
-                            : L.t("[env] Xcode: \(MetalToolchain.appStore.absoluteString)", "[env] Xcode: \(MetalToolchain.appStore.absoluteString)"))
-        }
         // 1. keys: required for Switch 1 packages; optional for Switch 2 .nup / dump
         let keysCopy: String
         if keysOptionalInput {
@@ -240,6 +234,12 @@ enum CLI {
         guard compat.buildable else { return 67 }
         // 4. build
         guard let out = o["out"] else { say("--out is required"); return 64 }
+        let mt = MetalToolchain.detect()
+        say("[env] " + mt.label + (mt.developerDir.map { " (\($0))" } ?? " — " + mt.detail(for: engineID)))
+        if !mt.ok {
+            say(mt.hasXcode ? L.t("[env] install it: DEVELOPER_DIR=\(mt.xcodeDir!) xcodebuild -downloadComponent MetalToolchain", "[env] установка: DEVELOPER_DIR=\(mt.xcodeDir!) xcodebuild -downloadComponent MetalToolchain")
+                            : L.t("[env] Xcode: \(MetalToolchain.appStore.absoluteString)", "[env] Xcode: \(MetalToolchain.appStore.absoluteString)"))
+        }
         let name = o["name"] ?? (g.name.isEmpty ? g.applicationID : g.name).replacingOccurrences(of: ":", with: " ").replacingOccurrences(of: "/", with: "-")
         let req = BuildRequest(keys: keysCopy, titleKeys: titleKeys, firmware: firmware, base: base, update: upd?.path, dlc: dlc,
                                outDir: out, appName: name, work: o["work"], compat: compat,

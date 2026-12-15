@@ -296,16 +296,45 @@ enum NxNativeInput {
         return programID(fromNPDMPath: src.appendingPathComponent("exefs/main.npdm").path)
     }
 
-    /// Superblock + TOC validation (`pack_nup.Nup._read`); Title ID from NPDM of the highest-index program (`pack_nup.scan`).
+    // Foundation can fall back to reading the entire package on removable volumes.
+    // Keep a single descriptor open for all reads and never fetch the RomFS just to identify a title.
     static func validateNUP(_ url: URL) -> (titleID: String?, hasEmbeddedDLC: Bool, error: String?) {
-        guard let data = try? Data(contentsOf: url, options: [.mappedIfSafe]) else {
+        do {
+            let file = try FileHandle(forReadingFrom: url)
+            defer { try? file.close() }
+            guard let length = Int(exactly: try file.seekToEnd()) else { throw CocoaError(.fileReadTooLarge) }
+            let result = try scanNUP(length: length) { range in
+                try file.seek(toOffset: UInt64(range.lowerBound))
+                var bytes = Data()
+                while bytes.count < range.count {
+                    guard let part = try file.read(upToCount: min(1 << 20, range.count - bytes.count)),
+                          !part.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
+                    bytes.append(part)
+                }
+                return bytes
+            }
+            guard try file.seekToEnd() == UInt64(length) else { throw CocoaError(.fileReadCorruptFile) }
+            return result
+        } catch {
             return (nil, false, L.t("unreadable NUP", "нечитаемый NUP"))
+        }
+    }
+
+    /// Superblock + TOC validation (`pack_nup.Nup._read`); Title ID from NPDM of the highest-index program (`pack_nup.scan`).
+    static func scanNUP(length: Int, read: (Range<Int>) throws -> Data) throws
+        -> (titleID: String?, hasEmbeddedDLC: Bool, error: String?) {
+        func exact(_ range: Range<Int>) throws -> Data {
+            guard range.lowerBound >= 0, range.upperBound <= length else { throw CocoaError(.fileReadCorruptFile) }
+            let bytes = try read(range)
+            guard bytes.count == range.count else { throw CocoaError(.fileReadCorruptFile) }
+            return bytes
         }
         let superSize = 0x80, tocHdr = 0x30, pkgSize = 0x40, dirSize = 0x18, fileSize = 0x50
         let noDir: UInt32 = 0xFFFFFFFF
-        guard data.count >= superSize else {
+        guard length >= superSize else {
             return (nil, false, L.t("not a valid NUP (too short)", "неверный NUP (слишком короткий)"))
         }
+        let data = try exact(0..<superSize)
         let magic = data.prefix(4)
         guard magic.prefix(3) == Data("NUP".utf8) else {
             return (nil, false, L.t("not a valid NUP (missing NUP header)", "неверный NUP (нет заголовка NUP)"))
@@ -326,14 +355,14 @@ enum NxNativeInput {
         guard hsize >= superSize, tocOff == hsize, flags == 0 else {
             return (nil, false, L.t("unsupported NUP header", "неподдерживаемый заголовок NUP"))
         }
-        guard fsize == data.count else {
+        guard fsize == length else {
             return (nil, false, L.t("NUP truncated or incomplete download", "NUP обрезан или скачан не полностью"))
         }
-        guard let tocEnd = safeAdd(tocOff, tocSize), tocSize > 0, tocEnd <= data.count,
+        guard let tocEnd = safeAdd(tocOff, tocSize), tocSize > 0, tocEnd <= length,
               blob >= tocEnd, blob % 16 == 0, blob <= fsize else {
             return (nil, false, L.t("NUP TOC/data regions invalid", "некорректные области TOC/данных NUP"))
         }
-        let toc = data.subdata(in: tocOff..<tocEnd)
+        let toc = try exact(tocOff..<tocEnd)
         guard Data(SHA256.hash(data: toc)) == tocSHA else {
             return (nil, false, L.t("NUP TOC SHA-256 mismatch", "несовпадение SHA-256 TOC NUP"))
         }
@@ -591,11 +620,11 @@ enum NxNativeInput {
                   let out = try? Data(contentsOf: dst), out.count == expected else { return nil }
             return out
         }
-        func readFile(_ f: FileRec) -> Data? {
+        func readFile(_ f: FileRec) throws -> Data? {
             guard f.size > 0, let eoff = safeInt(f.eoff), let esz = safeInt(f.esz),
                   let plainSize = safeInt(f.size),
                   eoff >= blob, let end = safeAdd(eoff, esz), end <= fsize else { return nil }
-            let slice = data.subdata(in: eoff..<end)
+            let slice = try exact(eoff..<end)
             let plain: Data?
             if f.codec == 0 {
                 guard f.esz == f.size else { return nil }
@@ -637,11 +666,11 @@ enum NxNativeInput {
         }
         // Package meta → SaveDataOwnerId from NACP (pack_nup.nacp_ids / Package.meta); nil when absent/0/wrong size.
         // Matches shifted_meta + SPEC §5 type 2; never fall through to type-1 NPDM bytes.
-        func nacpOwner(of p: Pkg) -> UInt64? {
+        func nacpOwner(of p: Pkg) throws -> UInt64? {
             guard p.metaSize != 0,
                   let mo = safeInt(p.metaOff), let ms = Int(exactly: p.metaSize), ms > 0,
                   let mend = safeAdd(mo, ms), mend <= fsize else { return nil }
-            let meta = data.subdata(in: mo..<mend)
+            let meta = try exact(mo..<mend)
             var recs: [UInt16: Data] = [:]
             var pos = 0
             while pos + 8 <= meta.count {
@@ -703,7 +732,7 @@ enum NxNativeInput {
                 if p.kind == 0 { looseBases.append(p) }
                 continue
             }
-            guard let blob = readFile(npdmFile!),
+            guard let blob = try readFile(npdmFile!),
                   let pidHex = programID(fromNPDM: blob),
                   let raw = UInt64(pidHex, radix: 16) else {
                 // Damaged NPDM: packer raises — reject the NUP.
@@ -754,7 +783,11 @@ enum NxNativeInput {
         // First non-nil nacp_ids along pkgs (real+updates order, loose at front).
         var owners = Set<UInt64>()
         for (pid, layout) in byPID {
-            let hint = layout.pkgs.lazy.compactMap { nacpOwner(of: $0) }.first
+            var hint: UInt64?
+            for package in layout.pkgs {
+                hint = try nacpOwner(of: package)
+                if hint != nil { break }
+            }
             owners.insert(hint ?? (pid & ~UInt64(0xFFF)))
         }
         if owners.count > 1 {
@@ -829,8 +862,11 @@ enum NxNativeInput {
                 if let m = attrs[.modificationDate] as? Date {
                     hasher.update(data: Data("\(Int(m.timeIntervalSince1970))".utf8))
                 }
-                if url.pathExtension.lowercased() == "nup", let data = try? Data(contentsOf: url, options: [.mappedIfSafe]) {
-                    hasher.update(data: Data(SHA256.hash(data: data)))
+                if url.pathExtension.lowercased() == "nup" {
+                    var inner = SHA256()
+                    if hashFileStreaming(url, into: &inner, expected: (attrs[.size] as? NSNumber)?.uint64Value) {
+                        hasher.update(data: Data(inner.finalize()))
+                    }
                 }
             } else {
                 hasher.update(data: Data("dir".utf8))
@@ -842,15 +878,19 @@ enum NxNativeInput {
     }
 
     /// Stream SHA-256 of a regular file in 256 KiB chunks (never `Data(contentsOf:)` whole file).
-    private static func hashFileStreaming(_ url: URL, into hasher: inout SHA256) {
-        guard let fh = try? FileHandle(forReadingFrom: url) else { return }
+    @discardableResult
+    private static func hashFileStreaming(_ url: URL, into hasher: inout SHA256, expected: UInt64? = nil) -> Bool {
+        guard let fh = try? FileHandle(forReadingFrom: url) else { return false }
         defer { try? fh.close() }
         let chunk = 256 * 1024
-        while true {
-            let data = fh.readData(ofLength: chunk)
-            if data.isEmpty { break }
-            hasher.update(data: data)
-        }
+        var total: UInt64 = 0
+        do {
+            while let data = try autoreleasepool(invoking: { try fh.read(upToCount: chunk) }), !data.isEmpty {
+                hasher.update(data: data)
+                total += UInt64(data.count)
+            }
+            return expected == nil || total == expected
+        } catch { return false }
     }
 
     /// `pack_dump.exefs` / `Path.is_file()`: regular file, or visible symlink whose target is a regular file.

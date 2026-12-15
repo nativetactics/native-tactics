@@ -538,6 +538,7 @@ final class EngineInstaller: ObservableObject {
                 isWorking = false
                 progress = 1
                 refreshState()
+                checkPython(at: selected)
                 kitNotice = L.t("Engine switched. Check the library for game updates. Installed games were kept.",
                                 "Движок переключён. Обновления игр смотрите в библиотеке. Установленные игры сохранены.")
                 NotificationCenter.default.post(name: .stmEnginePathsChanged, object: nil)

@@ -133,8 +133,11 @@ final class WizardModel: ObservableObject {
             }
         }
     }
-    /// The build-time notice is shown while the toolchain is missing and the user has not chosen to continue without it.
-    var metalNeedsAttention: Bool { if let t = metal { return !t.ok && !metalSkipped }; return false }
+    /// A saved MacNativeGames choice applies only while that engine is selected.
+    var metalEngineID: String? { compat.engine?.id ?? preferredEngine }
+    var canSkipMetal: Bool { metalEngineID == "macnativegames" }
+    var metalSkipApplies: Bool { canSkipMetal && metalSkipped }
+    var metalNeedsAttention: Bool { metal?.ok == false && !metalSkipApplies }
 
     private func beginOp() { activeOps += 1; busy = activeOps > 0 }
     private func endOp() { activeOps = max(0, activeOps - 1); busy = activeOps > 0 }

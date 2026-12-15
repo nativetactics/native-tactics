@@ -672,7 +672,7 @@ struct SetupView: View {
         case .notice: return m.accepted
         case .keys: return m.keys?.ok == true
         case .firmware: return m.firmware?.version != nil
-        case .metal: return m.metal?.ok == true || m.metalSkipped
+        case .metal: return m.metal?.ok == true || m.metalSkipApplies
         case .game: return m.base != nil && m.gameProblems.isEmpty
         case .build: return m.result == 0
         }
@@ -710,9 +710,9 @@ struct MetalNoticeView: View {
                             Label(t.label + (t.developerDir.map { " — \($0)" } ?? ""), systemImage: t.ok ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
                                 .foregroundStyle(t.ok ? Color.green : Color.orange).font(.headline)
                             Spacer()
-                            if !t.ok && m.metalSkipped { Text(L.t("continuing without it", "продолжаем без него")).font(.caption).foregroundStyle(.secondary) }
+                            if !t.ok && m.metalSkipApplies { Text(L.t("continuing without it", "продолжаем без него")).font(.caption).foregroundStyle(.secondary) }
                         }
-                        Text(t.detail).font(.callout).fixedSize(horizontal: false, vertical: true)
+                        Text(t.detail(for: m.metalEngineID)).font(.callout).fixedSize(horizontal: false, vertical: true)
                         if !t.ok && !t.hasXcode {
                             Text(L.t("1. Install Xcode from the Mac App Store.  2. Open it once and accept its licence (it installs its components).  3. Come back and press “Install Metal Toolchain” (about 0.9 GB on disk).",
                                      "1. Установите Xcode из Mac App Store.  2. Откройте его один раз и примите лицензию (он установит свои компоненты).  3. Вернитесь и нажмите «Установить Metal Toolchain» (около 0,9 ГБ на диске)."))
@@ -742,7 +742,7 @@ struct MetalNoticeView: View {
                                 } else {
                                     Button(L.t("Get Xcode in the App Store", "Xcode в App Store")) { NSWorkspace.shared.open(MetalToolchain.appStore) }
                                 }
-                                if !m.metalSkipped && m.preferredEngine == "macnativegames" {
+                                if !m.metalSkipped && m.canSkipMetal {
                                     Button(L.t("Continue without it", "Продолжить без него")) { m.skipMetal() }.disabled(m.metalInstalling)
                                 }
                                 Spacer()

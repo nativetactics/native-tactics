@@ -1,11 +1,7 @@
 import Foundation
 
-/// Environment check: Apple's offline Metal compiler (Xcode + its optional "Metal Toolchain" component). Neither can be
-/// shipped with Switch to Mac (Apple's licence), so the user installs them. With them, builds compile the game's shaders
-/// into the app (first start and a moved app need no compile); without them the build still works and the game compiles
-/// its shaders on this Mac at first start. Built game apps never need Xcode or the toolchain.
-/// The system's xcode-select is never changed: the found Xcode is passed to the build as MACNATIVE_METAL_DEVELOPER_DIR,
-/// which the engine uses as DEVELOPER_DIR for the Metal steps only.
+/// nxnative uses Xcode’s offline compiler for shaders. MacNativeGames can defer compilation to first launch.
+/// Builder selects Xcode per process without changing the system’s xcode-select setting.
 struct MetalToolchain: Equatable {
     var developerDir: String?   // Xcode (or toolchain) whose `metal` runs
     var xcodeDir: String?       // an Xcode found (with or without the toolchain)
@@ -19,10 +15,17 @@ struct MetalToolchain: Equatable {
         if ok { return "Metal: " + (xcodeVersion.map { "Xcode \($0)" } ?? "OK") }
         return hasXcode ? L.t("Metal: toolchain not installed", "Metal: нет Metal Toolchain") : L.t("Metal: no Xcode", "Metal: нет Xcode")
     }
-    var detail: String {
+    func detail(for engineID: String?) -> String {
         if ok { return L.t("Shaders are compiled into the app at build time (\(compiler ?? "")).", "Шейдеры компилируются в приложение при сборке (\(compiler ?? ""))." ) }
-        return L.t("The game still builds and runs, but its first start is slower: the shaders are compiled on this Mac (again after moving the app).",
-                   "Игра всё равно соберётся и запустится, но первый запуск будет медленнее: шейдеры компилируются на этом Mac (и снова после перемещения приложения).")
+        let nx = L.t("nxnative requires Xcode’s Metal Toolchain to compile game shaders.",
+                     "Для компиляции шейдеров игры в nxnative нужен Metal Toolchain из Xcode.")
+        let mac = L.t("MacNativeGames can continue without the toolchain. Compiling shaders may slow the first launch and the first launch after moving the app.",
+                      "В MacNativeGames можно продолжить без Metal Toolchain. Компиляция шейдеров может замедлить первый запуск и повториться после переноса приложения.")
+        switch engineID {
+        case "nxnative": return nx
+        case "macnativegames": return mac
+        default: return nx + " " + mac
+        }
     }
 
     /// Guard for `cached`: it is a multi-payload Optional of a struct with
