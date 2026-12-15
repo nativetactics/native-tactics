@@ -34,7 +34,9 @@ static _Thread_local uint64_t g_xcom_wheel_up_name;
 static _Thread_local uint64_t g_xcom_wheel_down_name;
 static _Thread_local uint64_t g_xcom_key_names[NT_XCOM_KEY_COUNT];
 /* PC-style prompts (patch 46): a real controller was used since the last keyboard / mouse input. */
-static _Thread_local bool g_xcom_pad_recent;
+/* Start with the title's controller navigation. Enabling the bridge is not a
+ * mouse event. Otherwise Scaleform consumes the first shoulder press. */
+static _Thread_local bool g_xcom_pad_recent = true;
 static _Thread_local bool g_xcom_ui_busy;
 static _Thread_local uint64_t g_xcom_ui_next_ns;
 static bool g_xcom_ui_prompts = true;
