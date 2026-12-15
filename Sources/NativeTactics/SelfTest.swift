@@ -1215,6 +1215,16 @@ enum SelfTest {
             var offMain = false, workDone = false
             store.perform({ offMain = !Thread.isMainThread }, completion: { workDone = true })
             check("library filesystem work runs off main", waitUntil { workDone } && offMain)
+            // A failed Trash operation still finishes, but must keep the original error.
+            var failureFinished = false
+            store.perform({ throw LibraryError.invalidApp }, successMessage: "test-success",
+                          completion: { failureFinished = true })
+            check("library failure preserves its error instead of reporting success",
+                  waitUntil { failureFinished } && store.message == LibraryError.invalidApp.localizedDescription)
+            var successFinished = false
+            store.perform({}, successMessage: "test-success", completion: { successFinished = true })
+            check("library success is reported only after the index reload",
+                  waitUntil { successFinished } && store.message == "test-success")
             let scanned = try LibraryIndex.load()
             check("library scan bounded depth, no hidden dirs or symlink loops", Set(scanned.map(\.path)) == Set([game.path, nested.path]))
             check("library roots override replaces default locations", LibraryIndex.roots.map(\.path) == [root.path])

@@ -1172,7 +1172,8 @@ final class LibraryStore: ObservableObject {
         }
     }
 
-    func perform(_ work: @escaping () throws -> Void, completion: (() -> Void)? = nil) {
+    func perform(_ work: @escaping () throws -> Void, successMessage: String? = nil,
+                 completion: (() -> Void)? = nil) {
         queue.async {
             let result = Result { try work(); let entries = try LibraryIndex.load(); Achievements.refresh(entries); return entries }
             let built: (cache: [String: LibraryCardCache], icons: [String: NSImage])?
@@ -1185,6 +1186,7 @@ final class LibraryStore: ObservableObject {
                     self.entries = entries
                     if let built { self.cardCache = built.cache; self.icons = built.icons }
                     self.reconcileSelection()
+                    if let successMessage { self.message = successMessage }
                     // Keep cloudMessage separate — local scan success must not clear a cloud error unless sync also ran.
                 case .failure(let error): self.message = error.localizedDescription
                 }
@@ -1508,7 +1510,7 @@ final class LibraryStore: ObservableObject {
     }
     func trashLocalApp(_ entry: LibraryEntry) {
         confirmTrashLocalEntry = nil
-        perform {
+        perform({
             guard LibraryIndex.detect(entry.path) != nil else { throw LibraryError.invalidApp }
             try FileManager.default.trashItem(at: entry.url, resultingItemURL: nil)
             // If the game is synced/uploaded to cloud, keep it on the shelf as cloud-only (Steam-style).
@@ -1518,9 +1520,7 @@ final class LibraryStore: ObservableObject {
                 catch LibraryError.notListed {}
             }
             _ = try LibraryIndex.scan()
-        } completion: { [weak self] in
-            self?.message = L.t("Moved \(entry.title) to Trash (saves kept).", "«\(entry.title)» перемещена в Корзину (сохранения не затронуты).")
-        }
+        }, successMessage: L.t("Moved \(entry.title) to Trash (saves kept).", "«\(entry.title)» перемещена в Корзину (сохранения не затронуты)."))
     }
     func requestDeleteFromCloud(_ entry: LibraryEntry, provider: CloudProvider) {
         confirmDeleteCloudAppProvider = provider
