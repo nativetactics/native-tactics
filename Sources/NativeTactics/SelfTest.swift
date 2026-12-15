@@ -1592,6 +1592,9 @@ enum SelfTest {
                     let result = CLI.finishBuild(status, engineID: "nxnative", checkout: engine.path, save: save)
                     check("CLI failure (\(status)) leaves the saved engine alone", result == status && remembered == "/working-checkout")
                 }
+                check("CLI inspection and builds with --no-save-engine-path leave the active engine alone",
+                      CLI.finishBuild(0, engineID: "nxnative", checkout: engine.path, persist: false,
+                                      save: save) == 0 && remembered == "/working-checkout")
                 check("CLI success saves its explicit checkout",
                       CLI.finishBuild(0, engineID: "nxnative", checkout: engine.path, save: save) == 0 && remembered == engine.path)
                 let cleanEnv = ["PYTHONNOUSERSITE": "1", "PATH": "/usr/bin:/bin"]
@@ -2088,6 +2091,18 @@ enum SelfTest {
                     .write(to: lean.appendingPathComponent("Contents/Info.plist"))
                 return NxNativeVerify.staticCheck(app: lean.path)?.contains("launcher floor") == true
                     && NxNativeVerify.staticCheck(app: nxApp.path) == nil
+            }())
+            check("incomplete game advice distinguishes missing plist and binaries without exposing local paths", try {
+                guard NxNativeVerify.componentIssue(app: nxApp.path, knownEngine: "nxnative") == nil else { return false }
+                for (i, missing) in ["Contents/Info.plist", "Contents/MacOS/nxnative", "Contents/MacOS/dmhost"].enumerated() {
+                    let copy = tmp.appendingPathComponent("ComponentCheck\(i).app")
+                    try fm.copyItem(at: nxApp, to: copy)
+                    try fm.removeItem(at: copy.appendingPathComponent(missing))
+                    guard let why = NxNativeVerify.componentIssue(app: copy.path, knownEngine: "nxnative"),
+                          why.contains(missing), !why.contains(tmp.path),
+                          LibraryIndex.detect(copy.path) == nil else { return false }
+                }
+                return LibraryIndex.detect(nxApp.path) != nil
             }())
             check("staticCheck requires complete translated ARM32 inventories and rejects mixed modules", try {
                 let app = tmp.appendingPathComponent("NxTranslated.app")

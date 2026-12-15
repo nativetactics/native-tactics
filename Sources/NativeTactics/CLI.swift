@@ -31,7 +31,7 @@ enum CLI {
         var i = 0
         while i < argv.count {
             let a = argv[i]
-            if ["--cli", "--inspect-only", "--list-engines", "--detect-keys", "--setup-status", "--reset-setup", "--self-test", "--diagnostic-report"].contains(a) { flags.insert(a); i += 1; continue }
+            if ["--cli", "--inspect-only", "--no-save-engine-path", "--list-engines", "--detect-keys", "--setup-status", "--reset-setup", "--self-test", "--diagnostic-report"].contains(a) { flags.insert(a); i += 1; continue }
             guard a.hasPrefix("--"), i + 1 < argv.count else { say("unknown argument \(a)"); return 64 }
             if a == "--dlc" { dlc.append(argv[i + 1]) } else { o[String(a.dropFirst(2))] = argv[i + 1] }
             i += 2
@@ -227,9 +227,10 @@ enum CLI {
             Prefs.setEnginePath(id, path)
             say("[engine-path] \(id) → \(path)")
         }
+        let persistCheckout = !flags.contains("--no-save-engine-path")
         if flags.contains("--inspect-only") {
-            if let engineID, let pendingEnginePath { saveEnginePath(engineID, pendingEnginePath) }
-            return 0
+            return finishBuild(0, engineID: engineID, checkout: pendingEnginePath,
+                               persist: persistCheckout, save: saveEnginePath)
         }
         guard compat.buildable else { return 67 }
         // 4. build
@@ -252,11 +253,13 @@ enum CLI {
             if let p, Int(p * 100) != last { last = Int(p * 100); say("[progress \(last)%]") }
             say(line)
         }
-        return finishBuild(status, engineID: engineID, checkout: pendingEnginePath, save: saveEnginePath)
+        return finishBuild(status, engineID: engineID, checkout: pendingEnginePath,
+                           persist: persistCheckout, save: saveEnginePath)
     }
 
-    static func finishBuild(_ status: Int32, engineID: String?, checkout: String?, save: (String, String) -> Void) -> Int32 {
-        if status == 0, let engineID, let checkout { save(engineID, checkout) }
+    static func finishBuild(_ status: Int32, engineID: String?, checkout: String?,
+                            persist: Bool = true, save: (String, String) -> Void) -> Int32 {
+        if status == 0, persist, let engineID, let checkout { save(engineID, checkout) }
         return status
     }
 

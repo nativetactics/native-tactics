@@ -1230,6 +1230,26 @@ final class BuildScratch {
 
 /// Read-only structural + optional `nxnative --check` for nxnative Mac apps (never runs a launcher without --check support).
 enum NxNativeVerify {
+    /// Explain a failed check for a known game with a relative, fixed path.
+    /// This does not grant permission to update or open an app.
+    static func componentIssue(app: String, knownEngine: String?) -> String? {
+        guard knownEngine == "nxnative" || isNxNativeApp(app) else { return nil }
+        func unreadable(_ relative: String) -> String {
+            L.t("The game cannot use \(relative). Restore the app or rebuild it from the original files.",
+                "Игра не может использовать \(relative). Восстановите приложение или пересоберите его из исходных файлов.")
+        }
+        guard let contents = bundleContents(app) else { return unreadable("Contents") }
+        guard let info = infoPlist(app), info["CFBundleExecutable"] as? String == "nxnative",
+              validTitleID(from: info) != nil else { return unreadable("Contents/Info.plist") }
+        for name in ["nxnative", "dmhost"] {
+            let path = contents + "/MacOS/" + name
+            if containedPath(path, in: contents) == nil || !isRegularExecutable(path) {
+                return unreadable("Contents/MacOS/" + name)
+            }
+        }
+        return nil
+    }
+
     /// Marker present only in NT-patched / derived launchers that honour early `--check`.
     static let checkSupportMarker = "check: ok name="
 

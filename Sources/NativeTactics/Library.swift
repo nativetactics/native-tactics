@@ -1758,7 +1758,8 @@ final class LibraryStore: ObservableObject {
             guard let verified = LibraryIndex.verifiedEntry(for: path, expectedBundleID: expectedBundle,
                                                             expectedEngine: expectedEngine,
                                                             expectedTitleID: expectedTitle) else {
-                DispatchQueue.main.async { self.message = LibraryError.invalidApp.localizedDescription; completion?() }
+                let issue = NxNativeVerify.componentIssue(app: path, knownEngine: expectedEngine)
+                DispatchQueue.main.async { self.message = issue ?? LibraryError.invalidApp.localizedDescription; completion?() }
                 return
             }
             let syncTitle = verified.titleID ?? expectedTitle
@@ -1824,7 +1825,8 @@ final class LibraryStore: ObservableObject {
             guard let still = LibraryIndex.verifiedEntry(for: path, expectedBundleID: expectedBundleID,
                                                          expectedEngine: expectedEngine,
                                                          expectedTitleID: expectedTitleID) else {
-                DispatchQueue.main.async { self.message = LibraryError.invalidApp.localizedDescription; completion?() }
+                let issue = NxNativeVerify.componentIssue(app: path, knownEngine: expectedEngine)
+                DispatchQueue.main.async { self.message = issue ?? LibraryError.invalidApp.localizedDescription; completion?() }
                 return
             }
             launchPath = still.path

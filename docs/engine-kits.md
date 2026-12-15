@@ -16,6 +16,10 @@ Under the selected data root, `Engine/engine-selection.json` holds the active an
 
 ## Maintainer workflow
 
+For a temporary checkout in builds from this source, pass `--engine-path DIR --no-save-engine-path` to the CLI.
+The option applies to both inspection and building. It keeps the selected engine unchanged on success.
+Released launcher 0.4.34 does not have this option. Use a separate test settings domain with that version.
+
 An upstream commit is a candidate. The local monitor checks the Git history, ordered patch replay and the upstream versions of files overwritten by the patch layer. A changed target of `copy_into` needs a human comparison even when all string replacements succeed. For example, an upstream translator change requires rebuilding and checking the translator with the local source changes included.
 
 1. Review the exact Git revision. Update `nt-host/UPSTREAM_PIN` and the affected patches in an isolated review. Recheck tool fingerprints and the chain header. Run the affected engine tests and the game-specific checks before promotion.

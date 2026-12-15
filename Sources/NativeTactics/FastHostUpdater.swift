@@ -299,7 +299,8 @@ final class FastHostUpdater: ObservableObject {
                   let plist = try? EngineBuildProvenance.read(from: appURL),
                   let profileDigest = EngineBuildProvenance.profileDigest(in: plist),
                   let source = EngineUpdateChecker.inspect(entry: entry, buildRootOverride: configuredRoot)?.fastSource else {
-                fail(L.t("A fast host update could not be verified for this game. Use a full rebuild.",
+                fail(NxNativeVerify.componentIssue(app: appURL.path, knownEngine: entry.engine) ??
+                     L.t("A fast host update could not be verified for this game. Use a full rebuild.",
                          "Для этой игры нельзя подтвердить совместимость быстрой замены хоста. Пересоберите игру."))
                 return
             }
