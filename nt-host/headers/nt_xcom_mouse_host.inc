@@ -477,7 +477,40 @@ static void nt_xcom_viewport_tick(const uintptr_t *client, const void *viewport)
     size_t count = 0;
     pthread_mutex_lock(&g_xcom_queue_lock);
     count = g_xcom_queue.count;
-    if (count) {
+    /* The movie observer cannot change input mode while send_key is running.
+     * Announce the first press one tick before dispatch. Keep the original
+     * down/up in the protected queue, where RESET and overflow can cancel it. */
+    static _Thread_local bool announced;
+    bool defer = false;
+    if (count && g_xcom_ui_prompts && g_xcom_pad_recent && !announced) {
+        /* Adjacent moves coalesce. A move and a press in the same frame
+         * still need the movie to switch before the press reaches it. */
+        const size_t first = count > 1 && g_xcom_queue.items[0].kind == NT_XCOM_EV_MOVE ? 1u : 0u;
+        const NtXcomEventKind kind = g_xcom_queue.items[first].kind;
+        defer = kind == NT_XCOM_EV_KEY_DOWN || kind == NT_XCOM_EV_LMB_DOWN ||
+                kind == NT_XCOM_EV_RMB_DOWN || kind == NT_XCOM_EV_MMB_DOWN;
+    }
+    announced = defer;
+    if (defer) {
+        g_xcom_pad_recent = false;
+        g_xcom_ui_next_ns = 0;
+        count = 0;
+        /* Scaleform resolves hover on its next update. Use the actual
+         * press position now, without sending a button or camera delta.
+         * Its epoch is checked again by the normal dispatch loop. */
+        if (g_xcom_queue.items[0].kind == NT_XCOM_EV_LMB_DOWN) {
+            pending[0] = g_xcom_queue.items[0];
+            pending[0].kind = NT_XCOM_EV_MOVE;
+            pending[0].dx = pending[0].dy = 0.f;
+            count = 1;
+        } else if (g_xcom_queue.items[0].kind == NT_XCOM_EV_MOVE) {
+            pending[0] = g_xcom_queue.items[0];
+            --g_xcom_queue.count;
+            memmove(g_xcom_queue.items, g_xcom_queue.items + 1,
+                    g_xcom_queue.count * sizeof(*pending));
+            count = 1;
+        }
+    } else if (count) {
         memcpy(pending, g_xcom_queue.items, count * sizeof(*pending));
         g_xcom_queue.count = 0;
     }
