@@ -19,6 +19,26 @@ enum Stage4Tests {
         check("Fast update accepts matching generated profile",
               FastHostUpdater.profileIssue(exit: 0, expected: "old", generated: readDigest()) == nil && digestReads == 1)
 
+        // A descendant keeps stdout open. The primary command has already failed.
+        let release = tmp.appendingPathComponent("finish-output-holder")
+        let script = """
+        (
+            n=0
+            while [ ! -f "$1" ] && [ "$n" -lt 50 ]; do
+                /bin/sleep 0.1
+                n=$((n + 1))
+            done
+            [ -f "$1" ] || printf 'unexpected-timeout'
+        ) &
+        printf 'profile\\nfinal detail' >&2
+        exit 23
+        """
+        var lines: [String] = []
+        let status = Sh.run(["/bin/sh", "-c", script, "output-probe", release.path]) { lines.append($0) }
+        try? Data().write(to: release)
+        check("Build helper drains the failing command without waiting for its descendant",
+              status == 23 && lines == ["profile", "final detail"])
+
         let staging = tmp.appendingPathComponent("Synthetic game.app").path
         let identity = "Synthetic Signing Identity"
         let process = Process()

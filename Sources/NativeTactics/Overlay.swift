@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 
 /// Small subprocess helper: streams merged stdout/stderr line by line, returns the exit status.
 enum Sh {
@@ -9,7 +10,27 @@ enum Sh {
         if let cwd { p.currentDirectoryURL = URL(fileURLWithPath: cwd) }
         let pipe = Pipe(); p.standardOutput = pipe; p.standardError = pipe
         do { try p.run() } catch { onLine?("ERROR: \(argv[0]): \(error.localizedDescription)"); return 127 }
-        let d = pipe.fileHandleForReading.readDataToEndOfFile(); p.waitUntilExit()
+        // Capture every line for Git and Python probes. Limit only the drain after the
+        // leader exits: a helper can inherit the pipe and leave it open indefinitely.
+        let reader = pipe.fileHandleForReading
+        var output = pollfd(fd: reader.fileDescriptor, events: Int16(POLLIN), revents: 0)
+        var bytes = [UInt8](repeating: 0, count: 64 * 1024)
+        var d = Data()
+        var deadline: DispatchTime?
+        while true {
+            if deadline == nil && !p.isRunning { deadline = .now() + .seconds(1) }
+            if let deadline, DispatchTime.now() >= deadline { break }
+            let ready = poll(&output, 1, 100)
+            if ready == 0 { continue }
+            if ready < 0 && errno == EINTR { continue }
+            guard ready > 0, output.revents & Int16(POLLIN | POLLHUP) != 0 else { break }
+            let count = read(output.fd, &bytes, bytes.count)
+            if count < 0 && errno == EINTR { continue }
+            guard count > 0 else { break }
+            if onLine != nil { d.append(bytes, count: count) }
+        }
+        try? reader.close()
+        p.waitUntilExit()
         for l in String(decoding: d, as: UTF8.self).split(separator: "\n") { onLine?(String(l)) }
         return p.terminationStatus
     }
