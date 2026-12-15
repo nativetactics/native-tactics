@@ -1,9 +1,18 @@
 {
   "file": "dm/host/loader.c",
   "copy_into": [
-    {"src": "games/01005A20190A6000/game.tsv", "dst": "dm/games/01005A20190A6000/game.tsv"},
-    {"src": "games/01005A20190A6000/patches.py", "dst": "dm/games/01005A20190A6000/patches.py"},
-    {"src": "games/01005A20190A6000/gl_capture.tsv", "dst": "dm/games/01005A20190A6000/gl_capture.tsv"}
+    {
+      "src": "games/01005A20190A6000/game.tsv",
+      "dst": "dm/games/01005A20190A6000/game.tsv"
+    },
+    {
+      "src": "games/01005A20190A6000/patches.py",
+      "dst": "dm/games/01005A20190A6000/patches.py"
+    },
+    {
+      "src": "games/01005A20190A6000/gl_capture.tsv",
+      "dst": "dm/games/01005A20190A6000/gl_capture.tsv"
+    }
   ],
   "replacements": [
     {
@@ -50,8 +59,16 @@
       "file": "dm/tools/patch_nso.py",
       "replacements": [
         {
-          "old": "        assert FS_STATE_OFF or not (st.render_scale or st.capabilities), 'frame controls require an installed frame step'\n",
-          "new": "        assert FS_STATE_OFF or not st.capabilities, 'frame controls require an installed frame step'\n"
+          "old": "if STUB_RULES and BUILD_ID not in PATCHES['STUBS']:\n",
+          "new": "# An optional build-specific extension can require a successful matched rule.\nnt_after_match = getattr(PATCHES['STUBS'].get(BUILD_ID), 'nt_after_match', None)\nif STUB_RULES and (BUILD_ID not in PATCHES['STUBS'] or nt_after_match is not None):\n"
+        },
+        {
+          "old": "STUBS = PATCHES['STUBS']\nif BUILD_ID in STUBS:\n",
+          "new": "STUBS = PATCHES['STUBS']\nif BUILD_ID in STUBS and nt_after_match is None:\n"
+        },
+        {
+          "old": "        rule['stub'](st)\n        assert FS_STATE_OFF or not (st.render_scale or st.capabilities), 'frame controls require an installed frame step'\n",
+          "new": "        matched = rule['stub'](st)\n        nt_apply_extra = nt_after_match == rule['name'] and matched is True\n        if nt_apply_extra:\n            STUBS[BUILD_ID](st)\n        assert FS_STATE_OFF or not (st.capabilities or (st.render_scale and not nt_apply_extra)), 'frame controls require an installed frame step'\n"
         }
       ]
     },

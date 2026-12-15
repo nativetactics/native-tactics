@@ -51,7 +51,7 @@ def enable_menu_confirm_swap(ctx, confirm_sites):
         ctx.put(site, [B(site, entry)], 'Native Tactics: Storm Connections menu confirm/cancel mask from NTNRCNF0')
 
 
-def enable_60_fps(ctx, logo_clock, transition_offset, res_site=None, confirm_sites=()):
+def enable_60_fps(ctx, logo_clock, transition_offset):
     startup = ctx.others['startup']
     logo = ctx.others['boot logo']
     stage_update = ctx.others['stage update']
@@ -102,11 +102,17 @@ def enable_60_fps(ctx, logo_clock, transition_offset, res_site=None, confirm_sit
         ctx.put(off, [word], why)
     ctx.put(enter, [B(enter, entry)], 'Use 30 fps while selecting a battle stage')
     ctx.put(leave, [BL(leave, resume)], 'Restore 60 fps after confirming or cancelling stage selection')
-    enable_render_scale(ctx, res_site)
-    enable_menu_confirm_swap(ctx, confirm_sites)
+    return True
 
 
-rate = 'Storm Connections native 60 fps, logo clock, stage selection and render scale'
+def enable_eu_options(ctx):
+    enable_render_scale(ctx, 0x886a68)
+    enable_menu_confirm_swap(ctx, (0x11785f8, 0x1172eec))
+
+
+rate = 'Storm Connections native 60 fps, logo clock and stage selection'
+enable_eu_options.nt_after_match = rate
+STUBS = {'48ece454b61412b9fb46fab2be3f5ef7': enable_eu_options}
 rate_setter = {'size': 0x48, 'fingerprints': ['5293869774ef36c9264d85b8261a63a485f126c54852ffebbdea9a57e9eb2297']}
 MATCH_STUBS = {'main': [
     # Base game (1.0.0)
@@ -120,7 +126,7 @@ MATCH_STUBS = {'main': [
      }},
     # Update 1.7.0 (EU v655360) and 1.7.1 (US v720896)
     {'name': rate, 'size': 0x88, 'fingerprints': ['7841b114eb4f8a1402ece46880babedcc5482e19d2ede52f7df1686baca0b43a'],
-     'stub': lambda ctx: enable_60_fps(ctx, 0x164, 0x120, res_site=0x886a68, confirm_sites=(0x11785f8, 0x1172eec)),
+     'stub': lambda ctx: enable_60_fps(ctx, 0x164, 0x120),
      'others': {
          'startup': {'size': 0x6e8, 'fingerprints': ['66578e3a3d7668cfed8b6b70be56c42c84de80b6e9f5b89729f48d1b14589795']},
          'boot logo': {'size': 0x2a0, 'fingerprints': ['30ce5bb479803251ce6ac0c5b70830915fcbbc6fe5f49e8506becdef2a37ea60']},
@@ -129,8 +135,22 @@ MATCH_STUBS = {'main': [
      }},
 ]}
 
-BINDING = [
-    {'what': rate, 'now': 'game', 'goal': 'game', 'purpose': 'frame rate',
-     'checked': 'startup setter, logo clock, stage selection lifecycle and nucc resolution table disassembled on EU 1.7.0 and US 1.7.1',
-     'why': 'the title selects its own rate and resolution table index. The host binds NTNRSCL0 for DM_RENDER_SCALE (720p/900p/1080p) and honors the one-refresh present interval.'},
-]
+BINDING = [{'what': 'Storm Connections native 60 fps, logo clock and stage selection',
+  'now': 'game',
+  'goal': 'game',
+  'purpose': 'frame rate',
+  'why': 'Both startup and stage update timing use verified function matches.'},
+ {'what': 'EU 1.7.0 resolution selection',
+  'now': 'build',
+  'goal': 'game',
+  'purpose': 'rendering',
+  'why': 'The nucc resolution index is chosen at the registered main site.',
+  'kept': 'Fixed addresses and expected instructions are specific to the registered main. Other builds need '
+          'their own verification.'},
+ {'what': 'EU 1.7.0 menu confirmation',
+  'now': 'build',
+  'goal': 'game',
+  'purpose': 'runtime',
+  'why': 'Scaleform reads this build’s button masks from its pad manager.',
+  'kept': 'Fixed addresses and expected instructions are specific to the registered main. Other builds need '
+          'their own verification.'}]

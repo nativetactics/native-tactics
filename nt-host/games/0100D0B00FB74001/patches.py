@@ -2,11 +2,11 @@
 
 from nso_asm import ADDI, B, BLR, BR, LDP, LDRX, MOVX, NOP, STP, STRX, SUBI
 
-RET = 0xD65F03C0
-ZERO_POSITION = 0xF900005F  # str xzr, [x2]
+ret = 0xD65F03C0
+zero_position = 0xF900005F  # str xzr, [x2]
 
 # Verified ARM64 stub for EX_JumpIfNot (NTXCRAY0) — preserves x0..x17, x30, nzcv, q0..q31.
-_RAY_GUARD_WORDS = (
+_ray_guard_words = (
     0xB9400FE8, 0x34000928, 0x51027E88, 0x34000068, 0x51031688, 0x35000888,
     0xD10A83FF, 0xA90847F0, 0x580008D0, 0xB40007D0, 0xA90007E0, 0xA9010FE2,
     0xA90217E4, 0xA9031FE6, 0xA90427E8, 0xA9052FEA, 0xA90637EC, 0xA9073FEE,
@@ -24,7 +24,7 @@ _RAY_GUARD_WORDS = (
 )
 
 # Verified ARM64 stub for EX_VirtualFunction (NTXCFOC0).
-_FOCUS_GUARD_WORDS = (
+_focus_guard_words = (
     0x580002D0, 0xB4000210, 0xD10183FF, 0xA90007E0, 0xA9017BE2, 0xAD0107E0,
     0xAD020FE2, 0xAA0103E0, 0xAA0203E1, 0xD63F0200, 0x2A0003F1, 0xAD420FE2,
     0xAD4107E0, 0xA9417BE2, 0xA94007E0, 0x910183FF, 0x35000071, 0xF9401428,
@@ -41,8 +41,8 @@ def _emit_viewport_xy(ctx, entry, store, signature):
     ctx.emit(0xB4000070)  # cbz x16, start + 16
     ctx.emit(MOVX(0, 2))
     ctx.emit(BR(16))
-    ctx.emit(ZERO_POSITION)
-    ctx.emit(RET)
+    ctx.emit(zero_position)
+    ctx.emit(ret)
     ctx.emit(int.from_bytes(b"NTXC", "little"))
     ctx.emit(int.from_bytes(b"MXY0", "little"))
     ctx.emit(0)
@@ -73,7 +73,7 @@ def _emit_dispatch(ctx, entry, signature, marker, can_override=False):
         trace.append(LDP(pair * 2, pair * 2 + 1, 31, pair * 16))
     trace.append(ADDI(31, 31, stack_size))
     if can_override:
-        trace.extend((0x34000050, RET))  # cbz w16, fallback; ret
+        trace.extend((0x34000050, ret))  # cbz w16, fallback; ret
 
     fallback = start + (2 + len(trace)) * 4
     m_addr = (fallback + 8 + 7) & ~7
@@ -135,13 +135,13 @@ def enable_xcom_mouse_p1(ctx):
     _emit_vm_guard(
         ctx, 0x1D1830,
         "e80f40b9a8000035680e40f9084140f9",
-        _RAY_GUARD_WORDS,
+        _ray_guard_words,
         "XCOM 2: tactical ray & follow-cursor camera guard (NTXCRAY0)",
     )
     _emit_vm_guard(
         ctx, 0x1D0510,
         "281440f9038540f8281400f9cdfbff17",
-        _FOCUS_GUARD_WORDS,
+        _focus_guard_words,
         "XCOM 2: focus-loss LMB release guard (NTXCFOC0)",
     )
 
@@ -149,3 +149,11 @@ def enable_xcom_mouse_p1(ctx):
 STUBS = {
     "d76a84b068f61c7000c38799759c5f36": enable_xcom_mouse_p1,
 }
+
+BINDING = [{'what': 'Tactical viewport coordinates and input dispatch',
+  'now': 'build',
+  'goal': 'game',
+  'purpose': 'runtime',
+  'why': 'Each program has its own UE3 viewport and tactical input call sites.',
+  'kept': 'Fixed addresses and expected instructions are specific to the registered main. Other builds need '
+          'their own verification.'}]

@@ -6,33 +6,33 @@ import struct
 
 from nso_asm import ADDI, B, BL, BLR, BR, LDP, LDRX, MOVX, NOP, STP, STRX, SUBI
 
-STOCK_MAIN_SHA = "f5623970f57232a0d1ea083c8fcf93bd3c91ec25cf002df508416d0f50795ecc"
-MAC_PC_PREVIOUS_SHA = "b8ea406801d240eca422e5490339f8c0d64afdd2cc27a313e3986f232dca60bb"
-MAC_PC_GRID_SHA = "9a76cbc66afc9f1c51404281784d17fb3fdcc713399605a3e58919086274a1ad"
-MAC_PC_MAP_SHA = "7b5dfd96c5fe6c7daec7b8f3c9d979d1d0d41122fd3849307d20ce2ca3dfad76"
-MAC_PC_SCANNER_TOUCH_SHA = "d4cd8949526c677028b1d91ef6aa6bcf4637bc133d351956e324f3b646924091"
-MAC_PC_SCANNER_CAMERA_SHA = "58e41c98e20fdbce0c024eeb628cb263ab74866b315037baac4625ef0c2f9754"
-MAC_PC_SCANNER_ZOOM_SHA = "17892f2fc0dc02d2c2281e2dc7f84dab735d9ad61950d3dcd333c14c9a717708"
-MAC_PC_BRAKE_SHA = "33c543567e27f94fd1d353d6535c140e39c5691bc769a525b255ed967a30de51"
-MAC_PC_MISSION_START_SHA = "b368bdac1d5fc49fa1950605bc8034646bed6555f9adcd234ef870f11fbd06aa"
-MAC_PC_MISSION_FAILURE_SHA = "ddf50892d9b95eedbd05292026b75e9d79556a0fb64a149509cf16985d3452a7"
-MAC_PC_MAIN_SHA = "33a426ec9b4385a5680da444949d50784d73ed9e0118a0dfa872ffaefb55f258"
-MAC_PC_UPGRADE_SHAS = (
-    STOCK_MAIN_SHA, MAC_PC_PREVIOUS_SHA, MAC_PC_GRID_SHA, MAC_PC_MAP_SHA, MAC_PC_SCANNER_TOUCH_SHA,
-    MAC_PC_SCANNER_CAMERA_SHA, MAC_PC_SCANNER_ZOOM_SHA, MAC_PC_BRAKE_SHA, MAC_PC_MISSION_START_SHA,
-    MAC_PC_MISSION_FAILURE_SHA,
+stock_main_sha = "f5623970f57232a0d1ea083c8fcf93bd3c91ec25cf002df508416d0f50795ecc"
+mac_pc_previous_sha = "b8ea406801d240eca422e5490339f8c0d64afdd2cc27a313e3986f232dca60bb"
+mac_pc_grid_sha = "9a76cbc66afc9f1c51404281784d17fb3fdcc713399605a3e58919086274a1ad"
+mac_pc_map_sha = "7b5dfd96c5fe6c7daec7b8f3c9d979d1d0d41122fd3849307d20ce2ca3dfad76"
+mac_pc_scanner_touch_sha = "d4cd8949526c677028b1d91ef6aa6bcf4637bc133d351956e324f3b646924091"
+mac_pc_scanner_camera_sha = "58e41c98e20fdbce0c024eeb628cb263ab74866b315037baac4625ef0c2f9754"
+mac_pc_scanner_zoom_sha = "17892f2fc0dc02d2c2281e2dc7f84dab735d9ad61950d3dcd333c14c9a717708"
+mac_pc_brake_sha = "33c543567e27f94fd1d353d6535c140e39c5691bc769a525b255ed967a30de51"
+mac_pc_mission_start_sha = "b368bdac1d5fc49fa1950605bc8034646bed6555f9adcd234ef870f11fbd06aa"
+mac_pc_mission_failure_sha = "ddf50892d9b95eedbd05292026b75e9d79556a0fb64a149509cf16985d3452a7"
+mac_pc_main_sha = "33a426ec9b4385a5680da444949d50784d73ed9e0118a0dfa872ffaefb55f258"
+mac_pc_upgrade_shas = (
+    stock_main_sha, mac_pc_previous_sha, mac_pc_grid_sha, mac_pc_map_sha, mac_pc_scanner_touch_sha,
+    mac_pc_scanner_camera_sha, mac_pc_scanner_zoom_sha, mac_pc_brake_sha, mac_pc_mission_start_sha,
+    mac_pc_mission_failure_sha,
 )
-MAC_PC_SETTINGS_DIGESTS = (
-    MAC_PC_MAIN_SHA,
-    MAC_PC_MISSION_FAILURE_SHA,
-    MAC_PC_MISSION_START_SHA,
-    MAC_PC_BRAKE_SHA,
-    MAC_PC_SCANNER_ZOOM_SHA,
-    MAC_PC_SCANNER_CAMERA_SHA,
-    MAC_PC_SCANNER_TOUCH_SHA,
-    MAC_PC_MAP_SHA,
-    MAC_PC_GRID_SHA,
-    MAC_PC_PREVIOUS_SHA,
+mac_pc_settings_digests = (
+    mac_pc_main_sha,
+    mac_pc_mission_failure_sha,
+    mac_pc_mission_start_sha,
+    mac_pc_brake_sha,
+    mac_pc_scanner_zoom_sha,
+    mac_pc_scanner_camera_sha,
+    mac_pc_scanner_touch_sha,
+    mac_pc_map_sha,
+    mac_pc_grid_sha,
+    mac_pc_previous_sha,
     "e7faaba88d2889a3701720d8c255f6237aebb82ebdbfdbfb002d57b33824e663",
     "d006e201936e61a6a1830a66852c79a2c7e78ea6b120c4127dfc179a3fa1d190",
 )
@@ -69,12 +69,12 @@ def pack_mac_pc_main(path):
     """Keep the rewriter's offsets and tables identical to the tested Mac module."""
     raw = path.read_bytes()
     digest = sha256(raw).hexdigest()
-    if digest == MAC_PC_MAIN_SHA:
+    if digest == mac_pc_main_sha:
         return True
-    if digest not in MAC_PC_UPGRADE_SHAS:
+    if digest not in mac_pc_upgrade_shas:
         return False
     ctx = MacPcMain(raw)
-    if digest == STOCK_MAIN_SHA:
+    if digest == stock_main_sha:
         enable_lego_pda(ctx)
         enable_lego_camera_mouse(ctx)
         enable_lego_pc_context(ctx)
@@ -84,24 +84,24 @@ def pack_mac_pc_main(path):
         enable_lego_altitude(ctx)
         enable_lego_pda_prompts(ctx)
         enable_lego_moving_camera_target(ctx)
-    if digest != MAC_PC_MISSION_FAILURE_SHA:
-        if digest in (STOCK_MAIN_SHA, MAC_PC_PREVIOUS_SHA):
+    if digest != mac_pc_mission_failure_sha:
+        if digest in (stock_main_sha, mac_pc_previous_sha):
             enable_lego_grid_drag(ctx)
-        if digest in (STOCK_MAIN_SHA, MAC_PC_PREVIOUS_SHA, MAC_PC_GRID_SHA):
+        if digest in (stock_main_sha, mac_pc_previous_sha, mac_pc_grid_sha):
             enable_lego_map_pointer(ctx)
-        if digest != MAC_PC_MISSION_START_SHA:
-            if digest not in (MAC_PC_SCANNER_TOUCH_SHA, MAC_PC_SCANNER_CAMERA_SHA, MAC_PC_SCANNER_ZOOM_SHA, MAC_PC_BRAKE_SHA):
+        if digest != mac_pc_mission_start_sha:
+            if digest not in (mac_pc_scanner_touch_sha, mac_pc_scanner_camera_sha, mac_pc_scanner_zoom_sha, mac_pc_brake_sha):
                 enable_lego_scanner_pointer(ctx)
-            if digest not in (MAC_PC_SCANNER_CAMERA_SHA, MAC_PC_SCANNER_ZOOM_SHA, MAC_PC_BRAKE_SHA):
+            if digest not in (mac_pc_scanner_camera_sha, mac_pc_scanner_zoom_sha, mac_pc_brake_sha):
                 enable_lego_scanner_camera(ctx)
-            if digest not in (MAC_PC_SCANNER_ZOOM_SHA, MAC_PC_BRAKE_SHA):
+            if digest not in (mac_pc_scanner_zoom_sha, mac_pc_brake_sha):
                 enable_lego_scanner_zoom(ctx)
-            if digest != MAC_PC_BRAKE_SHA:
+            if digest != mac_pc_brake_sha:
                 enable_lego_brake(ctx)
             enable_lego_mission_prompt(ctx)
         enable_lego_mission_failure_prompt(ctx)
     enable_lego_handbrake(ctx)
-    if ctx.here() > (len(raw) + 0x3fff) & ~0x3fff or sha256(ctx.data).hexdigest() != MAC_PC_MAIN_SHA:
+    if ctx.here() > (len(raw) + 0x3fff) & ~0x3fff or sha256(ctx.data).hexdigest() != mac_pc_main_sha:
         raise ValueError("LEGO City: generated PC callbacks differ from the verified module")
     path.write_bytes(ctx.data)
     return True
@@ -407,3 +407,14 @@ STUBS = {"32c590b06495654696eb5f2bdfadddd0": enable_lego_controls} if any(
         "DM_LEGO_SHELL_MOUSE",
     )
 ) else {}
+
+BINDING = [{'what': 'PC, controller and PDA input and prompts',
+  'now': 'build',
+  'goal': 'game',
+  'purpose': 'runtime',
+  'why': 'The HUD, menu and gameplay callbacks require the registered executable and known input layout.',
+  'kept': 'Fixed addresses and expected instructions are specific to the registered main. Other builds need '
+          'their own verification.'}] if STUBS else [
+    dict(what='Host opt-in for LEGO input', now='host', goal='host', purpose='runtime',
+         why='Without a host input flag the profile emits no title-specific code.'),
+]

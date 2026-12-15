@@ -15,13 +15,13 @@ class LegoPcDigestSync(unittest.TestCase):
         values = {node.targets[0].id: node.value for node in profile.body
                   if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name)}
         advertised = [ast.literal_eval(values[item.id] if isinstance(item, ast.Name) else item)
-                      for item in values["MAC_PC_SETTINGS_DIGESTS"].elts]
+                      for item in values["mac_pc_settings_digests"].elts]
         header = (HOST / "headers/nt_lego_ps.h").read_text()
         table = header.split("nt_lego_mac_pc_digests[][CC_SHA256_DIGEST_LENGTH] = {", 1)[1].split("};", 1)[0]
         accepted = [bytes(int(value, 16) for value in re.findall(r"0x([0-9a-f]{2})\b", row)).hex()
                     for row in re.findall(r"\{([^{}]*)\}", table)]
-        self.assertIn(ast.literal_eval(values["MAC_PC_MAIN_SHA"]), advertised)
-        self.assertNotIn(ast.literal_eval(values["STOCK_MAIN_SHA"]), advertised)
+        self.assertIn(ast.literal_eval(values["mac_pc_main_sha"]), advertised)
+        self.assertNotIn(ast.literal_eval(values["stock_main_sha"]), advertised)
         self.assertEqual(len(advertised), len(set(advertised)))
         self.assertCountEqual(advertised, accepted)
 

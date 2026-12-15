@@ -33,3 +33,11 @@ def sparks_mouse_stub(ctx):
 
 
 STUBS = {'5b76a43b231e0640521ac66203f7c178': sparks_mouse_stub}
+
+BINDING = [{'what': 'Sparks of Hope pointer input',
+  'now': 'build',
+  'goal': 'game',
+  'purpose': 'runtime',
+  'why': 'The input hook depends on this title’s Snowdrop mouse callback.',
+  'kept': 'Fixed addresses and expected instructions are specific to the registered main. Other builds need '
+          'their own verification.'}]

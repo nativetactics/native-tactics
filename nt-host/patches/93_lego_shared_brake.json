@@ -46,8 +46,8 @@
           "new": "    lego_pc_keyboard = False\n    for n, (var, kind, values, default, cond, section, label, note, extra) in rows():\n"
         },
         {
-          "old": "            elif lego_main not in profile['MAC_PC_SETTINGS_DIGESTS']:\n                continue\n",
-          "new": "            elif lego_main in profile['MAC_PC_SETTINGS_DIGESTS']:\n                lego_pc_keyboard = True\n            else:\n                continue\n        if var == 'DM_KBD_PLAYER' and lego_pc_keyboard:\n            values += ',split=Two players on one keyboard'\n            note += ' In LEGO City Keyboard and Mouse mode, keypad Enter joins player 2. Right Control brakes for player 2.'\n"
+          "old": "            elif lego_main not in profile['mac_pc_settings_digests']:\n                continue\n",
+          "new": "            elif lego_main in profile['mac_pc_settings_digests']:\n                lego_pc_keyboard = True\n            else:\n                continue\n        if var == 'DM_KBD_PLAYER' and lego_pc_keyboard:\n            values += ',split=Two players on one keyboard'\n            note += ' In LEGO City Keyboard and Mouse mode, keypad Enter joins player 2. Right Control brakes for player 2.'\n"
         }
       ]
     }
