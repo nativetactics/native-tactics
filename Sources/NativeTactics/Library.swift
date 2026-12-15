@@ -75,10 +75,12 @@ struct LibraryEntry: Codable, Identifiable, Equatable {
 }
 
 enum LibraryError: LocalizedError {
-    case invalidApp, notListed, launchFailed
+    case invalidApp, notListed, launchFailed, appChanged
     var errorDescription: String? {
         switch self {
         case .invalidApp: return L.t("Choose a game app built by Native Tactics.", "Выберите приложение игры, собранное в Native Tactics.")
+        case .appChanged: return L.t("The app changed or is no longer available. Refresh the library and try again.",
+                                    "Приложение изменилось или недоступно. Обновите библиотеку и повторите попытку.")
         case .notListed: return L.t("This app is not in the library.", "Этого приложения нет в библиотеке.")
         case .launchFailed: return L.t("The game could not be opened.", "Не удалось открыть игру.")
         }
@@ -712,7 +714,10 @@ final class LibraryStore: ObservableObject {
     @Published var confirmDeleteCloudAppEntry: LibraryEntry? = nil
     @Published var confirmDeleteCloudAppProvider: CloudProvider? = nil
     @Published var confirmDeleteCloudAppProviderName: String = ""
-    @Published var confirmTrashLocalEntry: LibraryEntry? = nil
+    private var trashLocalIdentity: RootIdentity?
+    @Published var confirmTrashLocalEntry: LibraryEntry? = nil {
+        didSet { if confirmTrashLocalEntry == nil { trashLocalIdentity = nil } }
+    }
     @Published var confirmTrashLocalSizeText: String = ""
     @Published var confirmTrashLocalHasCloudBackup: Bool = true
     @Published var scanning = false
@@ -1595,20 +1600,30 @@ final class LibraryStore: ObservableObject {
     func prepareTrashLocal(_ entry: LibraryEntry) {
         queue.async { [weak self] in
             let url = URL(fileURLWithPath: entry.path)
+            guard let identity = try? RootIdentity.of(url) else {
+                DispatchQueue.main.async { self?.message = LibraryError.appChanged.localizedDescription }
+                return
+            }
             let size = (try? FileManager.default.allocatedSizeOfDirectory(at: url)) ?? 0
             let text = ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file)
             let hasBackup = entry.titleID.map { !CloudAppStore.inspectAllApps(titleID: $0).isEmpty } ?? false
             DispatchQueue.main.async {
-                self?.confirmTrashLocalSizeText = text
-                self?.confirmTrashLocalHasCloudBackup = hasBackup
-                self?.confirmTrashLocalEntry = entry
+                guard let self, self.confirmTrashLocalEntry == nil else { return }
+                self.trashLocalIdentity = identity
+                self.confirmTrashLocalSizeText = text
+                self.confirmTrashLocalHasCloudBackup = hasBackup
+                self.confirmTrashLocalEntry = entry
             }
         }
     }
     func trashLocalApp(_ entry: LibraryEntry) {
+        guard confirmTrashLocalEntry == entry, let identity = trashLocalIdentity else { return }
         confirmTrashLocalEntry = nil
         perform({
-            guard LibraryIndex.detect(entry.path) != nil else { throw LibraryError.invalidApp }
+            // A build can replace the bundle at this path while the dialog is open.
+            guard LibraryIndex.verifiedEntry(for: entry.path, expectedBundleID: entry.bundleID,
+                                             expectedEngine: entry.engine, expectedTitleID: entry.titleID)?.path == entry.path,
+                  (try? RootIdentity.of(entry.url)) == identity else { throw LibraryError.appChanged }
             try FileManager.default.trashItem(at: entry.url, resultingItemURL: nil)
             // If the game is synced/uploaded to cloud, keep it on the shelf as cloud-only (Steam-style).
             let hasCloudArchive = entry.titleID.map { !CloudAppStore.inspectAllApps(titleID: $0).isEmpty } ?? false

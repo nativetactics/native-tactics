@@ -233,6 +233,7 @@ final class FastHostUpdater: ObservableObject {
     nonisolated static func expectedShaderChain(in buildRoot: URL) -> String? {
         guard let header = try? String(contentsOf: buildRoot.appendingPathComponent("dm/gfx/nvn/dmsh_chain.h"), encoding: .utf8),
               let re = try? NSRegularExpression(pattern: #"(?m)^#define[ \t]+DMSH_CHAIN[ \t]+"([0-9a-f]{12})"[ \t]*\r?$"#),
+              re.numberOfMatches(in: header, range: NSRange(header.startIndex..., in: header)) == 1,
               let match = re.firstMatch(in: header, range: NSRange(header.startIndex..., in: header)),
               let id = Range(match.range(at: 1), in: header) else { return nil }
         return String(header[id])

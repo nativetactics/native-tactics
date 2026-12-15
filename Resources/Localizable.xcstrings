@@ -1225,6 +1225,23 @@
         }
       }
     },
+    "Cannot verify the shader version": {
+      "comment": "EngineUpdateChecker.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cannot verify the shader version"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось проверить версию шейдеров"
+          }
+        }
+      }
+    },
     "Change cover…": {
       "comment": "LibraryView.swift",
       "localizations": {
@@ -1391,6 +1408,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Перед сборкой шейдеров проверьте значение MACOS_MIN в dm/mac/min_os.mk."
+          }
+        }
+      }
+    },
+    "Check the selected engine in Settings → Engines before rebuilding. A fast update is unavailable.": {
+      "comment": "EngineUpdateChecker.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check the selected engine in Settings → Engines before rebuilding. A fast update is unavailable."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Перед пересборкой проверьте выбранный движок в Настройках → Движки. Быстрое обновление недоступно."
           }
         }
       }
@@ -6886,6 +6920,23 @@
         }
       }
     },
+    "Open the builder to update this game.": {
+      "comment": "EngineUpdateChecker.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open the builder to update this game."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Для обновления игры откройте мастер."
+          }
+        }
+      }
+    },
     "Open the release page on GitHub to see the full changelog.": {
       "comment": "AppUpdater.swift",
       "localizations": {
@@ -8399,36 +8450,36 @@
         }
       }
     },
-    "Shader compiler updated": {
+    "Shader processing changed": {
       "comment": "EngineUpdateChecker.swift",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Shader compiler updated"
+            "value": "Shader processing changed"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Обновлена шейдерная цепочка"
+            "value": "Изменилась обработка шейдеров"
           }
         }
       }
     },
-    "Shader translation or packing changed. Rebuilding helps if you see visual glitches or stutters.": {
+    "Shader translation or packaging changed. Open the builder to rebuild the game and apply the changes.": {
       "comment": "EngineUpdateChecker.swift",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Shader translation or packing changed. Rebuilding helps if you see visual glitches or stutters."
+            "value": "Shader translation or packaging changed. Open the builder to rebuild the game and apply the changes."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Изменилась трансляция или упаковка шейдеров. Имеет смысл пересобрать, если есть графические баги или статтеры."
+            "value": "Изменился перевод или упаковка шейдеров. Чтобы применить изменения, откройте мастер и пересоберите игру."
           }
         }
       }
@@ -8480,23 +8531,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Обновлён общий хост движка"
-          }
-        }
-      }
-    },
-    "Shared runtime fixes (NVN/Metal, audio, controllers, threads). Shaders stay valid — a fast host rebuild is enough.": {
-      "comment": "EngineUpdateChecker.swift",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Shared runtime fixes (NVN/Metal, audio, controllers, threads). Shaders stay valid — a fast host rebuild is enough."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Есть правки общего хоста (NVN/Metal, звук, контроллеры, потоки). Кэш шейдеров остаётся валидным — пересборка будет быстрой."
           }
         }
       }
@@ -8956,6 +8990,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Не удалось определить активного игрока. Выберите зарегистрированный профиль."
+          }
+        }
+      }
+    },
+    "The app changed or is no longer available. Refresh the library and try again.": {
+      "comment": "Library.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The app changed or is no longer available. Refresh the library and try again."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Приложение изменилось или недоступно. Обновите библиотеку и повторите попытку."
           }
         }
       }
@@ -9623,6 +9674,23 @@
         }
       }
     },
+    "This game’s build profile changed. Open the builder to rebuild the game and apply the changes.": {
+      "comment": "EngineUpdateChecker.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This game’s build profile changed. Open the builder to rebuild the game and apply the changes."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Изменился профиль сборки этой игры. Чтобы применить изменения, откройте мастер и пересоберите игру."
+          }
+        }
+      }
+    },
     "This launcher has no engine verification key.": {
       "comment": "EngineKit.swift",
       "localizations": {
@@ -10048,23 +10116,6 @@
         }
       }
     },
-    "Upstream includes changes specifically for this game's profile. Rebuilding is recommended.": {
-      "comment": "EngineUpdateChecker.swift",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Upstream includes changes specifically for this game's profile. Rebuilding is recommended."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "В движке появились правки именно для профиля этой игры — пересборка даст прямые улучшения."
-          }
-        }
-      }
-    },
     "Use": {
       "comment": "Views.swift",
       "localizations": {
@@ -10418,6 +10469,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "За минуту Xcode не сообщил о ходе загрузки. Можно подождать или проверить Metal Toolchain в Xcode → Настройки → Компоненты."
+          }
+        }
+      }
+    },
+    "You can try a fast update that keeps the shaders. The game profile will be checked again before replacement.": {
+      "comment": "EngineUpdateChecker.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You can try a fast update that keeps the shaders. The game profile will be checked again before replacement."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Можно попробовать быстрое обновление с сохранением шейдеров. Перед заменой лаунчер ещё раз проверит профиль игры."
           }
         }
       }

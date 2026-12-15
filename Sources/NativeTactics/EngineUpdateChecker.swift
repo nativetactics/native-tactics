@@ -131,12 +131,26 @@ struct EngineUpdateReport: Equatable {
     let shaderCommits: [EngineCommitSummary]
     var requiresFullRebuild = false
     var fastSource: EngineBuildSource? = nil
+    var shaderChainUnavailable = false
+
+    // The change category describes what changed. The action also needs proof
+    // that the selected engine can update this particular installed app.
+    enum UpdateAction { case current, tryFastHost, openBuilder }
+
+    var updateAction: UpdateAction {
+        switch recommendation {
+        case .upToDate: return .current
+        case .hostOnly where fastSource != nil: return .tryFastHost
+        default: return .openBuilder
+        }
+    }
 
     var hasUpdates: Bool {
-        requiresFullRebuild || !profileCommits.isEmpty || !hostCommits.isEmpty || !shaderCommits.isEmpty
+        shaderChainUnavailable || requiresFullRebuild || !profileCommits.isEmpty || !hostCommits.isEmpty || !shaderCommits.isEmpty
     }
 
     var recommendation: Recommendation {
+        if shaderChainUnavailable { return .fullRebuild }
         if !profileCommits.isEmpty { return .profileUpdated }
         if !shaderCommits.isEmpty { return .shadersChanged }
         if requiresFullRebuild { return .fullRebuild }
@@ -160,15 +174,24 @@ struct EngineUpdateReport: Equatable {
         case .profileUpdated:
             return L.t("Game profile updated", "Обновлён профиль этой игры")
         case .shadersChanged:
-            return L.t("Shader compiler updated", "Обновлена шейдерная цепочка")
+            return L.t("Shader processing changed", "Изменилась обработка шейдеров")
         case .hostOnly:
             return L.t("Shared host updated", "Обновлён общий хост движка")
         case .fullRebuild:
+            if shaderChainUnavailable {
+                return L.t("Cannot verify the shader version", "Не удалось проверить версию шейдеров")
+            }
             return L.t("Full rebuild required", "Нужна полная пересборка")
         }
     }
 
     var recommendationDetail: String {
+        if shaderChainUnavailable {
+            return L.t(
+                "Check the selected engine in Settings → Engines before rebuilding. A fast update is unavailable.",
+                "Перед пересборкой проверьте выбранный движок в Настройках → Движки. Быстрое обновление недоступно."
+            )
+        }
         switch recommendation {
         case .upToDate:
             return L.t(
@@ -177,18 +200,21 @@ struct EngineUpdateReport: Equatable {
             )
         case .profileUpdated:
             return L.t(
-                "Upstream includes changes specifically for this game's profile. Rebuilding is recommended.",
-                "В движке появились правки именно для профиля этой игры — пересборка даст прямые улучшения."
+                "This game’s build profile changed. Open the builder to rebuild the game and apply the changes.",
+                "Изменился профиль сборки этой игры. Чтобы применить изменения, откройте мастер и пересоберите игру."
             )
         case .shadersChanged:
             return L.t(
-                "Shader translation or packing changed. Rebuilding helps if you see visual glitches or stutters.",
-                "Изменилась трансляция или упаковка шейдеров. Имеет смысл пересобрать, если есть графические баги или статтеры."
+                "Shader translation or packaging changed. Open the builder to rebuild the game and apply the changes.",
+                "Изменился перевод или упаковка шейдеров. Чтобы применить изменения, откройте мастер и пересоберите игру."
             )
         case .hostOnly:
+            guard updateAction == .tryFastHost else {
+                return L.t("Open the builder to update this game.", "Для обновления игры откройте мастер.")
+            }
             return L.t(
-                "Shared runtime fixes (NVN/Metal, audio, controllers, threads). Shaders stay valid — a fast host rebuild is enough.",
-                "Есть правки общего хоста (NVN/Metal, звук, контроллеры, потоки). Кэш шейдеров остаётся валидным — пересборка будет быстрой."
+                "You can try a fast update that keeps the shaders. The game profile will be checked again before replacement.",
+                "Можно попробовать быстрое обновление с сохранением шейдеров. Перед заменой лаунчер ещё раз проверит профиль игры."
             )
         case .fullRebuild:
             return L.t(
@@ -314,14 +340,14 @@ enum EngineUpdateChecker {
         let builtDate = (try? app.appendingPathComponent("Contents/MacOS/dmhost")
             .resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
         let latestShort = String(latest.prefix(9))
-        let changedChain = FastHostUpdater.expectedShaderChain(in: root).map {
-            (plist["DMChain"] as? String) != $0
-        } ?? false
+        let expectedChain = FastHostUpdater.expectedShaderChain(in: root)
+        let changedChain = (plist["DMChain"] as? String) != expectedChain
         var report = EngineUpdateReport(gameTitle: entry.title, titleID: titleID,
                                         builtCommit: guest.map { String($0.prefix(9)) }, builtDate: builtDate,
                                         latestCommit: latestShort, totalCommits: 0, profileCommits: [],
                                         hostCommits: [], shaderCommits: [],
-                                        requiresFullRebuild: true)
+                                        requiresFullRebuild: true, shaderChainUnavailable: expectedChain == nil)
+        guard expectedChain != nil else { return report }
         let multiProgram = FileManager.default.fileExists(atPath: app.appendingPathComponent("Contents/Resources/dm/programs.tsv").path)
         func ancestor(_ old: String, of new: String) -> Bool {
             EngineBuildSource.git(repo, ["merge-base", "--is-ancestor", old, new]) != nil
@@ -468,13 +494,13 @@ struct EngineUpdateSheet: View {
             }
 
             HStack {
-                if report?.recommendation == .fullRebuild {
+                if report?.updateAction == .openBuilder {
                     Button(L.t("Open builder", "Открыть мастер")) {
                         store.engineUpdateEntry = nil
                         openBuilder()
                     }
                     .disabled(fastUpdater.isRunning)
-                } else if report?.fastSource != nil {
+                } else if report?.updateAction == .tryFastHost {
                     Button {
                         fastUpdater.update(entry: entry) {
                             store.reload(syncCloud: false)

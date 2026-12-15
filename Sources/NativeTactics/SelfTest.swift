@@ -4221,9 +4221,17 @@ enum SelfTest {
             let repHost = EngineUpdateReport(gameTitle: "Mario + Rabbids", titleID: "010067300059A000", builtCommit: "8283d63", builtDate: nil, latestCommit: "f98b670", totalCommits: 2, profileCommits: clsOther.profile, hostCommits: clsOther.host, shaderCommits: clsOther.shaders)
             check("EngineUpdateReport recommends hostOnly when only shared host changed",
                   repHost.recommendation == .hostOnly && repHost.hasUpdates && repHost.compactBadge != nil)
+            check("A host change alone cannot promise a fast update without a verified source",
+                  repHost.updateAction == .openBuilder)
             let repUpToDate = EngineUpdateReport(gameTitle: "Mario + Rabbids", titleID: "010067300059A000", builtCommit: "f98b670", builtDate: nil, latestCommit: "f98b670", totalCommits: 0, profileCommits: [], hostCommits: [], shaderCommits: [])
             check("EngineUpdateReport recommends upToDate when no relevant commits",
                   repUpToDate.recommendation == .upToDate && !repUpToDate.hasUpdates && repUpToDate.compactBadge == nil)
+            check("An unchanged verified game needs no update button", repUpToDate.updateAction == .current)
+            var unknown = repUpToDate
+            unknown.shaderChainUnavailable = true
+            check("Unknown shader version never displays current",
+                  unknown.hasUpdates && unknown.recommendation == .fullRebuild &&
+                  unknown.updateAction == .openBuilder && unknown.recommendationTitle != repUpToDate.recommendationTitle)
 
             try checkFastHostCompatibility(in: tmp, check: { name, result in check(name, result) })
 
@@ -4618,6 +4626,7 @@ enum SelfTest {
         try fm.removeItem(at: nested)
         check("engine host-only update requires a compatible, recorded game build",
               report()?.fastSource == candidate && report()?.recommendation == .hostOnly)
+        check("Compatible host updates show only the fast path", report()?.updateAction == .tryFastHost)
 
         let table = app.appendingPathComponent("Contents/Resources/dm/shader_map.tsv")
         let goodTable = try Data(contentsOf: table)
@@ -4687,6 +4696,22 @@ enum SelfTest {
               updated[EngineBuildProvenance.guestCommit] as? String == base.revision &&
               report()?.recommendation == .upToDate && report()?.fastSource == nil)
 
+        try write("/* no shader chain recorded */\n", to: shaderHeader, in: repo)
+        _ = try git(["add", shaderHeader])
+        _ = try git(["commit", "-qm", "missing shader version"])
+        let incomplete = report()
+        check("Clean revision without a shader version blocks fast updates",
+              incomplete?.shaderChainUnavailable == true && incomplete?.fastSource == nil &&
+              incomplete?.updateAction == .openBuilder)
+        try write("#define DMSH_CHAIN \"\(chain)\"\n#define DMSH_CHAIN \"111111111111\"\n", to: shaderHeader, in: repo)
+        check("Ambiguous shader versions are not trusted", FastHostUpdater.expectedShaderChain(in: repo) == nil)
+        try write("#define DMSH_CHAIN \"111111111111\"\n", to: shaderHeader, in: repo)
+        _ = try git(["add", shaderHeader])
+        _ = try git(["commit", "-qm", "shader version only"])
+        let shaderOnly = report()
+        check("Shader changes offer the builder even without game profile changes",
+              shaderOnly?.recommendation == .shadersChanged && shaderOnly?.updateAction == .openBuilder)
+        _ = try git(["checkout", "--detach", "--quiet", candidate.revision])
         try write("new profile\n", to: gameTSV, in: repo)
         try write("#define DMSH_CHAIN \"111111111111\"\n", to: shaderHeader, in: repo)
         try write("another host\n", to: hostFile, in: repo)
@@ -4694,7 +4719,7 @@ enum SelfTest {
         _ = try git(["commit", "-qm", "mixed profile, shader and host"])
         let mixed = report()
         check("mixed changes preserve all categories and require a full game rebuild",
-              mixed?.recommendation == .profileUpdated && mixed?.fastSource == nil &&
+              mixed?.recommendation == .profileUpdated && mixed?.fastSource == nil && mixed?.updateAction == .openBuilder &&
               mixed?.profileCommits.count == 1 && mixed?.shaderCommits.count == 1 && mixed?.hostCommits.count == 1)
 
         _ = try git(["checkout", "--detach", "--quiet", candidate.revision])
