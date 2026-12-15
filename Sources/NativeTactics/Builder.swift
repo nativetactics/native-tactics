@@ -594,6 +594,21 @@ final class Builder {
                     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
                     try achievementRules.write(to: dir.appendingPathComponent("\(r.titleID).achievements.json"), options: .atomic)
                 }
+                if let source=engineSource,
+                   FileManager.default.fileExists(atPath: app.appendingPathComponent("Contents/Resources/dm/shader_map.tsv").path) {
+                    let id=r.titleID
+                    let ctx=BuildReceiptEngineContext(
+                        upstreamSHA:source.revision,
+                        engineKitID:EngineKitStore.kitID(for:source.repo.deletingLastPathComponent(),base:EngineLocator.baseRoot),
+                        patchRecipe:source.patchRecipe,
+                        hostProfileSHA256:EngineBuildProvenance.generatedProfileDigest(at:source.root,titleID:id),
+                        engineRoot:source.root,programIDsByIndex:try BuildReceiptStore.profileIDs(root:source.root,titleID:id))
+                    let receipt=try BuildReceiptStore.buildFullReceipt(app:app,engine:ctx,stampProgramIDs:true)
+                    try BuildReceiptStore.writeAtomically(receipt,in:app)
+                    // Check the self-contained result before signing, as a reader without the build tree would.
+                    guard case .valid(let readBack)=BuildReceiptStore.readAndVerify(app:app),
+                          receipt == readBack else { throw BuildReceiptError.ioFailed("receipt.staging") }
+                }
                 AppleDoubleCleaner.strip(in: app, shouldStop: { self.cancelled })
                 if cancelled { return cancelStaging() }
                 let sign = Process()

@@ -23,6 +23,10 @@ struct CloudAppInfo: Equatable {
     var hostBinarySHA256: String? = nil
     /// ISO-8601 modification timestamp of that engine binary when archived.
     var hostModifiedAt: String? = nil
+    /// Optional verified BuildReceipt schema version & canonical SHA-256 captured from the exact archived `.app`.
+    var receiptSchemaVersion: Int? = nil
+    var receiptSHA256: String? = nil
+    var receiptCompleteness: String? = nil
     /// Ordered ZIP segments. A legacy manifest points to one complete ZIP.
     var parts: [String] = []
     var origin: CloudAppStore.ManifestOrigin = .unverified
@@ -30,17 +34,30 @@ struct CloudAppInfo: Equatable {
     var archiveFileNames: [String] { parts.isEmpty ? [zipFileName] : parts }
 }
 
-/// Fast local fingerprint of a built `.app` (hashes only the engine binary, ~5 ms).
+/// Compact local build fingerprint: engine binary SHA-256 plus verified `BuildReceipt` state (never reads multi-GB assets).
 struct LocalBuildStamp: Equatable {
+    enum ReceiptState: Equatable {
+        case verified(schemaVersion: Int, sha256: String, completeness: String)
+        case legacyMissing
+        case unsupportedSchema(Int)
+        case corrupt(String)
+        case mismatch([String])
+    }
+
     var hostBinarySHA256: String
     var modifiedAt: Date
+    var receiptState: ReceiptState = .legacyMissing
+    var receiptTitleID: String? = nil
 }
 
-/// Freshness comparison between a local `.app` and its cloud archive.
+/// Composition comparison between a local `.app` and its cloud archive.
+/// Note: `.upToDate` confirms matching verified `BuildReceipt` composition (not full-byte ROM/archive equality).
 enum CloudAppSyncStatus: Equatable {
     case upToDate(cloudDate: Date?)
     case localNewer(localDate: Date?, cloudDate: Date?)
     case cloudNewer(localDate: Date?, cloudDate: Date?)
+    case different(localDate: Date?, cloudDate: Date?)
+    case unverified(reason: String, cloudDate: Date?)
 
     var isOutdatedCloud: Bool {
         if case .localNewer = self { return true }
@@ -50,9 +67,18 @@ enum CloudAppSyncStatus: Equatable {
         if case .cloudNewer = self { return true }
         return false
     }
+    var isDifferent: Bool {
+        if case .different = self { return true }
+        return false
+    }
+    var isUnverified: Bool {
+        if case .unverified = self { return true }
+        return false
+    }
     var cloudDate: Date? {
         switch self {
-        case .upToDate(let d), .localNewer(_, let d), .cloudNewer(_, let d): return d
+        case .upToDate(let d), .localNewer(_, let d), .cloudNewer(_, let d), .different(_, let d), .unverified(_, let d):
+            return d
         }
     }
 }
@@ -67,6 +93,16 @@ enum CloudAppStore {
         case uploaded
         case unconfirmed
         case failed(String)
+    }
+
+    /// One destination explicitly shown in the UI. A missing manifest allows creation only.
+    struct UploadApproval {
+        let path: String
+        let anchorPath: String
+        let anchor: RootIdentity
+        let source: RootIdentity
+        let transport: [String]
+        let previous: CloudAppInfo?
     }
 
     struct UploadResult {
@@ -141,6 +177,11 @@ enum CloudAppStore {
         let sha256: String
         let size: Int64
         let chunkSizeBytes: Int64
+        let hostBinarySHA256: String?
+        let hostModifiedAt: String?
+        let receiptSchemaVersion: Int?
+        let receiptSHA256: String?
+        let receiptCompleteness: String?
     }
 
     /// Fingerprint the entire bundle without reading GB-sized resources. lstat captures inode,
@@ -637,6 +678,12 @@ enum CloudAppStore {
         }
         let hostSHA = (obj["hostBinarySHA256"] as? String).flatMap { ($0.count == 64 && $0.allSatisfy(\.isHexDigit)) ? $0.lowercased() : nil }
         let hostMod = obj["hostModifiedAt"] as? String
+        let receiptSchema: Int?
+        if let n = obj["buildReceiptSchema"] as? Int { receiptSchema = n }
+        else if let n = obj["buildReceiptSchema"] as? Int64 { receiptSchema = Int(n) }
+        else { receiptSchema = nil }
+        let receiptSHA = (obj["buildReceiptSHA256"] as? String).flatMap { ($0.count == 64 && $0.allSatisfy(\.isHexDigit)) ? $0.lowercased() : nil }
+        let receiptComp = obj["buildReceiptCompleteness"] as? String
         return CloudAppInfo(
             titleID: tid, title: title, appFileName: appFileName, zipFileName: zipName,
             bundleID: bundleID, engine: engine, sizeBytes: size, sha256: sha,
@@ -645,6 +692,9 @@ enum CloudAppStore {
             archivePath: dirURL.appendingPathComponent(parts.first ?? zipName).path,
             hostBinarySHA256: hostSHA,
             hostModifiedAt: hostMod,
+            receiptSchemaVersion: receiptSchema,
+            receiptSHA256: receiptSHA,
+            receiptCompleteness: receiptComp,
             parts: parts,
             origin: manifestOrigin(obj, titleID: tid)
         )
@@ -695,30 +745,70 @@ enum CloudAppStore {
               let (sha, _) = try? streamingSHA256(of: bin),
               let vals = try? bin.resourceValues(forKeys: [.contentModificationDateKey]),
               let mod = vals.contentModificationDate else { return nil }
-        return LocalBuildStamp(hostBinarySHA256: sha, modifiedAt: mod)
+        var receiptTitleID: String?
+        let rState: LocalBuildStamp.ReceiptState
+        switch BuildReceiptStore.readAndVerify(app: appURL) {
+        case .valid(let receipt):
+            receiptTitleID = receipt.titleID
+            if let canonical = try? BuildReceiptStore.encode(receipt) {
+                let rsha = SHA256.hash(data: canonical).map { String(format: "%02x", $0) }.joined()
+                rState = .verified(schemaVersion: receipt.schemaVersion, sha256: rsha, completeness: receipt.completeness)
+            } else {
+                rState = .corrupt("canonical_encode_failed")
+            }
+        case .legacyMissing:
+            rState = .legacyMissing
+        case .unsupportedSchema(let v):
+            rState = .unsupportedSchema(v)
+        case .corrupt(let msg):
+            rState = .corrupt(msg)
+        case .mismatch(let reasons):
+            rState = .mismatch(reasons)
+        }
+        return LocalBuildStamp(hostBinarySHA256: sha, modifiedAt: mod, receiptState: rState,
+                               receiptTitleID: receiptTitleID)
     }
 
-    /// Compare a local `.app` build stamp against a cloud archive's metadata.
+    /// Compare only authenticated metadata. An identical receipt is not a checksum of the game's large files.
+    /// A mismatch never authorizes selecting the upload/download direction by date.
     static func compare(local: LocalBuildStamp?, cloud: CloudAppInfo) -> CloudAppSyncStatus {
         let cloudDate = parseISO8601(cloud.hostModifiedAt) ?? parseISO8601(cloud.uploadedAt)
-        guard let local else { return .upToDate(cloudDate: cloudDate) }
-        if let cloudSHA = cloud.hostBinarySHA256 {
-            if cloudSHA == local.hostBinarySHA256 {
-                return .upToDate(cloudDate: cloudDate)
-            }
-            if let cloudDate {
-                return local.modifiedAt.timeIntervalSince(cloudDate) > 2
-                    ? .localNewer(localDate: local.modifiedAt, cloudDate: cloudDate)
-                    : .cloudNewer(localDate: local.modifiedAt, cloudDate: cloudDate)
-            }
-            return .localNewer(localDate: local.modifiedAt, cloudDate: nil)
+        func unknown(_ reason: String) -> CloudAppSyncStatus { .unverified(reason: reason, cloudDate: cloudDate) }
+        func digest(_ value: String?) -> String? {
+            guard let s = value, s.utf8.count == 64,
+                  s.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) || (65...70).contains($0) })
+                  else { return nil }
+            return s.lowercased()
         }
-        // Fallback for older cloud archives uploaded before `hostBinarySHA256` existed.
-        guard let cloudDate else { return .upToDate(cloudDate: nil) }
-        let delta = local.modifiedAt.timeIntervalSince(cloudDate)
-        if delta > 120 { return .localNewer(localDate: local.modifiedAt, cloudDate: cloudDate) }
-        if delta < -120 { return .cloudNewer(localDate: local.modifiedAt, cloudDate: cloudDate) }
-        return .upToDate(cloudDate: cloudDate)
+        guard cloud.origin == .verified else { return unknown("unconfirmed_origin") }
+        guard let local else { return unknown("local_missing") }
+        guard let lh = digest(local.hostBinarySHA256), let ch = digest(cloud.hostBinarySHA256)
+              else { return unknown("host_digest_missing") }
+        let different = CloudAppSyncStatus.different(localDate: local.modifiedAt, cloudDate: cloudDate)
+        switch local.receiptState {
+        case .corrupt, .mismatch, .unsupportedSchema:
+            return unknown("local_receipt_invalid")
+        case .legacyMissing:
+            return lh == ch ? unknown("local_legacy") : different
+        case let .verified(version, value, scope):
+            guard local.receiptTitleID == cloud.titleID else { return unknown("title_mismatch") }
+            guard version == BuildReceipt.currentSchemaVersion, let localDigest = digest(value)
+                  else { return unknown("local_receipt_invalid") }
+            if let remoteSchema = cloud.receiptSchemaVersion, remoteSchema != version {
+                return unknown("receipt_schema_mismatch")
+            }
+            if lh != ch {
+                // Receipt contains the host digest. The same receipt with a different host is contradictory.
+                return digest(cloud.receiptSHA256) == localDigest ? unknown("host_receipt_disagreement") : different
+            }
+            let full = ["metadata_only", "metadata_only_host_refresh"]
+            guard cloud.receiptSchemaVersion == version, let remoteDigest = digest(cloud.receiptSHA256),
+                  let remoteScope = cloud.receiptCompleteness, full.contains(scope), full.contains(remoteScope)
+                  else { return unknown("incomplete_or_unknown_receipt") }
+            guard localDigest == remoteDigest else { return different }
+            guard scope == remoteScope else { return unknown("receipt_scope_disagreement") }
+            return .upToDate(cloudDate: cloudDate)
+        }
     }
 
     static func inspectAllApps(titleID: String) -> [CloudAppInfo] {
@@ -821,10 +911,13 @@ enum CloudAppStore {
         }
     }
 
-    static func uploadAppToAll(entry: LibraryEntry, providers: [CloudProvider], progress: ((Double?, String) -> Void)? = nil, completion: @escaping (Result<UploadResult, Error>) -> Void) {
+    static func uploadAppToAll(entry: LibraryEntry, providers: [CloudProvider],
+                               approvals: [CloudProvider: UploadApproval], progress: ((Double?, String) -> Void)? = nil, completion: @escaping (Result<UploadResult, Error>) -> Void) {
         DispatchQueue.global(qos: .userInitiated).async {
             do {
-                let providerNames = try uploadAppSync(entry: entry, preferredProviders: providers, progress: progress)
+                guard !providers.isEmpty, Set(providers) == Set(approvals.keys) else { throw StoreError.unavailable }
+                let providerNames = try uploadAppSync(entry: entry, preferredProviders: providers,
+                                                       approvals: approvals, progress: progress)
                 completion(.success(providerNames))
             } catch {
                 completion(.failure(error))
@@ -871,6 +964,7 @@ enum CloudAppStore {
         let result = replacingExisting
             ? renameat(dirFD, stage, dirFD, name)
             : renameatx_np(dirFD, stage, dirFD, name, UInt32(RENAME_EXCL))
+        if result != 0 && !replacingExisting && errno == EEXIST { throw StoreError.exists }
         guard result == 0 else { throw StoreError.io("cannot publish \(name)") }
     }
 
@@ -887,59 +981,184 @@ enum CloudAppStore {
         }
     }
 
+    // Both checks read the same open ZIP. Restrict extraction to one literal member and
+    // cap output independently of the uncompressed size declared by the archive.
+    private static func archivedMember(_ fd: Int32, member: String, limit: Int, consume: (Data) -> Void) throws {
+        let pattern = member.reduce(into: "") { result, c in
+            if "\\[]*?".contains(c) { result.append("\\") }
+            result.append(c)
+        }
+        func read(_ listing: Bool) throws {
+            guard lseek(fd, 0, SEEK_SET) == 0 else { throw StoreError.invalid }
+            let process = Process(), pipe = Pipe()
+            process.executableURL = URL(fileURLWithPath: listing ? "/usr/bin/zipinfo" : "/usr/bin/unzip")
+            process.environment = ["PATH": "/usr/bin:/bin", "LC_ALL": "en_US.UTF-8"]
+            process.arguments = [listing ? "-1" : "-p", "/dev/fd/0", pattern]
+            process.standardInput = FileHandle(fileDescriptor: fd, closeOnDealloc: false)
+            process.standardError = FileHandle.nullDevice
+            process.standardOutput = pipe
+            try process.run()
+            defer {
+                try? pipe.fileHandleForReading.close()
+                if process.isRunning { process.terminate() }
+                process.waitUntilExit()
+            }
+            var names = Data(), count = 0
+            while let block = try pipe.fileHandleForReading.read(upToCount: 65536), !block.isEmpty {
+                if isUploadCancelled() { throw StoreError.cancelled }
+                count += block.count
+                guard count <= (listing ? 4096 : limit) else { throw StoreError.invalid }
+                if listing { names.append(block) } else { consume(block) }
+            }
+            process.waitUntilExit()
+            guard process.terminationStatus == 0, count > 0 else { throw StoreError.invalid }
+            // zipinfo displays some UTF-8 bytes as '?' even after an exact literal match.
+            // The escaped pattern selects the full name. Check one result and the exact ASCII suffix.
+            if listing {
+                let suffix = member.drop(while: { $0 != "/" }) + "\n"
+                guard names.last == 10, !names.dropLast().contains(10),
+                      names.drop(while: { $0 != 47 }).elementsEqual(suffix.utf8) else { throw StoreError.invalid }
+            }
+        }
+        try read(true)
+        try read(false)
+    }
+
+    private struct UploadProof {
+        let sha256: String
+        let size: Int64
+        let parts: [Data]
+    }
+
+    // Derive the part proofs in the existing whole-ZIP pass. Never trust a stored part list.
+    private static func uploadProof(_ zip: URL, appName: String, titleID: String,
+                                    stamp: LocalBuildStamp?, chunk: Int64,
+                                    progress: (Double) -> Void) throws -> UploadProof {
+        let fd = open(zip.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        guard fd >= 0 else { throw StoreError.unavailable }
+        defer { close(fd) }
+        var first = stat(), last = stat()
+        guard fstat(fd, &first) == 0, first.st_mode & S_IFMT == S_IFREG,
+              first.st_size > 0, chunk > 0, (first.st_size - 1) / chunk < maxParts else { throw StoreError.invalid }
+        if case .verified(let schema, let digest, let scope) = stamp?.receiptState {
+            var receiptData = Data()
+            try archivedMember(fd, member: appName + "/" + BuildReceipt.relativePath, limit: 2 << 20) { receiptData.append($0) }
+            let receipt = try JSONDecoder().decode(BuildReceipt.self, from: receiptData)
+            let canonical = try BuildReceiptStore.encode(receipt)
+            guard receipt.schemaVersion == schema, receipt.completeness == scope, receipt.titleID == titleID,
+                  receipt.host.dmhostSHA256 == stamp?.hostBinarySHA256,
+                  SHA256.hash(data: canonical).map({ String(format: "%02x", $0) }).joined() == digest
+            else { throw StoreError.hashMismatch }
+            var host = SHA256()
+            try archivedMember(fd, member: appName + "/Contents/MacOS/dmhost", limit: 256 << 20) { host.update(data: $0) }
+            guard host.finalize().map({ String(format: "%02x", $0) }).joined() == stamp?.hostBinarySHA256
+            else { throw StoreError.hashMismatch }
+        }
+        var buffer = [UInt8](repeating: 0, count: 1024 * 1024)
+        var hash = SHA256(), parts = [Data](), offset: Int64 = 0, reported: Int64 = 0
+        while offset < first.st_size {
+            var segment = SHA256()
+            let end = offset + min(first.st_size - offset, chunk)
+            while offset < end {
+                if isUploadCancelled() { throw StoreError.cancelled }
+                let n = buffer.withUnsafeMutableBytes {
+                    pread(fd, $0.baseAddress, min($0.count, Int(end - offset)), offset)
+                }
+                if n < 0 && errno == EINTR { continue }
+                guard n > 0 else { throw StoreError.hashMismatch }
+                buffer.withUnsafeBytes {
+                    let block = UnsafeRawBufferPointer(rebasing: $0[..<n])
+                    hash.update(bufferPointer: block)
+                    segment.update(bufferPointer: block)
+                }
+                offset += Int64(n)
+                if offset - reported >= 4 << 20 || offset == first.st_size {
+                    reported = offset
+                    progress(Double(offset) / Double(first.st_size))
+                }
+            }
+            parts.append(Data(segment.finalize()))
+        }
+        guard fstat(fd, &last) == 0, first.st_size == last.st_size,
+              first.st_ctimespec.tv_sec == last.st_ctimespec.tv_sec,
+              first.st_ctimespec.tv_nsec == last.st_ctimespec.tv_nsec else { throw StoreError.hashMismatch }
+        return UploadProof(sha256: hash.finalize().map { String(format: "%02x", $0) }.joined(),
+                           size: offset, parts: parts)
+    }
+
+    // Detect later replacements without rereading all parts on every successful upload.
+    private static func samePart(_ a: stat, _ b: stat, afterRename: Bool = false) -> Bool {
+        a.st_dev == b.st_dev && a.st_ino == b.st_ino && a.st_size == b.st_size &&
+        a.st_mtimespec.tv_sec == b.st_mtimespec.tv_sec && a.st_mtimespec.tv_nsec == b.st_mtimespec.tv_nsec &&
+        (afterRename || (a.st_ctimespec.tv_sec == b.st_ctimespec.tv_sec && a.st_ctimespec.tv_nsec == b.st_ctimespec.tv_nsec))
+    }
+
     private static func writeArchivePart(
         sourceFD: Int32, dirFD: Int32, name: String, start: Int64, end: Int64,
-        replacingExisting: Bool, buffer: inout [UInt8]
-    ) throws {
+        replacingExisting: Bool, expected: Data, buffer: inout [UInt8]
+    ) throws -> stat {
+        var written = stat()
         try publishCloudFile(dirFD: dirFD, name: name, replacingExisting: replacingExisting) { fd in
+            var digest = SHA256()
             var offset = start
             while offset < end {
+                if isUploadCancelled() { throw StoreError.cancelled }
                 let n = buffer.withUnsafeMutableBytes {
                     pread(sourceFD, $0.baseAddress, Int(min(end - offset, Int64($0.count))), off_t(offset))
                 }
                 if n < 0 && errno == EINTR { continue }
                 guard n > 0 else { throw StoreError.io("read failed") }
-                try buffer.withUnsafeBytes { try writeAll(UnsafeRawBufferPointer(rebasing: $0[..<n]), to: fd) }
+                try buffer.withUnsafeBytes {
+                    let block = UnsafeRawBufferPointer(rebasing: $0[..<n])
+                    try writeAll(block, to: fd)
+                    digest.update(bufferPointer: block)
+                }
                 offset += Int64(n)
             }
+            guard Data(digest.finalize()) == expected,
+                  fstat(fd, &written) == 0, written.st_size == end - start else { throw StoreError.hashMismatch }
         }
+        let visible = try archiveFileStat(dirFD: dirFD, name: name)
+        guard samePart(written, visible, afterRename: true) else { throw StoreError.hashMismatch }
+        return visible
     }
 
-    private static func isPartAlreadyUploaded(dirFD: Int32, dirURL: URL, name: String,
-                                              sourceFD: Int32, start: Int64, expectedSize: Int64) -> Bool {
+    private static func checkedPart(dirFD: Int32, dirURL: URL?, name: String,
+                                    expected: Data, expectedSize: Int64) -> stat? {
         var st = stat()
         guard fstatat(dirFD, name, &st, AT_SYMLINK_NOFOLLOW) == 0,
               st.st_mode & S_IFMT == S_IFREG,
               Int64(st.st_size) == expectedSize else {
-            return false
+            return nil
         }
-        guard checkCloudUploadState(dirURL.appendingPathComponent(name)) == .uploaded else { return false }
-        let partFD = openat(dirFD, name, O_RDONLY | O_NOFOLLOW)
-        guard partFD >= 0 else { return false }
+        if let dirURL, checkCloudUploadState(dirURL.appendingPathComponent(name)) != .uploaded { return nil }
+        let partFD = openat(dirFD, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
+        guard partFD >= 0 else { return nil }
         defer { close(partFD) }
+        var opened = stat()
+        guard fstat(partFD, &opened) == 0, samePart(st, opened) else { return nil }
         var partHash = SHA256()
-        var srcHash = SHA256()
         var buf = [UInt8](repeating: 0, count: 256 * 1024)
         var offset: Int64 = 0
         while offset < expectedSize {
-            if isUploadCancelled() { return false }
+            if isUploadCancelled() { return nil }
             let want = Int(min(Int64(buf.count), expectedSize - offset))
             let n1 = buf.withUnsafeMutableBytes { pread(partFD, $0.baseAddress, want, off_t(offset)) }
-            guard n1 == want else { return false }
+            guard n1 == want else { return nil }
             partHash.update(data: buf[..<n1])
-            let n2 = buf.withUnsafeMutableBytes { pread(sourceFD, $0.baseAddress, want, off_t(start + offset)) }
-            guard n2 == want else { return false }
-            srcHash.update(data: buf[..<n2])
             offset += Int64(want)
         }
-        return !isUploadCancelled() && Data(partHash.finalize()) == Data(srcHash.finalize())
+        guard !isUploadCancelled(), Data(partHash.finalize()) == expected,
+              let current = try? archiveFileStat(dirFD: dirFD, name: name), samePart(st, current) else { return nil }
+        return current
     }
 
     private static func publishArchiveToTarget(
         _ target: (provider: CloudProvider, dir: URL, dirFD: Int32),
         stageZip: URL, titleID: String, archiveNames: [String], size: Int64, chunkSizeBytes: Int64,
-        metaData: Data, progress: (Int64, String) -> Void
+        previous: CloudAppInfo?, resuming: Bool, metaData: Data, partDigests: [Data], progress: (Int64, String) -> Void
     ) throws -> Bool {
+        guard partDigests.count == archiveNames.count else { throw StoreError.invalid }
         let providerName = target.provider.displayName
         let copyingStatus = L.t("Copying archive to \(providerName)…", "Копирование архива в \(providerName)…")
         progress(0, copyingStatus)
@@ -947,11 +1166,32 @@ enum CloudAppStore {
         guard sourceFD >= 0 else { throw StoreError.unavailable }
         defer { close(sourceFD) }
 
+        // A failed confirmation can leave the very same checkpoint live on this provider.
+        // Never retire its files on retry, even when the provider subsequently times out.
+        let published = Set(previous?.archiveFileNames ?? [])
+        guard published.isDisjoint(with: archiveNames) || previous?.archiveFileNames == archiveNames else {
+            throw StoreError.invalid
+        }
+        // A provider can temporarily hide the manifest after a lost acknowledgement.
+        // On resume, pre-existing parts may already be visible to another client.
+        var retained = published
+        if resuming {
+            for name in archiveNames where (try? archiveFileStat(dirFD: target.dirFD, name: name)) != nil {
+                retained.insert(name)
+            }
+        }
         var pendingFiles: [String] = []
+        func discard(_ name: String, sent: [String: stat]) {
+            guard !retained.contains(name), let before = sent[name],
+                  let after = try? archiveFileStat(dirFD: target.dirFD, name: name),
+                  before.st_dev == after.st_dev, before.st_ino == after.st_ino else { return }
+            _ = unlinkat(target.dirFD, name, 0)
+        }
+        var sent: [String: stat] = [:]
         var preserveOnExit = false
         defer {
             if !preserveOnExit {
-                for name in pendingFiles { _ = unlinkat(target.dirFD, name, 0) }
+                for name in pendingFiles { discard(name, sent: sent) }
             }
         }
 
@@ -991,8 +1231,19 @@ enum CloudAppStore {
                 let url = target.dir.appendingPathComponent(name)
 
                 // Resume: skip parts that are already confirmed uploaded with exact expected size AND SHA-256 match.
-                if isPartAlreadyUploaded(dirFD: target.dirFD, dirURL: target.dir, name: name,
-                                         sourceFD: sourceFD, start: start, expectedSize: partLen) {
+                let live = published.contains(name)
+                if let existing = checkedPart(dirFD: target.dirFD, dirURL: live ? nil : target.dir,
+                                              name: name, expected: partDigests[idx], expectedSize: partLen) {
+                    // Preserve identical, published bytes even if a provider has lost its acknowledgement.
+                    if live {
+                        switch waitForCloudUpload(url: url) {
+                        case .uploaded: break
+                        case .unconfirmed: allPartsConfirmed = false
+                        case .failed(let reason): throw StoreError.io(reason)
+                        case .uploading: throw StoreError.unavailable
+                        }
+                    }
+                    sent[name] = existing
                     confirmedCount += 1
                     confirmedBytes += partLen
                     resumedBytes += partLen
@@ -1005,9 +1256,10 @@ enum CloudAppStore {
                     continue
                 }
 
-                try writeArchivePart(
+                sent[name] = try writeArchivePart(
                     sourceFD: sourceFD, dirFD: target.dirFD, name: name,
-                    start: start, end: end, replacingExisting: true, buffer: &buffer
+                    start: start, end: end, replacingExisting: retained.contains(name) || previous != nil,
+                    expected: partDigests[idx], buffer: &buffer
                 )
                 pendingFiles.append(name)
                 inFlight.append(InFlightPart(
@@ -1047,16 +1299,16 @@ enum CloudAppStore {
                     if ProcessInfo.processInfo.systemUptime >= part.deadline {
                         if part.attempt < uploadConfirmAttempts {
                             part.attempt += 1
-                            try writeArchivePart(
+                            sent[part.name] = try writeArchivePart(
                                 sourceFD: sourceFD, dirFD: target.dirFD, name: part.name,
-                                start: part.start, end: part.end, replacingExisting: true, buffer: &buffer
+                                start: part.start, end: part.end, replacingExisting: true, expected: partDigests[part.index], buffer: &buffer
                             )
                             part.deadline = ProcessInfo.processInfo.systemUptime + uploadConfirmTimeoutPerPart
                             remaining.append(part)
                         } else {
                             // Timeout: keep already-confirmed parts in cloud so next run resumes cleanly.
                             preserveOnExit = true
-                            _ = unlinkat(target.dirFD, part.name, 0)
+                            discard(part.name, sent: sent)
                             throw StoreError.io(L.t(
                                 "Timed out uploading \(part.name) to \(providerName). Re-run Upload to resume.",
                                 "Истекло время отправки \(part.name) в \(providerName). Повторите выгрузку для продолжения."
@@ -1068,9 +1320,9 @@ enum CloudAppStore {
                 case .failed(let reason):
                     if part.attempt < uploadConfirmAttempts {
                         part.attempt += 1
-                        try writeArchivePart(
+                        sent[part.name] = try writeArchivePart(
                             sourceFD: sourceFD, dirFD: target.dirFD, name: part.name,
-                            start: part.start, end: part.end, replacingExisting: true, buffer: &buffer
+                            start: part.start, end: part.end, replacingExisting: true, expected: partDigests[part.index], buffer: &buffer
                         )
                         part.deadline = ProcessInfo.processInfo.systemUptime + uploadConfirmTimeoutPerPart
                         remaining.append(part)
@@ -1097,10 +1349,26 @@ enum CloudAppStore {
         }
 
         return try manifestLock.withLock {
-            for name in archiveNames { _ = try archiveFileStat(dirFD: target.dirFD, name: name) }
-            let previous = readManifest(dirFD: target.dirFD, dirURL: target.dir, titleID: titleID, provider: target.provider)
+            for (index, name) in archiveNames.enumerated() {
+                if isUploadCancelled() { throw StoreError.cancelled }
+                let part = try archiveFileStat(dirFD: target.dirFD, name: name)
+                guard let prior = sent[name],
+                      samePart(prior, part) || checkedPart(dirFD: target.dirFD, dirURL: nil, name: name,
+                          expected: partDigests[index], expectedSize: prior.st_size) != nil else { throw StoreError.hashMismatch }
+            }
             let manifestName = metaName(titleID: titleID)
-            try publishCloudFile(dirFD: target.dirFD, name: manifestName, replacingExisting: true) { fd in
+            // The archive may have appeared while the ZIP was being built. Never downgrade
+            // an exclusive publish to a replacing rename if the file system lacks RENAME_EXCL.
+            guard try RootIdentity.ofFD(target.dirFD) == RootIdentity.of(target.dir) else { throw StoreError.unavailable }
+            if let previous {
+                guard readManifest(dirFD: target.dirFD, dirURL: target.dir, titleID: titleID,
+                                   provider: target.provider) == previous else { throw StoreError.exists }
+            } else {
+                var placeholder = stat()
+                guard fstatat(target.dirFD, "." + manifestName + ".icloud", &placeholder, AT_SYMLINK_NOFOLLOW) != 0,
+                      errno == ENOENT else { throw StoreError.exists }
+            }
+            try publishCloudFile(dirFD: target.dirFD, name: manifestName, replacingExisting: previous != nil) { fd in
                 try metaData.withUnsafeBytes { try writeAll($0, to: fd) }
             }
             // Once the manifest is visible, the provider may deliver it at any time.
@@ -1201,7 +1469,7 @@ enum CloudAppStore {
 
     private static func publishArchiveViaRclone(
         binaryPath: String, remote: String, backendType: String, provider: CloudProvider, stageDir: URL, stageZip: URL,
-        titleID: String, size: Int64, chunkSizeBytes: Int64, manifest: [String: Any],
+        titleID: String, size: Int64, chunkSizeBytes: Int64, manifest: [String: Any], partDigests: [Data],
         progress: @escaping (Int64, String) -> Void
     ) throws -> Bool {
         // A retry can reuse its local ZIP, but it never republishes a generation that
@@ -1212,6 +1480,7 @@ enum CloudAppStore {
         guard partCount <= maxParts else { throw StoreError.invalid }
         let parts = partCount > 1 ? (1...Int(partCount)).map { partFileName(zipName: zipName, number: $0) } : []
         let archiveNames = parts.isEmpty ? [zipName] : parts
+        guard partDigests.count == archiveNames.count else { throw StoreError.invalid }
         var fields = manifest
         fields["zipFileName"] = zipName
         fields["parts"] = parts.isEmpty ? nil : parts
@@ -1233,10 +1502,12 @@ enum CloudAppStore {
         defer { close(sourceFD) }
 
         var buffer = [UInt8](repeating: 0, count: 1024 * 1024)
+        var staged: [stat] = []
         for (index, name) in archiveNames.enumerated() {
             let start = Int64(index) * chunkSizeBytes
             let end = start + min(chunkSizeBytes, size - start)
-            try writeArchivePart(sourceFD: sourceFD, dirFD: partsDirFD, name: name, start: start, end: end, replacingExisting: true, buffer: &buffer)
+            staged.append(try writeArchivePart(sourceFD: sourceFD, dirFD: partsDirFD, name: name, start: start, end: end,
+                                 replacingExisting: true, expected: partDigests[index], buffer: &buffer))
         }
         try RcloneCloudBackend.uploadFiles(
             binaryPath: binaryPath, sourceDir: partsStage, fileNames: archiveNames, remote: remote,
@@ -1250,6 +1521,11 @@ enum CloudAppStore {
         let previous = cleanupTarget.flatMap { _ in
             rcloneManifestData(binaryPath: binaryPath, remote: remote, name: manifestName)
         }.flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }
+        for (index, name) in archiveNames.enumerated() {
+            if isUploadCancelled() { throw StoreError.cancelled }
+            guard samePart(staged[index], try archiveFileStat(dirFD: partsDirFD, name: name))
+            else { throw StoreError.hashMismatch }
+        }
         try publishCloudFile(dirFD: partsDirFD, name: manifestName, replacingExisting: true) { fd in
             try metaData.withUnsafeBytes { try writeAll($0, to: fd) }
         }
@@ -1277,7 +1553,8 @@ enum CloudAppStore {
         return true
     }
 
-    static func uploadAppSync(entry: LibraryEntry, preferredProviders: [CloudProvider]? = nil, chunkSizeBytes: Int64 = CloudAppStore.chunkSizeBytes, progress: ((Double?, String) -> Void)? = nil) throws -> UploadResult {
+    static func uploadAppSync(entry: LibraryEntry, preferredProviders: [CloudProvider]? = nil,
+                              approvals: [CloudProvider: UploadApproval]? = nil, chunkSizeBytes: Int64 = CloudAppStore.chunkSizeBytes, progress: ((Double?, String) -> Void)? = nil) throws -> UploadResult {
         resetUploadCancel()
         let activity = ProcessInfo.processInfo.beginActivity(
             options: [.idleSystemSleepDisabled, .suddenTerminationDisabled, .automaticTerminationDisabled],
@@ -1294,13 +1571,37 @@ enum CloudAppStore {
         let namesLabel = targets.map(\.provider.displayName).joined(separator: " + ")
 
         // Prepare and pin all destination directories up front.
+        let transfer = RcloneCloudBackend.configuredTransfer()
+        var prior: [CloudProvider: CloudAppInfo] = [:]
         var openTargets: [(provider: CloudProvider, dir: URL, dirFD: Int32)] = []
         defer { for t in openTargets { close(t.dirFD) } }
         for t in targets {
+            var transport: [String] = []
+            if let transfer, RcloneCloudBackend.shouldUseRclone(for: t.provider, backendType: transfer.backendType) {
+                transport = [transfer.binaryPath, transfer.backendType, transfer.remote]
+            }
+            if let approvals {
+                guard let route = approvals[t.provider], route.path == t.dir.path, route.transport == transport,
+                      try RootIdentity.of(URL(fileURLWithPath: entry.path)) == route.source,
+                      try RootIdentity.of(URL(fileURLWithPath: route.anchorPath)) == route.anchor
+                else { throw StoreError.unavailable }
+            }
             try CloudGate.noLinks(t.dir.deletingLastPathComponent())
             try SecureStore.privateDir(t.dir)
             let fd = try openDirPinned(t.dir)
             openTargets.append((t.provider, t.dir, fd))
+            let existing = readManifest(dirFD: fd, dirURL: t.dir, titleID: tid, provider: t.provider)
+            if let route = approvals?[t.provider] {
+                guard route.previous == existing else { throw StoreError.exists }
+                if route.anchorPath == route.path {
+                    guard try RootIdentity.ofFD(fd) == route.anchor else { throw StoreError.unavailable }
+                }
+            }
+            // Direct remote copy has no conditional create. Only an explicitly approved
+            // update to an already visible destination may use this transport.
+            guard transport.isEmpty || (existing != nil && approvals?[t.provider]?.previous != nil)
+                else { throw StoreError.unavailable }
+            prior[t.provider] = existing
         }
 
         let appURL = URL(fileURLWithPath: entry.path)
@@ -1327,23 +1628,43 @@ enum CloudAppStore {
         let hashStart = archiveCap + 0.02
         let hashSpan = 0.10
 
-        var sha = ""
-        var size: Int64 = 0
+        let preStamp = localBuildStamp(forAppPath: appURL.path)
+        let snapHostSHA = preStamp?.hostBinarySHA256
+        let snapHostMod = preStamp.map { formatISO8601($0.modifiedAt) }
+        var proof: UploadProof?
+        var resuming = false
         var versionTag = ""
-        var reusedCheckpoint = false
+        var snapReceiptSchema: Int? = nil
+        var snapReceiptSHA: String? = nil
+        var snapReceiptComp: String? = nil
+        if case .verified(let rsv, let rsha, let rcomp) = preStamp?.receiptState {
+            snapReceiptSchema = rsv
+            snapReceiptSHA = rsha
+            snapReceiptComp = rcomp
+        }
+        func inspectZIP() throws -> UploadProof {
+            let result = try uploadProof(stageZip, appName: appURL.lastPathComponent, titleID: tid,
+                                         stamp: preStamp, chunk: chunkSizeBytes) { frac in
+                progress?(hashStart + hashSpan * frac, L.t("Verifying integrity (SHA-256)…", "Проверка целостности (SHA-256)…"))
+            }
+            guard try uploadSourceSignature(at: appURL) == sig else { throw StoreError.invalid }
+            return result
+        }
 
-        if let cpData = try? Data(contentsOf: checkpointURL),
+        if let cpData = try? readSmallRegular(dirFD: stageFD, dirURL: stageDir, name: "checkpoint.json"),
            let cp = try? JSONDecoder().decode(UploadCheckpoint.self, from: cpData),
-           cp.appSignature == sig, cp.chunkSizeBytes == chunkSizeBytes, cp.size > 0 {
+           cp.appSignature == sig, cp.chunkSizeBytes == chunkSizeBytes, cp.size > 0,
+           cp.versionTag.count == 12, cp.versionTag.allSatisfy(\.isHexDigit),
+           cp.hostBinarySHA256 == snapHostSHA, cp.hostModifiedAt == snapHostMod,
+           cp.receiptSchemaVersion == snapReceiptSchema, cp.receiptSHA256 == snapReceiptSHA,
+           cp.receiptCompleteness == snapReceiptComp {
             progress?(hashStart, L.t("Verifying integrity (SHA-256)…", "Проверка целостности (SHA-256)…"))
             do {
-                if try matchesUploadArchive(stageZip, expectedSHA256: cp.sha256, expectedSize: cp.size, progress: { frac in
-                    progress?(hashStart + hashSpan * frac, L.t("Verifying integrity (SHA-256)…", "Проверка целостности (SHA-256)…"))
-                }), try uploadSourceSignature(at: appURL) == sig {
-                    sha = cp.sha256
-                    size = cp.size
+                let checked = try inspectZIP()
+                if checked.sha256 == cp.sha256, checked.size == cp.size {
+                    proof = checked
                     versionTag = cp.versionTag
-                    reusedCheckpoint = true
+                    resuming = true
                     progress?(hashStart + hashSpan, L.t("Resuming previous upload for \(namesLabel)…", "Продолжение прошлой выгрузки в \(namesLabel)…"))
                 }
             } catch StoreError.cancelled {
@@ -1353,7 +1674,7 @@ enum CloudAppStore {
             }
         }
 
-        if !reusedCheckpoint {
+        if proof == nil {
             try? fm.removeItem(at: stageZip)
             try? fm.removeItem(at: checkpointURL)
             versionTag = String(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(12))
@@ -1382,22 +1703,21 @@ enum CloudAppStore {
             guard proc.terminationStatus == 0 else { throw StoreError.io("ditto failed") }
 
             progress?(hashStart, L.t("Verifying integrity (SHA-256)…", "Проверка целостности (SHA-256)…"))
-            let computed = try streamingSHA256(of: stageZip, onProgress: { frac in
-                progress?(hashStart + hashSpan * frac, L.t("Verifying integrity (SHA-256)…", "Проверка целостности (SHA-256)…"))
-            }, checkCancellation: true)
-            guard try uploadSourceSignature(at: appURL) == sig else {
-                throw StoreError.invalid
-            }
-            sha = computed.0
-            size = computed.1
-            guard size > 0 else { throw StoreError.invalid }
+            let checked = try inspectZIP()
+            proof = checked
 
-            let cp = UploadCheckpoint(appSignature: sig, versionTag: versionTag, sha256: sha, size: size, chunkSizeBytes: chunkSizeBytes)
+            let cp = UploadCheckpoint(
+                appSignature: sig, versionTag: versionTag, sha256: checked.sha256, size: checked.size, chunkSizeBytes: chunkSizeBytes,
+                hostBinarySHA256: snapHostSHA, hostModifiedAt: snapHostMod,
+                receiptSchemaVersion: snapReceiptSchema, receiptSHA256: snapReceiptSHA, receiptCompleteness: snapReceiptComp
+            )
             if let cpData = try? JSONEncoder().encode(cp) {
                 try? cpData.write(to: checkpointURL, options: .atomic)
             }
         }
 
+        guard let proof else { throw StoreError.invalid }
+        let sha = proof.sha256, size = proof.size
         let newZipName = "\(tid)-\(versionTag).zip"
         let partCount = (size - 1) / chunkSizeBytes + 1
         guard partCount <= maxParts else { throw StoreError.invalid }
@@ -1418,24 +1738,32 @@ enum CloudAppStore {
             "device": CloudSync.device
         ]
         if !parts.isEmpty { meta["parts"] = parts }
-        if let stamp = localBuildStamp(forAppPath: entry.path) {
-            meta["hostBinarySHA256"] = stamp.hostBinarySHA256
-            meta["hostModifiedAt"] = formatISO8601(stamp.modifiedAt)
+        if let hsha = snapHostSHA { meta["hostBinarySHA256"] = hsha }
+        if let hmod = snapHostMod { meta["hostModifiedAt"] = hmod }
+        if let rsv = snapReceiptSchema, let rsha = snapReceiptSHA {
+            meta["buildReceiptSchema"] = rsv
+            meta["buildReceiptSHA256"] = rsha
+            if let rcomp = snapReceiptComp { meta["buildReceiptCompleteness"] = rcomp }
         }
         let metaData = try authenticatedUploadManifest(meta)
 
         let copyStart = hashStart + hashSpan
         let copySpan = 0.96 - copyStart
         var confirmed = true
-        let transfer = RcloneCloudBackend.configuredTransfer()
 
         for (index, target) in openTargets.enumerated() {
             let delivered: Bool
+            let previous = prior[target.provider]
+            if let previous, !Set(previous.archiveFileNames).isDisjoint(with: archiveNames) {
+                guard previous.sha256 == sha, previous.sizeBytes == size else { throw StoreError.hashMismatch }
+            }
             if let transfer, RcloneCloudBackend.shouldUseRclone(for: target.provider, backendType: transfer.backendType) {
+                guard let previous, readManifest(dirFD: target.dirFD, dirURL: target.dir,
+                    titleID: tid, provider: target.provider) == previous else { throw StoreError.exists }
                 delivered = try publishArchiveViaRclone(
                     binaryPath: transfer.binaryPath, remote: transfer.remote, backendType: transfer.backendType,
                     provider: target.provider, stageDir: stageDir, stageZip: stageZip,
-                    titleID: tid, size: size, chunkSizeBytes: chunkSizeBytes, manifest: meta
+                    titleID: tid, size: size, chunkSizeBytes: chunkSizeBytes, manifest: meta, partDigests: proof.parts
                 ) { copied, status in
                     let fraction = (Double(index) + Double(copied) / Double(size)) / Double(openTargets.count)
                     progress?(copyStart + copySpan * fraction, status)
@@ -1443,7 +1771,8 @@ enum CloudAppStore {
             } else {
                 delivered = try publishArchiveToTarget(
                     target, stageZip: stageZip, titleID: tid, archiveNames: archiveNames,
-                    size: size, chunkSizeBytes: chunkSizeBytes, metaData: metaData
+                    size: size, chunkSizeBytes: chunkSizeBytes, previous: previous, resuming: resuming,
+                    metaData: metaData, partDigests: proof.parts
                 ) { copied, status in
                     let fraction = (Double(index) + Double(copied) / Double(size)) / Double(openTargets.count)
                     progress?(copyStart + copySpan * fraction, status)

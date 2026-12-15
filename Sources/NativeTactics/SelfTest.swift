@@ -3411,6 +3411,38 @@ enum SelfTest {
                 return false
             }() && !fm.fileExists(atPath: badMultiDest.path))
 
+            try partData[1].write(to: partURLs[1])
+            if let multiEntry = LibraryIndex.detect(multiApp.path) {
+                try LibraryIndex.add(multiApp.path)
+                let beforeID = try RootIdentity.of(multiApp)
+                var changedBeforeRead = false
+                let changedResult = awaitCloudAppURL { done in
+                    CloudAppStore.downloadApp(entry: multiEntry, destinationDir: multiDest, replaceExisting: true, progress: { frac, _ in
+                        if !changedBeforeRead, frac == 0.02 {
+                            do {
+                                try tamperedPart.write(to: partURLs[1], options: .atomic)
+                                changedBeforeRead = true
+                            } catch { return }
+                        }
+                    }, completion: done)
+                }
+                check("CloudAppStore replaceExisting preserves existing app when a part changes after selection", {
+                    if case .failure(CloudAppStore.StoreError.hashMismatch) = changedResult { return true }
+                    return false
+                }() && changedBeforeRead
+                  && (try? RootIdentity.of(multiApp)) == beforeID
+                  && (try? Data(contentsOf: multiApp.appendingPathComponent("Contents/MacOS/NativeTactics"))) == Data([0xCA, 0xFE]))
+                try partData[1].write(to: partURLs[1], options: .atomic)
+                let retryRes = awaitCloudAppURL { done in
+                    CloudAppStore.downloadApp(entry: multiEntry, destinationDir: multiDest, replaceExisting: true, completion: done)
+                }
+                check("CloudAppStore replaceExisting succeeds on retry after part restoration",
+                      (try? retryRes.get().path) == multiApp.path
+                      && (try? Data(contentsOf: multiApp.appendingPathComponent("Contents/MacOS/NativeTactics"))) == Data([0xCA, 0xFE]))
+            } else {
+                check("CloudAppStore can identify the restored multipart test app", false)
+            }
+
             try fm.removeItem(at: partURLs[1])
             let diagnosis = CloudAppStore.diagnoseMissingArchive(titleID: tid)
             check("CloudAppStore hides a multipart archive and identifies the missing part",
@@ -3933,22 +3965,29 @@ enum SelfTest {
                 bundleID: "org.nxnative.010067300059a000", engine: "nxnative", sizeBytes: 100, sha256: shaA,
                 uploadedAt: CloudAppStore.formatISO8601(tOld), device: "Mac", provider: .googleDrive,
                 providerName: "Google Drive", archivePath: "/tmp/demo.zip",
-                hostBinarySHA256: shaA, hostModifiedAt: CloudAppStore.formatISO8601(tOld)
+                hostBinarySHA256: shaA, hostModifiedAt: CloudAppStore.formatISO8601(tOld), origin: .verified
             )
-            check("CloudAppStore.compare same host SHA is upToDate",
-                  !CloudAppStore.compare(local: LocalBuildStamp(hostBinarySHA256: shaA, modifiedAt: tNew), cloud: baseCloud).isOutdatedCloud &&
-                  !CloudAppStore.compare(local: LocalBuildStamp(hostBinarySHA256: shaA, modifiedAt: tNew), cloud: baseCloud).isNewerInCloud)
-            check("CloudAppStore.compare different host SHA + newer local is localNewer",
-                  CloudAppStore.compare(local: LocalBuildStamp(hostBinarySHA256: shaB, modifiedAt: tNew), cloud: baseCloud).isOutdatedCloud)
-            var newerCloud = baseCloud
-            newerCloud.hostModifiedAt = CloudAppStore.formatISO8601(tNew)
-            check("CloudAppStore.compare different host SHA + newer cloud is cloudNewer",
-                  CloudAppStore.compare(local: LocalBuildStamp(hostBinarySHA256: shaB, modifiedAt: tOld), cloud: newerCloud).isNewerInCloud)
+            var receiptCloud = baseCloud
+            receiptCloud.receiptSchemaVersion = BuildReceipt.currentSchemaVersion
+            receiptCloud.receiptSHA256 = shaA
+            receiptCloud.receiptCompleteness = "metadata_only"
+            let verifiedLocalA = LocalBuildStamp(hostBinarySHA256: shaA, modifiedAt: tNew,
+                                                 receiptState: .verified(schemaVersion: BuildReceipt.currentSchemaVersion, sha256: shaA, completeness: "metadata_only"),
+                                                 receiptTitleID: baseCloud.titleID)
+            let verifiedLocalB = LocalBuildStamp(hostBinarySHA256: shaA, modifiedAt: tNew,
+                                                 receiptState: .verified(schemaVersion: BuildReceipt.currentSchemaVersion, sha256: shaB, completeness: "metadata_only"),
+                                                 receiptTitleID: baseCloud.titleID)
+            check("CloudAppStore.compare matching verified BuildReceipt is upToDate",
+                  CloudAppStore.compare(local: verifiedLocalA, cloud: receiptCloud) == .upToDate(cloudDate: tOld))
+            check("CloudAppStore.compare same host SHA + different BuildReceipt is different",
+                  CloudAppStore.compare(local: verifiedLocalB, cloud: receiptCloud).isDifferent)
+            check("CloudAppStore.compare different host SHA without guessing direction is different",
+                  CloudAppStore.compare(local: LocalBuildStamp(hostBinarySHA256: shaB, modifiedAt: tNew), cloud: baseCloud).isDifferent)
             var legacyCloud = baseCloud
             legacyCloud.hostBinarySHA256 = nil
             legacyCloud.hostModifiedAt = nil
-            check("CloudAppStore.compare legacy manifest without host SHA uses uploadedAt",
-                  CloudAppStore.compare(local: LocalBuildStamp(hostBinarySHA256: shaB, modifiedAt: tNew), cloud: legacyCloud).isOutdatedCloud)
+            check("CloudAppStore.compare legacy manifest without receipt is unverified",
+                  CloudAppStore.compare(local: LocalBuildStamp(hostBinarySHA256: shaB, modifiedAt: tNew), cloud: legacyCloud).isUnverified)
 
             // AppUpdater: SemVer comparison, GitHub release parsing, and What's New trigger
             check("AppUpdater.isNewer handles patch/minor/v-prefix",

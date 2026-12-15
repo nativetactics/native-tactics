@@ -38,6 +38,32 @@ struct EngineKitStore: Sendable {
     let base: URL
     let trust: EngineKit.Trust
     let bundledLayer: URL?
+    // Paired with scripts/engine_kit_lock.json by testBundledSequenceMatchesReviewedLayer.
+    static let bundledSequence = 2026121505
+    private let minimumSequence: Int
+
+    init(base: URL, trust: EngineKit.Trust, bundledLayer: URL?, minimumSequence: Int = Self.bundledSequence) {
+        self.base = base
+        self.trust = trust
+        self.bundledLayer = bundledLayer
+        self.minimumSequence = minimumSequence
+    }
+
+    enum ChannelStatus { case noUpdate, current, available }
+
+    /// Only evaluate a verified feed item for a new installation. Previously selected
+    /// kits and explicit rollback still use their original signed manifests.
+    func channelStatus(_ release: EngineKit.Signed, expected: Selection) throws -> ChannelStatus {
+        if release.kit.sequence < expected.highest { return .noUpdate }
+        try expected.accepts(release) // A reused number with a different payload is still an error.
+        if release.kit.sequence < minimumSequence { return .noUpdate }
+        return release.id == expected.active ? .current : .available
+    }
+
+    private func requireInstallable(_ release: EngineKit.Signed, expected: Selection) throws {
+        guard try channelStatus(release, expected: expected) != .noUpdate else { throw Failure.olderRelease }
+    }
+
     private var fm: FileManager { .default }
     private var record: URL { base.appendingPathComponent("engine-selection.json") }
     private var versions: URL { base.appendingPathComponent("Kits", isDirectory: true) }
@@ -171,7 +197,7 @@ struct EngineKitStore: Sendable {
                   progress: @escaping (Double) -> Void) async throws -> URL {
         let item = try trust.verify(release.envelope)
         guard item == release, try selection() == expected, activateIf() else { throw Failure.changed }
-        try expected.accepts(item)
+        try requireInstallable(item, expected: expected)
         let request = URLRequest(url: item.kit.archiveURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 180)
         let (temp, response) = try await URLSession.shared.download(for: request)
         defer { try? fm.removeItem(at: temp) }
@@ -188,7 +214,7 @@ struct EngineKitStore: Sendable {
             guard try selection() == expected, activateIf() else { throw Failure.changed }
             let item = try trust.verify(release.envelope)
             guard item == release else { throw Failure.invalidSignature }
-            try expected.accepts(item)
+            try requireInstallable(item, expected: expected)
             let kit = item.kit
             guard try EngineKit.fingerprint(archive, size: kit.archiveBytes) == kit.archiveSHA256 else { throw Failure.archive }
             progress(0.53)

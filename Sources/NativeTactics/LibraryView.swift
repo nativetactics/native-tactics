@@ -264,7 +264,7 @@ struct LibraryShelf: View {
             Button(L.t("Cancel", "Отмена"), role: .cancel) { store.confirmUploadEntry = nil }
         } message: {
             Text(L.t("\(store.confirmUploadSizeText) will be copied to \(store.confirmUploadProviderName) (Native Tactics/Apps).\n\nA built app contains copyrighted game files. Cloud providers may scan uploads, and storing them can put your cloud account at risk. Save sync does not need this.",
-                     "\(store.confirmUploadSizeText) будет скопировано в \(store.confirmUploadProviderName) (Native Tactics/Apps).\n\nСобранное приложение содержит файлы игры, защищённые авторским правом. Облачные сервисы могут проверять загрузки, и хранение таких файлов может поставить под угрозу ваш облачный аккаунт. Для синхронизации сейвов это не нужно."))
+                     "\(store.confirmUploadSizeText) будет скопировано в \(store.confirmUploadProviderName) (Native Tactics/Apps).\n\nСобранное приложение содержит файлы игры, защищённые авторским правом. Облачные сервисы могут проверять загрузки, и хранение таких файлов может поставить под угрозу ваш облачный аккаунт. Для синхронизации сейвов это не нужно.") + store.confirmUploadNote)
         }
         .confirmationDialog(
             L.t("Remove «\(store.confirmDeleteCloudAppEntry?.title ?? "")» from \(store.confirmDeleteCloudAppProviderName)?",
@@ -289,11 +289,11 @@ struct LibraryShelf: View {
                      "Удалит только .zip-архив в \(store.confirmDeleteCloudAppProviderName) (Native Tactics/Apps). Локальные установки и другие облака сохраняются."))
         }
         .confirmationDialog(
-            L.t("Upload \(store.confirmBatchEntries.count) games to \(store.confirmBatchProviderName)?",
-                "Выгрузить \(store.confirmBatchEntries.count) игр в \(store.confirmBatchProviderName)?"),
+            L.t("Upload \(store.confirmBatchUploads.count) games to \(store.confirmBatchProviderName)?",
+                "Выгрузить \(store.confirmBatchUploads.count) игр в \(store.confirmBatchProviderName)?"),
             isPresented: Binding(
-                get: { !store.confirmBatchEntries.isEmpty },
-                set: { if !$0 { store.confirmBatchEntries = [] } }
+                get: { !store.confirmBatchUploads.isEmpty },
+                set: { if !$0 { store.confirmBatchUploads = [] } }
             ),
             titleVisibility: .visible
         ) {
@@ -302,8 +302,11 @@ struct LibraryShelf: View {
             }
             Button(L.t("Cancel", "Отмена"), role: .cancel) {}
         } message: {
-            let names = store.confirmBatchEntries.prefix(5).map(\.title).joined(separator: ", ")
-            let extra = store.confirmBatchEntries.count > 5 ? " +\(store.confirmBatchEntries.count - 5)" : ""
+            let destinations = store.confirmBatchUploads.map { job in
+                job.entry.title + " → " + (job.batchTargets ?? []).map { $0.provider.displayName }.joined(separator: " + ")
+            }
+            let names = destinations.first ?? ""
+            let extra = destinations.dropFirst().map { "\n" + $0 }.joined()
             Text(L.t("Games will be archived and uploaded one by one: \(names)\(extra). You can keep playing while they upload.\n\nBuilt apps contain copyrighted game files. Cloud providers may scan uploads, and storing them can put your cloud account at risk. Save sync does not need this.",
                      "Игры будут архивироваться и выгружаться по очереди: \(names)\(extra). Во время выгрузки можно играть.\n\nСобранные приложения содержат файлы игр, защищённые авторским правом. Облачные сервисы могут проверять загрузки, и хранение таких файлов может поставить под угрозу ваш облачный аккаунт. Для синхронизации сейвов это не нужно."))
         }
@@ -520,6 +523,12 @@ struct LibraryShelf: View {
                             : L.t("Cloud archive outdated", "Облако устарело")
                         Text(label)
                             .font(.caption2).foregroundStyle(.orange).lineLimit(1)
+                    } else if let diff = cache?.differentCloudProviders, !diff.isEmpty {
+                        let label = (diff.count == 1 && cloudApps.count > 1)
+                            ? L.t("Differs from \(diff[0].displayName)", "Отличается от \(diff[0].displayName)")
+                            : L.t("Differs from cloud", "Отличается от облака")
+                        Text(label)
+                            .font(.caption2).foregroundStyle(.orange).lineLimit(1)
                     } else if let pt = LibraryEntry.formatPlayTime(entry.playTimeSeconds) {
                         Text(pt)
                             .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
@@ -563,16 +572,22 @@ struct LibraryShelf: View {
                         let statuses = cache?.cloudStatusByProvider ?? [:]
                         let hasNewer = cache?.hasNewerInCloud == true
                         let hasOutdated = cache?.hasOutdatedCloud == true
+                        let hasDiff = cache?.hasDifferentCloud == true
+                        let hasUnverified = cache?.hasUnverifiedCloud == true
                         let iconName = hasNewer ? "icloud.and.arrow.down.fill"
-                            : (hasOutdated ? "exclamationmark.icloud.fill"
-                               : (!uploadedProviders.isEmpty ? "checkmark.icloud.fill" : "icloud"))
+                            : ((hasOutdated || hasDiff) ? "exclamationmark.icloud.fill"
+                               : (hasUnverified ? "questionmark.circle"
+                                  : (!uploadedProviders.isEmpty ? "checkmark.icloud.fill" : "icloud")))
                         let iconColor: Color = hasNewer ? .blue
-                            : (hasOutdated ? .orange
-                               : (!uploadedProviders.isEmpty ? .green : .secondary))
+                            : ((hasOutdated || hasDiff) ? .orange
+                               : (hasUnverified ? .secondary
+                                  : (!uploadedProviders.isEmpty ? .green : .secondary)))
                         let iconHelp = hasNewer ? L.t("A newer build is in the cloud", "В облаке есть более новая сборка")
                             : (hasOutdated ? L.t("Cloud archive is older than this Mac", "Архив в облаке старше сборки на этом Mac")
-                               : (!uploadedProviders.isEmpty ? L.t("Cloud archive is up to date", "Облачный архив актуален")
-                                  : L.t("Cloud archive", "Облачный архив")))
+                               : (hasDiff ? L.t("Local build differs from cloud archive", "Локальная сборка отличается от архива в облаке")
+                                  : (hasUnverified ? L.t("Cloud archive could not be verified against local build", "Не удалось сверить состав сборки с облачным архивом")
+                                     : (!uploadedProviders.isEmpty ? L.t("Cloud archive matches build receipt", "Облачный архив совпадает по квитанции сборки")
+                                        : L.t("Cloud archive", "Облачный архив")))))
                         Menu {
                             cloudMenuContent(entry: entry, cloudApps: cloudApps, statuses: statuses)
                         } label: {
@@ -777,16 +792,20 @@ struct LibraryShelf: View {
         }
         ForEach(providers, id: \.self) { p in
             if let info = cloudApps.first(where: { $0.provider == p }) {
-                let status = statuses[p] ?? .upToDate(cloudDate: CloudAppStore.parseISO8601(info.hostModifiedAt) ?? CloudAppStore.parseISO8601(info.uploadedAt))
+                let status = statuses[p] ?? .unverified(reason: "status_missing", cloudDate: CloudAppStore.parseISO8601(info.hostModifiedAt) ?? CloudAppStore.parseISO8601(info.uploadedAt))
                 let dateSuffix = shortDate(status.cloudDate).map { " (\($0))" } ?? ""
                 let menuTitle: String = {
                     switch status {
                     case .upToDate:
-                        return "\(p.displayName) · " + L.t("up to date", "актуальна") + dateSuffix
+                        return "\(p.displayName) · " + L.t("receipt matches", "состав совпадает") + dateSuffix
                     case .localNewer:
                         return "\(p.displayName) · " + L.t("outdated", "устарело") + dateSuffix
                     case .cloudNewer:
                         return "\(p.displayName) · " + L.t("newer", "новее") + dateSuffix
+                    case .different:
+                        return "\(p.displayName) · " + L.t("different build", "другая сборка") + dateSuffix
+                    case .unverified:
+                        return "\(p.displayName) · " + L.t("unverified", "не сверено") + dateSuffix
                     }
                 }()
                 let menuIcon: String = {
@@ -794,14 +813,19 @@ struct LibraryShelf: View {
                     case .upToDate: return "checkmark.circle.fill"
                     case .localNewer: return "exclamationmark.circle.fill"
                     case .cloudNewer: return "arrow.down.circle.fill"
+                    case .different: return "arrow.left.arrow.right.circle.fill"
+                    case .unverified: return "questionmark.circle"
                     }
                 }()
                 Menu {
-                    if status.isNewerInCloud {
+                    if status.isNewerInCloud || status.isDifferent {
                         Button {
                             store.downloadFromCloud(entry, provider: p, replaceExisting: true)
                         } label: {
-                            Label(L.t("Download update…", "Скачать обновление…"), systemImage: "icloud.and.arrow.down")
+                            Label(status.isNewerInCloud
+                                  ? L.t("Download update…", "Скачать обновление…")
+                                  : L.t("Replace with cloud archive…", "Заменить архивом из облака…"),
+                                  systemImage: "icloud.and.arrow.down")
                         }
                     }
                     Button {

@@ -477,23 +477,6 @@
         }
       }
     },
-    "All local games are already up to date in the cloud.": {
-      "comment": "Library.swift",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "All local games are already up to date in the cloud."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Все локальные игры уже актуальны в облаке."
-          }
-        }
-      }
-    },
     "An app with this name already exists at the destination.": {
       "comment": "CloudAppStore.swift",
       "localizations": {
@@ -2144,7 +2127,7 @@
       }
     },
     "Cloud": {
-      "comment": "Library.swift, LibraryView.swift",
+      "comment": "LibraryView.swift",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -2262,6 +2245,23 @@
         }
       }
     },
+    "Cloud archive could not be verified against local build": {
+      "comment": "LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cloud archive could not be verified against local build"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось сверить состав сборки с облачным архивом"
+          }
+        }
+      }
+    },
     "Cloud archive is older than this Mac": {
       "comment": "LibraryView.swift",
       "localizations": {
@@ -2279,19 +2279,19 @@
         }
       }
     },
-    "Cloud archive is up to date": {
+    "Cloud archive matches build receipt": {
       "comment": "LibraryView.swift",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cloud archive is up to date"
+            "value": "Cloud archive matches build receipt"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Облачный архив актуален"
+            "value": "Облачный архив совпадает по квитанции сборки"
           }
         }
       }
@@ -3142,6 +3142,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Другой Build ID"
+          }
+        }
+      }
+    },
+    "Differs from cloud": {
+      "comment": "LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Differs from cloud"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отличается от облака"
           }
         }
       }
@@ -5458,6 +5475,23 @@
         }
       }
     },
+    "Local build differs from cloud archive": {
+      "comment": "LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Local build differs from cloud archive"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Локальная сборка отличается от архива в облаке"
+          }
+        }
+      }
+    },
     "Local prod.keys are not set up; nothing to export.": {
       "comment": "SetupVault.swift",
       "localizations": {
@@ -6597,6 +6631,23 @@
         }
       }
     },
+    "No newer engine kit is available.": {
+      "comment": "EngineInstaller.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No newer engine kit is available."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Новых комплектов движка пока нет."
+          }
+        }
+      }
+    },
     "No relevant host, profile, or shader changes since this app was built. Rebuilding is not needed.": {
       "comment": "EngineUpdateChecker.swift",
       "localizations": {
@@ -7698,6 +7749,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Заменить локальные ключи и прошивку?"
+          }
+        }
+      }
+    },
+    "Replace with cloud archive…": {
+      "comment": "LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Replace with cloud archive…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Заменить архивом из облака…"
           }
         }
       }
@@ -10728,6 +10796,23 @@
         }
       }
     },
+    "different build": {
+      "comment": "LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "different build"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "другая сборка"
+          }
+        }
+      }
+    },
     "drive": {
       "comment": "LibraryView.swift",
       "localizations": {
@@ -11561,6 +11646,23 @@
         }
       }
     },
+    "receipt matches": {
+      "comment": "LibraryView.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "receipt matches"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "состав совпадает"
+          }
+        }
+      }
+    },
     "set up keys first (--setup-keys prod.keys)": {
       "comment": "CLI.swift",
       "localizations": {
@@ -11867,19 +11969,19 @@
         }
       }
     },
-    "up to date": {
+    "unverified": {
       "comment": "LibraryView.swift",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "up to date"
+            "value": "unverified"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "актуальна"
+            "value": "не сверено"
           }
         }
       }

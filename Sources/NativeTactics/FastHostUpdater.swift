@@ -447,6 +447,13 @@ pack_app.build_launcher(Path(sys.argv[2]), sys.argv[3], xcrun("--find", "clang")
                         throw BuildError.message(L.t("The installed shader bank does not match the engine. Use a full rebuild.",
                                                      "Установленный банк шейдеров не совпадает с движком. Пересоберите игру."))
                     }
+                    // Validate prior evidence while the original signed host is still present.
+                    let context=BuildReceiptEngineContext(
+                        upstreamSHA:snapshot.revision,
+                        engineKitID:EngineKitStore.kitID(for:source.repo.deletingLastPathComponent(),base:EngineLocator.baseRoot),
+                        patchRecipe:snapshot.patchRecipe,hostProfileSHA256:profileDigest,engineRoot:buildRoot,
+                        programIDsByIndex:try BuildReceiptStore.profileIDs(root:buildRoot,titleID:titleID))
+                    let previous=try BuildReceiptStore.previous(in:candidate,ids:context.programIDsByIndex)
                     let dstHost = candidate.appendingPathComponent("Contents/MacOS/dmhost")
                     let dstLauncher = candidate.appendingPathComponent("Contents/MacOS/nxnative")
                     for (src, dst) in [(builtHost, dstHost), (stageLauncher, dstLauncher)] {
@@ -460,15 +467,7 @@ pack_app.build_launcher(Path(sys.argv[2]), sys.argv[3], xcrun("--find", "clang")
                     try EngineBuildProvenance.record(snapshot, in: candidate, fullBuild: false)
                     AppleDoubleCleaner.strip(in: candidate)
                     let codesign = "/usr/bin/codesign"
-                    let verification = [
-                        [codesign, "--force", "--sign", "-", dstHost.path],
-                        [codesign, "--force", "--sign", "-", dstLauncher.path],
-                        [codesign, "--force", "--sign", "-", candidate.path],
-                        [codesign, "--verify", "--deep", "--strict", candidate.path],
-                        [dstLauncher.path, "--check"],
-                        [dstHost.path, "--check-tables"],
-                    ]
-                    for step in verification {
+                    func runStep(_ step:[String]) throws {
                         let code = Sh.run(step, onLine: stepLog)
                         guard code == 0 else {
                             let name = URL(fileURLWithPath: step[0]).lastPathComponent
@@ -477,6 +476,19 @@ pack_app.build_launcher(Path(sys.argv[2]), sys.argv[3], xcrun("--find", "clang")
                                 "Тестовая копия обновления не прошла проверку \(name) (код \(code)).")])
                         }
                     }
+                    for step in [
+                        [codesign, "--force", "--sign", "-", dstHost.path],
+                        [codesign, "--force", "--sign", "-", dstLauncher.path],
+                    ] { try runStep(step) }
+                    // The launcher is the main executable. The outer seal changes its hash.
+                    // Only persist the secondary host's digest, after the inner signatures.
+                    try BuildReceiptStore.updateForFastHost(app:candidate,hostEngine:context,prior:previous)
+                    for step in [
+                        [codesign, "--force", "--sign", "-", candidate.path],
+                        [codesign, "--verify", "--deep", "--strict", candidate.path],
+                        [dstLauncher.path, "--check"],
+                        [dstHost.path, "--check-tables"],
+                    ] { try runStep(step) }
                 }
             } catch {
                 Task { @MainActor in

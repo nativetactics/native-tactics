@@ -1,5 +1,6 @@
 import Foundation
 import AppKit
+import Darwin
 import ImageIO
 import CoreServices
 import UniformTypeIdentifiers
@@ -503,6 +504,7 @@ struct LibraryCardCache: Equatable {
     var isCloudOnly: Bool = false
     var cloudApp: CloudAppInfo? = nil
     var cloudApps: [CloudAppInfo] = []
+    var cloudBatchTargets: [BatchCloudTarget] = []
     var cloudStatusByProvider: [CloudProvider: CloudAppSyncStatus] = [:]
     var engineUpdate: EngineUpdateReport? = nil
     var romfsOverlayState: RomfsOverlayState = .empty
@@ -521,6 +523,18 @@ struct LibraryCardCache: Equatable {
     }
     var newerCloudProviders: [CloudProvider] {
         cloudApps.map(\.provider).filter { cloudStatusByProvider[$0]?.isNewerInCloud == true }
+    }
+    var hasDifferentCloud: Bool {
+        cloudStatusByProvider.values.contains { $0.isDifferent }
+    }
+    var hasUnverifiedCloud: Bool {
+        cloudApps.contains { app in
+            guard let st = cloudStatusByProvider[app.provider] else { return true }
+            return st.isUnverified
+        }
+    }
+    var differentCloudProviders: [CloudProvider] {
+        cloudApps.map(\.provider).filter { cloudStatusByProvider[$0]?.isDifferent == true }
     }
 }
 
@@ -634,10 +648,114 @@ enum LibrarySortOrder: String, CaseIterable, Identifiable {
     }
 }
 
+/// Evidence of an unused title in a readable File Provider directory, never inferred
+/// from the absence of a parsed manifest. Recheck these identities at dispatch.
+struct BatchCloudTarget: Equatable {
+    struct Root: Equatable {
+        let path: String
+        let identity: RootIdentity
+    }
+    struct Listing {
+        let provider: CloudProvider
+        let roots: [Root]
+        let names: [String]
+    }
+    let provider: CloudProvider
+    let roots: [Root]
+    let source: RootIdentity
+    let titleID: String
+
+    var approval: CloudAppStore.UploadApproval? {
+        guard let root = roots.first else { return nil }
+        return .init(path: root.path, anchorPath: root.path, anchor: root.identity,
+                     source: source, transport: [], previous: nil)
+    }
+
+    static func scan() -> [Listing] {
+        // A separate rclone remote is not represented by the local directory listing.
+        guard RcloneCloudBackend.configuredRemote() == nil else { return [] }
+        let dirs = CloudSync.appsDirectories()
+        return CloudProvider.allCases.compactMap { provider in
+            let paths = dirs.filter { $0.provider == provider }.map(\.dir)
+            guard paths.first?.lastPathComponent == "Apps" else { return nil }
+            var roots: [Root] = []
+            var names: [String] = []
+            do {
+                for url in paths { // Include any legacy sibling exposed by appsDirectories().
+                    try CloudGate.noLinks(url)
+                    let identity = try RootIdentity.of(url)
+                    let files = try FileManager.default.contentsOfDirectory(atPath: url.path)
+                    guard try RootIdentity.of(url) == identity else { return nil }
+                    roots.append(Root(path: url.path, identity: identity))
+                    names += files.map { $0.uppercased() }
+                }
+            } catch { return nil }
+            return Listing(provider: provider, roots: roots, names: names)
+        }
+    }
+
+    static func vacant(for entry: LibraryEntry, in snapshot: [Listing]) -> [Self] {
+        guard !entry.hidden, let tid = entry.titleID?.uppercased(), CloudGate.title(tid),
+              !snapshot.isEmpty, let source = try? RootIdentity.of(entry.url) else { return [] }
+        return snapshot.compactMap { item in
+            // Icons are shared separately. Include malformed manifests, parts and placeholders.
+            guard !item.names.contains(where: {
+                $0.contains(tid) && $0 != "\(tid).ICON.PNG" && $0 != ".\(tid).ICON.PNG.ICLOUD"
+            }) else { return nil }
+            return Self(provider: item.provider, roots: item.roots, source: source, titleID: tid)
+        }
+    }
+}
+
+/// Bind an explicit upload to the routes shown in its confirmation dialog.
+struct IndividualCloudTarget: Equatable {
+    let provider: CloudProvider
+    let path: String
+    let anchor: BatchCloudTarget.Root
+    let source: RootIdentity
+    let archives: [CloudAppInfo]
+    let transport: [String]
+
+    var approval: CloudAppStore.UploadApproval {
+        let current = archives.first { URL(fileURLWithPath: $0.archivePath).deletingLastPathComponent().path == path }
+        return .init(path: path, anchorPath: anchor.path, anchor: anchor.identity,
+                     source: source, transport: transport, previous: current)
+    }
+
+    static func scan(for entry: LibraryEntry) -> [Self] {
+        guard let tid = entry.titleID?.uppercased(), CloudGate.title(tid),
+              let source = try? RootIdentity.of(entry.url) else { return [] }
+        let dirs = CloudSync.appsDirectories()
+        let archives = CloudAppStore.inspectAllApps(titleID: tid)
+        let transfer = RcloneCloudBackend.configuredTransfer()
+        var seen = Set<CloudProvider>()
+        return dirs.compactMap { provider, dir in
+            // uploadTargets uses only the first directory of each provider.
+            guard seen.insert(provider).inserted else { return nil }
+            // A first upload can create Apps. Pin the nearest existing parent in that case.
+            var anchor = dir
+            var st = stat()
+            while lstat(anchor.path, &st) != 0 {
+                guard errno == ENOENT, anchor.path != "/" else { return nil }
+                anchor.deleteLastPathComponent()
+            }
+            guard anchor.path != "/", (try? CloudGate.noLinks(dir)) != nil,
+                  let id = try? RootIdentity.of(anchor) else { return nil }
+            var transport: [String] = []
+            if let t = transfer, RcloneCloudBackend.shouldUseRclone(for: provider, backendType: t.backendType) {
+                transport = [t.binaryPath, t.backendType, t.remote]
+            }
+            return Self(provider: provider, path: dir.path,
+                        anchor: .init(path: anchor.path, identity: id), source: source,
+                        archives: archives.filter { $0.provider == provider }, transport: transport)
+        }
+    }
+}
+
 struct QueuedCloudUpload {
     let entry: LibraryEntry
-    let provider: CloudProvider?
-    let allProviders: Bool
+    var batchTargets: [BatchCloudTarget]? = nil
+    var individualTargets: [IndividualCloudTarget] = []
 }
 
 /// Isolated progress state for active cloud pack/upload/download so high-frequency ticks
@@ -702,14 +820,14 @@ final class LibraryStore: ObservableObject {
     @Published var cloudBatchFailed: Int = 0
     private var cloudBatchPending = 0
     @Published var availableCloudProviders: [CloudProvider] = []
-    @Published var confirmUploadEntry: LibraryEntry? = nil
-    @Published var confirmUploadProvider: CloudProvider? = nil
-    @Published var confirmUploadAllProviders: Bool = false
+    @Published var confirmUploadEntry: LibraryEntry? = nil {
+        didSet { if confirmUploadEntry == nil { confirmUploadTargets = [] } }
+    }
+    private var confirmUploadTargets: [IndividualCloudTarget] = []
     @Published var confirmUploadProviderName: String = ""
     @Published var confirmUploadSizeText: String = ""
-    @Published var confirmBatchEntries: [LibraryEntry] = []
-    @Published var confirmBatchProvider: CloudProvider? = nil
-    @Published var confirmBatchAllProviders: Bool = false
+    @Published var confirmUploadNote: String = ""
+    @Published var confirmBatchUploads: [QueuedCloudUpload] = []
     @Published var confirmBatchProviderName: String = ""
     @Published var confirmDeleteCloudAppEntry: LibraryEntry? = nil
     @Published var confirmDeleteCloudAppProvider: CloudProvider? = nil
@@ -1058,9 +1176,16 @@ final class LibraryStore: ObservableObject {
         }
     }
 
+    /// The menu and download both select the first readable archive per provider.
+    static func firstCloudArchives(_ archives: [CloudAppInfo]) -> [CloudAppInfo] {
+        var seen = Set<CloudProvider>()
+        return archives.filter { seen.insert($0.provider).inserted }
+    }
+
     static func buildCardCache(for entries: [LibraryEntry]) -> (cache: [String: LibraryCardCache], icons: [String: NSImage]) {
         var cache: [String: LibraryCardCache] = [:]
         var icons: [String: NSImage] = [:]
+        let batchSnapshot = entries.isEmpty ? [] : BatchCloudTarget.scan()
         for entry in entries {
             let missing = !FileManager.default.fileExists(atPath: entry.path)
             var unlocked: Int?
@@ -1079,7 +1204,8 @@ final class LibraryStore: ObservableObject {
             let externalOffline = entry.isExternalVolumeOffline
             let cloudOnly = missing && !externalOffline && entry.cloudSynced == true
             let cloudApps = entry.titleID.map { CloudAppStore.inspectAllApps(titleID: $0) } ?? []
-            let cloudApp = cloudApps.max { a, b in
+            let primary = firstCloudArchives(cloudApps)
+            let cloudApp = primary.max { a, b in
                 let da = CloudAppStore.parseISO8601(a.hostModifiedAt) ?? CloudAppStore.parseISO8601(a.uploadedAt) ?? .distantPast
                 let db = CloudAppStore.parseISO8601(b.hostModifiedAt) ?? CloudAppStore.parseISO8601(b.uploadedAt) ?? .distantPast
                 return da < db
@@ -1087,7 +1213,7 @@ final class LibraryStore: ObservableObject {
             var statusByProvider: [CloudProvider: CloudAppSyncStatus] = [:]
             if !missing && !cloudApps.isEmpty {
                 let stamp = CloudAppStore.localBuildStamp(forAppPath: entry.path)
-                for info in cloudApps {
+                for info in primary {
                     statusByProvider[info.provider] = CloudAppStore.compare(local: stamp, cloud: info)
                 }
             }
@@ -1101,6 +1227,7 @@ final class LibraryStore: ObservableObject {
                 isCloudOnly: cloudOnly,
                 cloudApp: cloudApp,
                 cloudApps: cloudApps,
+                cloudBatchTargets: missing ? [] : BatchCloudTarget.vacant(for: entry, in: batchSnapshot),
                 cloudStatusByProvider: statusByProvider,
                 engineUpdate: missing ? nil : EngineUpdateChecker.inspect(entry: entry),
                 romfsOverlayState: (missing || entry.engine != "nxnative") ? .empty : RomfsOverlayManager.state(of: entry.url),
@@ -1206,7 +1333,8 @@ final class LibraryStore: ObservableObject {
             let result = Result { try work(); let entries = try LibraryIndex.load(); Achievements.refresh(entries); return entries }
             let built: (cache: [String: LibraryCardCache], icons: [String: NSImage])?
             if case .success(let entries) = result { built = LibraryStore.buildCardCache(for: entries) } else { built = nil }
-            let providers = CloudSync.appsDirectories().map(\.provider)
+            var seen = Set<CloudProvider>()
+            let providers = CloudSync.appsDirectories().map(\.provider).filter { seen.insert($0).inserted }
             DispatchQueue.main.async {
                 self.availableCloudProviders = providers
                 switch result {
@@ -1232,84 +1360,94 @@ final class LibraryStore: ObservableObject {
             if let error { self?.cloudMessage = error } else { self?.cloudMessage = nil }
         }
     }
-    func prepareUpload(_ entry: LibraryEntry, provider: CloudProvider? = nil) {
+    func prepareUpload(_ entry: LibraryEntry, provider: CloudProvider? = nil, allProviders: Bool = false) {
         queue.async { [weak self] in
-            let url = URL(fileURLWithPath: entry.path)
-            let size = (try? FileManager.default.allocatedSizeOfDirectory(at: url)) ?? 0
+            let size = (try? FileManager.default.allocatedSizeOfDirectory(at: entry.url)) ?? 0
             let text = ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file)
-            let targetProvider = provider ?? CloudSync.primaryAppsDirectory()?.provider
-            let providerName = targetProvider?.displayName ?? L.t("Cloud", "Облако")
+            let routes = IndividualCloudTarget.scan(for: entry)
+            let requested = routes.filter { allProviders || $0.provider == (provider ?? routes.first?.provider) }
+            let targets = requested.filter { $0.transport.isEmpty || $0.approval.previous != nil }
+            let excluded = requested.filter { !$0.transport.isEmpty && $0.approval.previous == nil }
+                .map { $0.provider.displayName }.joined(separator: " + ")
+            let replacements = targets.filter { $0.approval.previous != nil }
+                .map { $0.provider.displayName }.joined(separator: " + ")
+            let skipped = excluded.isEmpty ? "" : L.t(
+                "Skipped \(excluded). Direct remote transfer cannot create an archive without risking replacement. Use the local sync folder for a first upload.",
+                "Пропущено \(excluded). Прямая передача может заменить существующий архив. Для первой выгрузки используйте локальную папку синхронизации.")
             DispatchQueue.main.async {
-                self?.confirmUploadSizeText = text
-                self?.confirmUploadProvider = targetProvider
-                self?.confirmUploadAllProviders = false
-                self?.confirmUploadProviderName = providerName
-                self?.confirmUploadEntry = entry
+                guard let self, self.confirmUploadEntry == nil else { return }
+                guard !targets.isEmpty else {
+                    self.message = skipped.isEmpty ? CloudAppStore.StoreError.unavailable.localizedDescription : skipped
+                    return
+                }
+                let update = replacements.isEmpty ? "" : L.t("Existing archives in \(replacements) will be replaced.",
+                                                               "Архивы в \(replacements) будут заменены.")
+                self.confirmUploadNote = [update, skipped].filter { !$0.isEmpty }.map { "\n\n" + $0 }.joined()
+                self.confirmUploadSizeText = text
+                self.confirmUploadTargets = targets
+                self.confirmUploadProviderName = targets.map { $0.provider.displayName }.joined(separator: " + ")
+                self.confirmUploadEntry = entry
             }
         }
     }
     func prepareUploadAll(_ entry: LibraryEntry) {
-        queue.async { [weak self] in
-            let url = URL(fileURLWithPath: entry.path)
-            let size = (try? FileManager.default.allocatedSizeOfDirectory(at: url)) ?? 0
-            let text = ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file)
-            let providers = CloudSync.appsDirectories().map(\.provider)
-            let providerName = providers.map(\.displayName).joined(separator: " + ")
-            DispatchQueue.main.async {
-                self?.confirmUploadSizeText = text
-                self?.confirmUploadProvider = nil
-                self?.confirmUploadAllProviders = true
-                self?.confirmUploadProviderName = providerName.isEmpty ? L.t("Cloud", "Облако") : providerName
-                self?.confirmUploadEntry = entry
-            }
-        }
+        prepareUpload(entry, allProviders: true)
     }
     func isQueuedForUpload(_ titleID: String?) -> Bool {
         guard let tid = titleID else { return false }
         return cloudUploadQueue.contains { $0.entry.titleID == tid }
     }
 
-    /// Local, visible games that are missing from or outdated in at least one target cloud provider.
+    private func batchTargets(for entry: LibraryEntry, providers: [CloudProvider]) -> [BatchCloudTarget] {
+        guard let tid = entry.titleID?.uppercased(), !entry.hidden,
+              let cache = cardCache[entry.path], !cache.missing, !cache.isCloudOnly, !cache.isExternalOffline else { return [] }
+        // Different local variants share a single cloud manifest. Ask for an individual choice.
+        let rows = entries.filter { !$0.hidden && $0.titleID?.uppercased() == tid }
+        guard rows.count == 1, let row = rows.first, row.path == entry.path,
+              row.bundleID == entry.bundleID, row.engine == entry.engine else { return [] }
+        return cache.cloudBatchTargets.filter { target in
+            let p = target.provider
+            return target.titleID == tid && providers.contains(p) && availableCloudProviders.contains(p)
+                && cache.cloudStatusByProvider[p] == nil && !cache.cloudApps.contains { $0.provider == p }
+        }
+    }
+
     func pendingUploadCandidates(for providers: [CloudProvider]) -> [LibraryEntry] {
-        let targets = providers.isEmpty ? (availableCloudProviders.isEmpty ? [.icloud] : availableCloudProviders) : providers
+        let targets = providers.isEmpty ? availableCloudProviders : providers
         return entries.filter { entry in
-            guard !entry.hidden, let tid = entry.titleID else { return false }
-            if cloudAppBusyTitleID == tid || isQueuedForUpload(tid) { return false }
-            let cache = cardCache[entry.path]
-            if cache?.missing == true || cache?.isCloudOnly == true { return false }
-            let statuses = cache?.cloudStatusByProvider ?? [:]
-            return targets.contains { p in
-                guard let st = statuses[p] else { return true } // Not uploaded yet
-                return st.isOutdatedCloud
-            }
+            guard let tid = entry.titleID, cloudAppBusyTitleID != tid, !isQueuedForUpload(tid) else { return false }
+            return !batchTargets(for: entry, providers: targets).isEmpty
         }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
     }
 
     func prepareBatchUpload(provider: CloudProvider? = nil, allProviders: Bool = false) {
-        let targets = allProviders
-            ? (availableCloudProviders.isEmpty ? [.icloud] : availableCloudProviders)
-            : [provider ?? availableCloudProviders.first ?? .icloud]
-        let candidates = pendingUploadCandidates(for: targets)
-        guard !candidates.isEmpty else {
-            message = L.t("All local games are already up to date in the cloud.", "Все локальные игры уже актуальны в облаке.")
-            return
+        let targets = allProviders ? availableCloudProviders : [provider ?? availableCloudProviders.first].compactMap { $0 }
+        let jobs = pendingUploadCandidates(for: targets).map { entry in
+            QueuedCloudUpload(entry: entry, batchTargets: batchTargets(for: entry, providers: targets))
         }
-        confirmBatchEntries = candidates
-        confirmBatchProvider = allProviders ? nil : targets.first
-        confirmBatchAllProviders = allProviders && targets.count >= 2
-        confirmBatchProviderName = targets.map(\.displayName).joined(separator: " + ")
+        let used = Set(jobs.flatMap { $0.batchTargets ?? [] }.map(\.provider))
+        confirmBatchProviderName = CloudProvider.allCases.filter { used.contains($0) }.map(\.displayName).joined(separator: " + ")
+        confirmBatchUploads = jobs
+        if jobs.isEmpty { message = CloudAppStore.StoreError.unavailable.localizedDescription }
+    }
+
+    private func rechecked(_ job: QueuedCloudUpload) -> [BatchCloudTarget] {
+        let approved = job.batchTargets ?? []
+        let current = batchTargets(for: job.entry, providers: approved.map(\.provider))
+        return approved.filter { current.contains($0) }
     }
 
     func startConfirmedBatchUpload() {
-        let items = confirmBatchEntries
-        let prov = confirmBatchProvider
-        let all = confirmBatchAllProviders
-        confirmBatchEntries = []
-        confirmBatchProvider = nil
-        confirmBatchAllProviders = false
+        let jobs = confirmBatchUploads
+        confirmBatchUploads = []
         confirmBatchProviderName = ""
-        for entry in items {
-            enqueueUpload(entry, provider: prov, allProviders: all)
+        for job in jobs {
+            let targets = rechecked(job)
+            guard !targets.isEmpty else {
+                message = CloudAppStore.StoreError.unavailable.localizedDescription
+                continue
+            }
+            enqueueUpload(QueuedCloudUpload(entry: job.entry, batchTargets: targets))
         }
     }
 
@@ -1332,21 +1470,19 @@ final class LibraryStore: ObservableObject {
         }
     }
 
-    func uploadToCloud(_ entry: LibraryEntry, provider: CloudProvider? = nil) {
-        let chosen = provider ?? confirmUploadProvider
-        let uploadAll = (provider == nil) && confirmUploadAllProviders
+    func uploadToCloud(_ entry: LibraryEntry) {
+        guard confirmUploadEntry == entry, !confirmUploadTargets.isEmpty else { return }
+        let job = QueuedCloudUpload(entry: entry, individualTargets: confirmUploadTargets)
         confirmUploadEntry = nil
-        confirmUploadProvider = nil
-        confirmUploadAllProviders = false
-        enqueueUpload(entry, provider: chosen, allProviders: uploadAll)
+        enqueueUpload(job)
     }
 
-    func enqueueUpload(_ entry: LibraryEntry, provider: CloudProvider? = nil, allProviders: Bool = false) {
-        guard let tid = entry.titleID else { return }
+    private func enqueueUpload(_ job: QueuedCloudUpload) {
+        guard let tid = job.entry.titleID else { return }
         if cloudAppBusyTitleID == tid || isQueuedForUpload(tid) { return }
         if cloudAppBusyTitleID != nil {
             guard cloudAppBusyIsUpload else { return }
-            cloudUploadQueue.append(QueuedCloudUpload(entry: entry, provider: provider, allProviders: allProviders))
+            cloudUploadQueue.append(job)
             cloudBatchTotal += 1
             return
         }
@@ -1356,7 +1492,7 @@ final class LibraryStore: ObservableObject {
             cloudBatchFailed = 0
             cloudBatchPending = 0
         }
-        startSingleUpload(QueuedCloudUpload(entry: entry, provider: provider, allProviders: allProviders))
+        startSingleUpload(job)
     }
 
     private func startSingleUpload(_ job: QueuedCloudUpload) {
@@ -1364,7 +1500,6 @@ final class LibraryStore: ObservableObject {
             advanceUploadQueue(lastUpload: nil, lastError: nil)
             return
         }
-        let allList = availableCloudProviders
         cloudAppBusyTitleID = tid
         cloudAppBusyIsUpload = true
         cloudAppProgress = 0.01
@@ -1397,10 +1532,38 @@ final class LibraryStore: ObservableObject {
                 }
             }
         }
-        if job.allProviders && allList.count >= 2 {
-            CloudAppStore.uploadAppToAll(entry: job.entry, providers: allList, progress: onProgress, completion: onDone)
-        } else {
-            CloudAppStore.uploadApp(entry: job.entry, provider: job.provider, progress: onProgress, completion: onDone)
+        CloudAppStore.resetUploadCancel()
+        queue.async {
+            let freshBatch = job.batchTargets == nil ? [] : BatchCloudTarget.vacant(for: job.entry, in: BatchCloudTarget.scan())
+            let freshIndividual = job.batchTargets == nil ? IndividualCloudTarget.scan(for: job.entry) : []
+            DispatchQueue.main.async {
+                guard !CloudAppStore.isUploadCancelled() else {
+                    onDone(.failure(CloudAppStore.StoreError.cancelled))
+                    return
+                }
+                var selected: [CloudProvider] = []
+                var approvals: [CloudProvider: CloudAppStore.UploadApproval] = [:]
+                if job.batchTargets != nil {
+                    for target in self.rechecked(job) where freshBatch.contains(target) {
+                        guard let approval = target.approval else { continue }
+                        approvals[target.provider] = approval
+                        selected.append(target.provider)
+                    }
+                } else {
+                    for target in job.individualTargets where self.availableCloudProviders.contains(target.provider)
+                        && freshIndividual.contains(target) {
+                        approvals[target.provider] = target.approval
+                        selected.append(target.provider)
+                    }
+                }
+                // An empty array would broadcast and a nil preference would pick a default.
+                guard !selected.isEmpty else {
+                    onDone(.failure(CloudAppStore.StoreError.unavailable))
+                    return
+                }
+                CloudAppStore.uploadAppToAll(entry: job.entry, providers: selected, approvals: approvals,
+                                             progress: onProgress, completion: onDone)
+            }
         }
     }
 

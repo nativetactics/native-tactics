@@ -476,10 +476,12 @@ final class EngineInstaller: ObservableObject {
                 guard store.base == context.base, context == .current, try store.selection() == expected else {
                     throw EngineKit.Failure.changed
                 }
-                try expected.accepts(release)
-                if release.id == expected.active {
+                switch try store.channelStatus(release, expected: expected) {
+                case .noUpdate:
+                    kitNotice = L.t("No newer engine kit is available.", "Новых комплектов движка пока нет.")
+                case .current:
                     kitNotice = L.t("The latest engine kit is active.", "Уже используется последний комплект движка.")
-                } else {
+                case .available:
                     kitOffer = release
                 }
             } catch EngineKit.Failure.noRelease {

@@ -67,6 +67,50 @@ final class EngineKitTests: XCTestCase {
         fails(.olderRelease, try state.accepts(offer(["notes": "different payload"])))
     }
 
+    func testBundledSequenceMatchesReviewedLayer() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        let lock = root.appendingPathComponent("scripts/engine_kit_lock.json")
+        // Review the sequence and the approved inputs together whenever the bundled layer changes.
+        XCTAssertEqual(EngineKitStore.bundledSequence, 2026121505)
+        XCTAssertEqual(try EngineKit.fingerprint(lock),
+                       "113d3b14dc93aa80fc29b43607e4218470d1d80b3b15a426b4306172106825d7")
+    }
+
+    func testStaleChannelDoesNotOfferOrInstallADowngrade() throws {
+        let fm = FileManager.default
+        let base = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? fm.removeItem(at: base) }
+        let store = EngineKitStore(base: base, trust: trust, bundledLayer: nil)
+        let clean = try store.selection()
+        let floor = EngineKitStore.bundledSequence
+        let old = try offer(["sequence": floor - 1])
+        let current = try offer(["sequence": floor])
+        let next = try offer(["sequence": floor + 1])
+        let absent = base.appendingPathComponent("missing.zip")
+        XCTAssertEqual(try store.channelStatus(old, expected: clean), .noUpdate)
+        XCTAssertEqual(try store.channelStatus(current, expected: clean), .available)
+        XCTAssertEqual(try store.channelStatus(next, expected: clean), .available)
+        fails(.olderRelease, try store.install(old, archive: absent, expected: clean))
+        let forged = EngineKit.Signed(kit: old.kit, envelope: Data(), id: old.id)
+        fails(.invalidSignature, try store.install(forged, archive: absent, expected: clean))
+        XCTAssertEqual(try store.selection(), clean)
+        XCTAssertFalse(fm.fileExists(atPath: base.appendingPathComponent("engine-selection.json").path))
+        XCTAssertFalse(fm.fileExists(atPath: base.appendingPathComponent("Kits").path))
+
+        for item in [old, current, next] {
+            let state = EngineKitStore.Selection(active: item.id, highest: item.kit.sequence, highestID: item.id)
+            XCTAssertEqual(try store.channelStatus(old, expected: state), .noUpdate)
+            XCTAssertEqual(try store.channelStatus(item, expected: state), item == old ? .noUpdate : .current)
+            let conflict = try offer(["sequence": item.kit.sequence, "notes": "different"])
+            fails(.olderRelease, try store.channelStatus(conflict, expected: state))
+        }
+        let rolledBack = EngineKitStore.Selection(active: old.id, previous: current.id,
+                                                 highest: floor, highestID: current.id)
+        XCTAssertEqual(try store.channelStatus(current, expected: rolledBack), .available)
+        XCTAssertEqual(try store.channelStatus(old, expected: rolledBack), .noUpdate)
+    }
+
     func testCustomPathsAndRollbackPreferences() throws {
         let base = URL(fileURLWithPath: "/sample/Engine", isDirectory: true)
         let root = base.appendingPathComponent("Kits/\(try offer().id)")
@@ -106,7 +150,7 @@ final class EngineKitTests: XCTestCase {
         let base = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try fm.createDirectory(at: base, withIntermediateDirectories: false)
         defer { try? fm.removeItem(at: base) }
-        let store = EngineKitStore(base: base, trust: trust, bundledLayer: nil)
+        let store = EngineKitStore(base: base, trust: trust, bundledLayer: nil, minimumSequence: 21)
         let state = try store.selection()
         let file = base.appendingPathComponent("broken.zip")
         try Data(repeating: 12, count: 10).write(to: file)
@@ -130,7 +174,7 @@ final class EngineKitTests: XCTestCase {
         let archive = input.appendingPathComponent("engine-\(release.kit.sequence).zip")
         let fm = FileManager.default
         let base = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        let store = EngineKitStore(base: base, trust: trust, bundledLayer: nil)
+        let store = EngineKitStore(base: base, trust: trust, bundledLayer: nil, minimumSequence: release.kit.sequence)
         defer { try? fm.removeItem(at: base) }
         let before = try store.selection()
         var sameContext = true
@@ -161,20 +205,31 @@ final class EngineKitTests: XCTestCase {
         }
         let fm = FileManager.default
         let base = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        let store = EngineKitStore(base: base, trust: trust, bundledLayer: nil)
         defer { try? fm.removeItem(at: base) }
-        func install(_ path: String) throws -> EngineKit.Signed {
+        func read(_ path: String) throws -> (EngineKit.Signed, URL) {
             let input = URL(fileURLWithPath: path, isDirectory: true)
             let item = try trust.verify(signed(Data(contentsOf: input.appendingPathComponent("payload.json"))))
             let archive = input.appendingPathComponent("engine-\(item.kit.sequence).zip")
-            _ = try store.install(item, archive: archive, expected: store.selection())
-            return item
+            return (item, archive)
         }
-        let a = try install(first)
-        let b = try install(second)
+        let (a, archiveA) = try read(first)
+        let (b, archiveB) = try read(second)
+        // A launcher upgrade changes the bundled floor, never the existing selection.
+        let prior = EngineKitStore(base: base, trust: trust, bundledLayer: nil, minimumSequence: a.kit.sequence)
+        let installedA = try prior.install(a, archive: archiveA, expected: prior.selection())
+        let saved = try prior.selection()
+        let store = EngineKitStore(base: base, trust: trust, bundledLayer: nil, minimumSequence: b.kit.sequence)
+        XCTAssertEqual(try store.activeRoot(), installedA)
+        XCTAssertEqual(try store.channelStatus(a, expected: saved), .noUpdate)
+        fails(.olderRelease, try store.install(a, archive: archiveA, expected: saved))
+        XCTAssertEqual(try store.selection(), saved)
+        XCTAssertEqual(try store.channelStatus(b, expected: saved), .available)
+        _ = try store.install(b, archive: archiveB, expected: saved)
         XCTAssertNotEqual(a.kit.upstream, b.kit.upstream)
         XCTAssertNotEqual(a.kit.chain, b.kit.chain)
         let current = try store.selection()
+        XCTAssertEqual(try store.channelStatus(b, expected: current), .current)
+        XCTAssertEqual(try store.channelStatus(a, expected: current), .noUpdate)
         XCTAssertEqual(current.active, b.id)
         XCTAssertEqual(current.previous, a.id)
         let currentCheckout = store.directory(b.id).appendingPathComponent("upstream-nxnative")
@@ -238,13 +293,15 @@ final class EngineKitTests: XCTestCase {
         try fm.createDirectory(at: scratch, withIntermediateDirectories: false)
         defer { try? fm.removeItem(at: scratch) }
 
-        let first = EngineKitStore(base: scratch.appendingPathComponent("seed"), trust: trust, bundledLayer: nil)
+        let first = EngineKitStore(base: scratch.appendingPathComponent("seed"), trust: trust,
+                                   bundledLayer: nil, minimumSequence: release.kit.sequence)
         let initial = try first.install(release, archive: archive, expected: first.selection())
         XCTAssertNil(try first.selection().previous)
         XCTAssertEqual(try first.activeRoot(), initial)
         let base = scratch.appendingPathComponent("Engine", isDirectory: true)
         try fm.moveItem(at: initial, to: base)
-        let store = EngineKitStore(base: base, trust: trust, bundledLayer: base.appendingPathComponent("nt-host"))
+        let store = EngineKitStore(base: base, trust: trust, bundledLayer: base.appendingPathComponent("nt-host"),
+                                   minimumSequence: release.kit.sequence)
         let old = try store.selection()
         let active = try store.install(release, archive: archive, expected: old)
         let installed = try store.selection()
