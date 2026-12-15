@@ -221,6 +221,8 @@ def cmd_check(strict: bool):
         problems.append(f"missing {CATALOG.relative_to(ROOT)} (run `python3 scripts/l10n.py sync`)")
     else:
         cat = load_catalog()
+        if cat.get("sourceLanguage") != "en":
+            problems.append("Localizable.xcstrings: expected English source language")
         strings = cat.get("strings", {})
         missing_in_cat = set(static_keys.keys()) - set(strings.keys())
         stale_in_cat = set(strings.keys()) - set(static_keys.keys())
@@ -233,13 +235,18 @@ def cmd_check(strict: bool):
         for k, entry in strings.items():
             locs = entry.get("localizations", {})
             want_args = args_of(k)
-            if "ru" not in locs:
-                problems.append(f"Localizable.xcstrings: missing 'ru' for {k!r}")
+            # sync always writes both shipping locales. New community languages
+            # may be imported incrementally and are checked where present.
+            for required in ("en", "ru"):
+                if required not in locs:
+                    problems.append(f"Localizable.xcstrings: missing {required!r} for {k!r}")
             for lang, loc in locs.items():
                 unit = loc.get("stringUnit", {})
                 if unit.get("state") != "translated":
                     problems.append(f"Localizable.xcstrings: {lang} state={unit.get('state')!r} for {k!r}")
                 val = unit.get("value", "")
+                if lang == "en" and val != k:
+                    problems.append(f"Localizable.xcstrings: source drift for {k!r}")
                 if not val.strip():
                     problems.append(f"Localizable.xcstrings: {lang} empty value for {k!r}")
                 got_args = args_of(val)

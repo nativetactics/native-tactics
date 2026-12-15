@@ -1,7 +1,9 @@
 from pathlib import Path
+import plistlib
 import shutil
 import tempfile
 import unittest
+from unittest.mock import patch
 from check_payload import REQUIRED, REQUIRED_99Y, audit
 
 REPO_XLATE = Path(__file__).resolve().parents[1] / "nt-host/include/dmsh_xlate"
@@ -17,12 +19,66 @@ class PayloadTest(unittest.TestCase):
             f.parent.mkdir(parents=True, exist_ok=True)
             if name == 'Resources/nt-host/include/dmsh_xlate':
                 shutil.copy2(REPO_XLATE, f)
+            elif name == 'Resources/nt-host/UPSTREAM_PIN':
+                shutil.copyfile(REPO_XLATE.parents[1] / 'UPSTREAM_PIN', f)
+            elif name == 'Info.plist':
+                f.write_bytes(plistlib.dumps({'CFBundleExecutable':'NativeTactics', 'LSMinimumSystemVersion':'14.0'}))
             else:
                 f.write_bytes(b'fixture')
         self.add = self.root / 'Contents/Resources'
+        probe = patch('check_payload.deployment_targets', return_value={'arm64':'14.0'})
+        self.addCleanup(probe.stop)
+        self.targets = probe.start()
 
     def test_normal(self):
         self.assertEqual(list(audit(self.root)), [])
+
+    def test_floor_for_each_slice_and_translator(self):
+        self.targets.side_effect = [{'arm64':'14.0', 'x86_64':'14.1'},
+                                    {'arm64':'14.0.1', 'x86_64':'12.0'}]
+        problems = list(audit(self.root))
+        self.assertEqual(len(problems), 2)
+        self.assertTrue(any('NativeTactics x86_64 minimum 14.1' in x for x in problems))
+        self.assertTrue(any('dmsh_xlate arm64 minimum 14.0.1' in x for x in problems))
+
+    def test_floor_override_and_bad_plist(self):
+        info = self.root / 'Contents/Info.plist'
+        doc = plistlib.loads(info.read_bytes())
+        doc['LSMinimumSystemVersion'] = '11.0'
+        info.write_bytes(plistlib.dumps(doc))
+        self.assertTrue(any('11.0 below NativeTactics arm64' in x for x in audit(self.root)))
+        doc['LSMinimumSystemVersionByArchitecture'] = {'arm64':'14.0.0'}
+        info.write_bytes(plistlib.dumps(doc))
+        self.assertEqual(list(audit(self.root)), [])
+        info.write_bytes(b'not a plist')
+        self.assertTrue(any('cannot verify deployment' in x for x in audit(self.root)))
+
+    def test_missing_translator_architecture(self):
+        self.targets.side_effect = [{'arm64':'14.0', 'x86_64':'13.0'}, {'x86_64':'11.0'}]
+        self.assertTrue(any('missing architecture arm64' in x for x in audit(self.root)))
+
+    def test_inconsistent_revision_does_not_pass_with_reviewed_translator(self):
+        (self.add / 'nt-host/UPSTREAM_PIN').write_bytes(b'f' * 40 + b'\n')
+        self.assertTrue(any('unexpected engine revision' in s for s in audit(self.root)))
+
+    def test_missing_or_invalid_lock_stops_audit(self):
+        lock = self.root / 'offline-test-lock.json'
+        with patch('check_payload.LOCK', lock):
+            for content in [None, b'{', b'[]', b'{}', b'{"upstream":42}']:
+                if content is not None:
+                    lock.write_bytes(content)
+                self.assertIn('malformed approval', next(audit(self.root)))
+
+    def test_packaged_lock_cannot_relabel_modified_translator(self):
+        import hashlib
+        import json
+        binary = self.add / 'nt-host/include/dmsh_xlate'
+        binary.write_bytes(b'changed')
+        (self.add / 'engine_kit_lock.json').write_text(json.dumps({
+            'upstream': (self.add / 'nt-host/UPSTREAM_PIN').read_text().strip(),
+            'translatorSHA256': hashlib.sha256(binary.read_bytes()).hexdigest(),
+        }))
+        self.assertTrue(any('unexpected shader translator' in s for s in audit(self.root)))
 
     def test_translator_requires_matching_executable(self):
         binary = self.add / "nt-host/include/dmsh_xlate"
