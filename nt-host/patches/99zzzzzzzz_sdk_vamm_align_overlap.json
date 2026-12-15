@@ -1,0 +1,9 @@
+{
+  "file": "dm/tools/sdk_patches.py",
+  "replacements": [
+    {
+      "old": "def _locate_allocate_alignment(module):\n    \"\"\"Locate VammManager::AllocateAddressRegion's large-region size classes structurally (fails closed on SDK 20+).\"\"\"\n    words = memoryview(module.image)[:module.text_end & ~3].cast('I')\n    matches = []\n    for s, e in module.functions.items():\n        if not (200 <= e - s <= 600) or e > module.text_end:\n            continue",
+      "new": "_old_vamm_align_fps = {\n    '3726c7d94ae67a37e2c30df6ccf76e8ca7e9204a83b05cedb7a7631e8b3b5bab',\n    '4b4883a77c04ac0837a0d879215e7fdcd52796ed2dad6086adbbdbf5cb5d4dbb',\n}\n\n\ndef _locate_allocate_alignment(module):\n    \"\"\"Locate VammManager::AllocateAddressRegion's large-region size classes structurally (fails closed on SDK 20+).\"\"\"\n    words = memoryview(module.image)[:module.text_end & ~3].cast('I')\n    matches = []\n    for s, e in module.functions.items():\n        if not (200 <= e - s <= 600) or e > module.text_end:\n            continue\n        if e - s == 328 and module.fingerprint(s) in _old_vamm_align_fps:\n            continue"
+    }
+  ]
+}
