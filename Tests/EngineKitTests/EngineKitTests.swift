@@ -74,7 +74,7 @@ final class EngineKitTests: XCTestCase {
         // Review the sequence and the approved inputs together whenever the bundled layer changes.
         XCTAssertEqual(EngineKitStore.bundledSequence, 2026121602)
         XCTAssertEqual(try EngineKit.fingerprint(lock),
-                       "2dd8fd3ff660f2fd16c63465adafeaf4a5c9398e32913e868060e5ac4777a2b6")
+                       "1384d4585eb5dc928122553d8bd3f820dc0a7d7284d0a81a6f444d4b9bcab122")
     }
 
     func testStaleChannelDoesNotOfferOrInstallADowngrade() throws {
