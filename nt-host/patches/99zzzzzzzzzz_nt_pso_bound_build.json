@@ -1,0 +1,74 @@
+{
+  "file": "dm/gfx/tools/pso_offline.py",
+  "replacements": [
+    {
+      "old": "import dmsh_abi as abi, dmsh_side",
+      "new": "import dmsh_abi as abi, dmsh_side\nimport nt_pso_binding as ntbind"
+    },
+    {
+      "old": "        if not all(f.with_suffix('.keys').is_file() for flist in files.values() for f in flist): return None",
+      "new": "        for arch, parts in files.items():\n            previous = last['outputs']['keys'][arch].strip()\n            if not ntbind.can_reuse(work, arch, previous, parts):\n                return None"
+    },
+    {
+      "old": "            if len(files) == 1 and not files[0].with_suffix('.keys').is_file():\n                fb_set, fc_set = set(fb), set(fc)\n                write_keys3(files[0].with_suffix('.keys'), bundle_keys3(lib_dir, [b for b in bases if b not in fb_set], [c for c in computes if c not in fc_set], cmap, lib_tags, declared_cache))\n            if all(f.with_suffix('.keys').is_file() for f in files):",
+      "new": "            def nt_single_keys():\n                fb_set, fc_set = set(fb), set(fc)\n                return bundle_keys3(lib_dir, [b for b in bases if b not in fb_set], [c for c in computes if c not in fc_set], cmap, lib_tags, declared_cache)\n            if ntbind.can_reuse(work, arch, key, files, repair=True, single_keys=nt_single_keys):"
+    },
+    {
+      "old": "part_pipelines=0, scratch=None):\n    \"\"\"Limit compiler input size",
+      "new": "part_pipelines=0, scratch=None, nt_unknown=None):\n    \"\"\"Limit compiler input size"
+    },
+    {
+      "old": "        piece, reused = compile_batch(lib_dir, group, work / ",
+      "new": "        nt_state = ntbind.begin_group(work / f'batches.{arch}' / name, arch)\n        piece, reused = compile_batch(lib_dir, group, work / "
+    },
+    {
+      "old": "        print(f'pso_offline: {arch}: batch {index}/{total}: ready (",
+      "new": "        if not ntbind.end_group(piece, arch, nt_state, reused) and nt_unknown is not None:\n            nt_unknown.append(name)\n        print(f'pso_offline: {arch}: batch {index}/{total}: ready ("
+    },
+    {
+      "old": "a.jobs, part_pipelines=a.part_pipelines, scratch=scratch)",
+      "new": "a.jobs, part_pipelines=a.part_pipelines, scratch=scratch, nt_unknown=nt_unknown)"
+    },
+    {
+      "old": "        kf.unlink(missing_ok=True); parts_record(work, arch).unlink(missing_ok=True)",
+      "new": "        kf.unlink(missing_ok=True); parts_record(work, arch).unlink(missing_ok=True)\n        ntbind.discard(work, arch)\n        nt_unknown = []"
+    },
+    {
+      "old": "            f.unlink(missing_ok=True); f.with_suffix('.keys').unlink(missing_ok=True)",
+      "new": "            f.unlink(missing_ok=True); f.with_suffix('.keys').unlink(missing_ok=True)\n            f.with_suffix('.keys.bind').unlink(missing_ok=True)"
+    },
+    {
+      "old": "            for src, target, (cb, cc) in zip(partials, published[arch], chunk_items):\n                publish(src, target)\n                write_keys3(target.with_suffix('.keys'), bundle_keys3(lib_dir, cb, cc, cmap, lib_tags, declared_cache))",
+      "new": "            if len(partials) != len(chunk_items): raise ValueError('incomplete pipeline archive metadata')\n            indexes = []\n            for src, target, (cb, cc) in zip(partials, published[arch], chunk_items):\n                publish(src, target)\n                indexes.append(ntbind._index(bundle_keys3(lib_dir, cb, cc, cmap, lib_tags, declared_cache)))\n            ntbind.write_record(work, arch, key, published[arch], indexes, verified=not nt_unknown)"
+    },
+    {
+      "old": "            f.unlink(); f.with_suffix('.keys').unlink(missing_ok=True)",
+      "new": "            f.unlink(); f.with_suffix('.keys').unlink(missing_ok=True)\n            f.with_suffix('.keys.bind').unlink(missing_ok=True)"
+    }
+  ],
+  "additional_files": [
+    {
+      "file": "dm/gfx/tools/nt_pso_binding.py",
+      "create": true,
+      "replacements": [
+        {
+          "old": "",
+          "new": "\"\"\"Integrity records for offline Metal pair / compute archives only.\nBuild a full digest once. The much smaller runtime binding detects stale sidecars and\npart swaps. It is not a full-file checksum or a replacement for package signing.\n\"\"\"\nimport hashlib\nimport json\nimport os\nfrom pathlib import Path\nimport stat\nimport struct\nimport tempfile\n\nEDGE = 65536\nMAX_INDEX = 8 << 20\nMAX_RECORD = 32 << 20\n\ndef _id(p):\n    s = p.lstat()\n    if not stat.S_ISREG(s.st_mode):\n        raise ValueError(\"archive must be a regular file\")\n    return [s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns]\n\ndef _read(p, limit):\n    if _id(p)[2] > limit:\n        raise ValueError(\"unexpected record length\")\n    with p.open('rb') as f:\n        data = f.read(limit + 1)\n    if len(data) > limit:\n        raise ValueError(\"unexpected record growth\")\n    return data\n\ndef _put(p, data):\n    try:\n        if _read(p, len(data)) == data:\n            return\n    except (OSError, ValueError):\n        pass\n    with tempfile.NamedTemporaryFile(dir=p.parent, prefix='.nt-ix3-', delete=False) as t:\n        temp = Path(t.name)\n        try:\n            t.write(data)\n            t.flush()\n            os.fsync(t.fileno())\n            t.close()\n            os.replace(temp, p)\n        finally:\n            temp.unlink(missing_ok=True)\n\ndef _sha(data):\n    return hashlib.sha256(data).digest()\n\ndef _index(keys):\n    return b'DMPSOIX3' + struct.pack(f'<II{len(keys)}Q', int(bool(keys)), len(keys), *keys)\n\ndef _paths(f):\n    return f.with_suffix('.keys'), f.with_suffix('.keys.bind')\n\ndef _shape(data):\n    if len(data) < 16 or len(data) > MAX_INDEX or data[:8] != b'DMPSOIX3':\n        return False\n    complete, n = struct.unpack_from('<II', data, 8)\n    return complete == int(n > 0) and len(data) == 16 + n * 8\n\ndef _edge(f, identity):\n    if identity[2] <= 0:\n        raise ValueError(\"empty archive\")\n    size = identity[2]\n    n = min(size, EDGE)\n    with f.open('rb') as src:\n        head = src.read(n)\n        src.seek(size-n)\n        tail = src.read(n)\n    if len(head) != n or len(tail) != n or _id(f) != identity:\n        raise ValueError(\"archive changed\")\n    return _sha(struct.pack('<Q', size) + head + tail)\n\ndef _binding(f, identity, data):\n    if not _shape(data):\n        raise ValueError(\"invalid index\")\n    return b'DMPSOBD1' + _sha(f.name.encode('utf-8')) + _edge(f, identity) + _sha(data)\n\ndef _whole(f, identity):\n    h = hashlib.sha256()\n    with f.open('rb') as src:\n        while chunk := src.read(1 << 20):\n            h.update(chunk)\n    if identity != _id(f):\n        raise ValueError(\"archive changed\")\n    return h.hexdigest()\n\ndef _record(work, arch):\n    return work / f'nt-ix3.{arch}.json'\n\ndef _json(obj):\n    return json.dumps(obj, separators=(',', ':'), sort_keys=True, ensure_ascii=True).encode()\n\ndef _save(path, body):\n    payload = _json(body)\n    if len(payload)+65 > MAX_RECORD:\n        raise ValueError(\"oversized index receipt\")\n    _put(path, _sha(payload).hex().encode() + b'\\n' + payload)\n\ndef _load(path):\n    digest, raw = _read(path, MAX_RECORD).split(b'\\n', 1)\n    if _sha(raw).hex().encode() != digest:\n        raise ValueError('bad witness')\n    return json.loads(raw)\n\ndef _omitted(work, arch):\n    path = work / f'failed.{arch}.tsv'\n    return _sha(_read(path, MAX_RECORD)).hex() if os.path.lexists(path) else None\n\ndef _group_key(work, arch):\n    return _read(work / f'key.{arch}', 4096).strip().decode('ascii')\n\ndef begin_group(work, arch):\n    \"\"\"Verify the inputs of metal-pack before asking the compiler to reuse a group.\"\"\"\n    key_file = work / f'key.{arch}'\n    receipt = work / f'nt-group.{arch}.json'\n    f = work / f'{arch}.mtl4a'\n    if not key_file.exists() or not f.exists():\n        return None\n    try:\n        key = _group_key(work, arch)\n        if not os.path.lexists(receipt):\n            # A pre-migration work folder can still be merged, but does not\n            # establish which individual pipelines are physically in each part.\n            return key, False\n        fmt, name, source, prev, edge, checksum, omitted = _load(receipt)\n        identity = _id(f)\n        if (fmt != 1 or name != work.name or source != key or\n                omitted != _omitted(work, arch) or edge != _edge(f, identity).hex()):\n            raise ValueError('group changed')\n        if identity != prev:\n            if _whole(f, identity) != checksum:\n                raise ValueError('group bytes changed')\n            _save(receipt, [fmt, name, source, identity, edge, checksum, omitted])\n        return key, True\n    except (OSError, ValueError, TypeError, RecursionError, OverflowError):\n        # Drop just the completion marker. With the optional external cache\n        # the caller can still restore this group without invoking metal-tt.\n        key_file.unlink(missing_ok=True)\n        return None\n\ndef end_group(f, arch, previous, reused):\n    work = f.parent\n    key = _group_key(work, arch)\n    if reused and previous is not None and key == previous[0]:\n        return previous[1]\n    identity = _id(f)\n    _save(work / f'nt-group.{arch}.json',\n          [1, work.name, key, identity, _edge(f, identity).hex(),\n           _whole(f, identity), _omitted(work, arch)])\n    return True\n\ndef _publish(f, data, binding):\n    k, b = _paths(f)\n    # A missing binding always means \"look in the actual archive\", including a\n    # crash between writing the new keys and committing their binding.\n    _put(k, data)\n    if len(data) > 16:\n        _put(b, binding)\n    else:\n        b.unlink(missing_ok=True)\n\ndef write_record(work, arch, key, files, raw_indexes, *, verified=True):\n    if not files or len(files) != len(raw_indexes):\n        raise ValueError('incomplete archive index set')\n    rows = []\n    for f, data in zip(files, raw_indexes):\n        if not verified:\n            # Unknown membership must not yield a complete index, including\n            # with a legacy runtime that does not read the .bind sidecar.\n            data = _index(())\n        identity = _id(f)\n        bind = _binding(f, identity, data)\n        digest = _whole(f, identity)\n        _publish(f, data, bind)\n        rows.append([f.name, identity, digest, data.hex(), bind.hex()])\n    _save(_record(work, arch), [2, key, verified, _omitted(work, arch), rows])\n\ndef can_reuse(work, arch, key, files, *, repair=False, single_keys=None):\n    if not files or not key:\n        return False\n    try:\n        path = _record(work, arch)\n        if not os.path.lexists(path):\n            # Legacy single-file cache: we can rebuild its index with the original\n            # build key. No witness links the old bytes to that key. Do not invent\n            # a binding. The loader can always do a real lookup in this archive.\n            if not repair or len(files) != 1 or single_keys is None:\n                return False\n            k, b = _paths(files[0])\n            if os.path.lexists(b) or _id(files[0])[2] <= 0:\n                return False\n            raw = _index(single_keys())\n            if not _shape(raw):\n                return False\n            _put(k, raw)\n            return True\n\n        version, source, verified, omitted, rows = _load(path)\n        if (version != 2 or source != key or type(verified) is not bool or\n                omitted != _omitted(work, arch) or not isinstance(rows, list) or len(rows) != len(files)):\n            return False\n        prepared = []\n        changed = False\n        for f, row in zip(files, rows):\n            name, identity, whole, index_hex, bind_hex = row\n            if name != f.name or not isinstance(row, list):\n                return False\n            data = bytes.fromhex(index_hex)\n            now = _id(f)\n            if identity != now:\n                if not repair or _whole(f, now) != whole:\n                    return False\n                row[1] = now\n                changed = True\n            bind = _binding(f, now, data)\n            if bind.hex() != bind_hex:\n                return False\n            if not verified and data != _index(()):\n                return False\n            if verified and single_keys is not None and len(files) == 1 and data != _index(single_keys()):\n                return False\n            if not repair:\n                k, b = _paths(f)\n                if _read(k, MAX_INDEX) != data:\n                    return False\n                if (len(data) > 16 and _read(b, 104) != bind) or (len(data) == 16 and os.path.lexists(b)):\n                    return False\n            prepared.append((f, data, bind))\n        # Avoid repairing part one if a later archive was replaced or reordered.\n        if repair:\n            for f, data, bind in prepared:\n                _publish(f, data, bind)\n            if changed:\n                _save(path, [2, key, verified, omitted, rows])\n        return True\n    except (OSError, ValueError, TypeError, RecursionError, struct.error, OverflowError):\n        return False\n\ndef discard(work, arch):\n    _record(work, arch).unlink(missing_ok=True)\n"
+        }
+      ]
+    },
+    {
+      "file": "dm/mac/pack_app.py",
+      "replacements": [
+        {
+          "old": "PSO_FILES = ('*.mtl4a', '*.keys', 'prebuilt.tsv', 'rest_pairs.tsv', 'archive.tsv', 'prewarm.tsv')",
+          "new": "PSO_FILES = ('*.mtl4a', '*.keys', '*.keys.bind', 'prebuilt.tsv', 'rest_pairs.tsv', 'archive.tsv', 'prewarm.tsv')"
+        },
+        {
+          "old": "    pso = sorted({p for pat in PSO_FILES for p in Path(a.pso).glob(pat) if not detritus(p.name)}) if a.pso else []",
+          "new": "    pso = sorted({p for pat in PSO_FILES for p in Path(a.pso).glob(pat) if not detritus(p.name)}) if a.pso else []\n    if pso:\n        included = {p.name for p in pso}\n        pso = [p for p in pso if not p.name.endswith('.keys.bind') or\n               ('-prewarm-' not in p.name and p.name[:-5] in included and p.name[:-10]+'.mtl4a' in included)]"
+        }
+      ]
+    }
+  ]
+}

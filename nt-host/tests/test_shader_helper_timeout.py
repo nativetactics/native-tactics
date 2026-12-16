@@ -1,5 +1,5 @@
 """No compiler, SDK or game. Run with python3 -B test_shader_helper_timeout.py /path/to/derived."""
-import ast, json, os, subprocess, sys, tempfile, types, unittest
+import ast, json, os, shlex, subprocess, sys, tempfile, types, unittest
 from pathlib import Path
 from unittest import mock
 
@@ -66,7 +66,10 @@ class Timeout(unittest.TestCase):
         self.out = self.sh/'cache'
         self.out.mkdir(parents=True)
         self.helper = t/'custom-translator'
-        self.helper.write_text('#!'+sys.executable+'\n'+helper)
+        # The managed Python path can contain spaces. A shebang cannot quote them.
+        fixture = t/'translator_fixture.py'
+        fixture.write_text(helper)
+        self.helper.write_text('#!/bin/sh\nexec ' + shlex.join([sys.executable, str(fixture)]) + ' "$@"\n')
         self.helper.chmod(0o700)
         tools = t/'dm/gfx/tools'
         tools.mkdir(parents=True)

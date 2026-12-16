@@ -3,7 +3,7 @@
   "replacements": [
     {
       "old": "DM_PAUSE_ON_FOCUS_LOSS\ttoggle",
-      "new": "DM_WINDOW_TOP\ttoggle\t-\t0\tplatform:mac\tGame\tKeep window on top\tFloats the game on all desktops and starts it in windowed mode.\nDM_PAUSE_ON_FOCUS_LOSS\ttoggle"
+      "new": "DM_WINDOW_TOP\ttoggle\t-\t0\tplatform:mac\tGame\tKeep window on top\tKeeps the game window above other windows on the current desktop. Fullscreen remains available.\nDM_PAUSE_ON_FOCUS_LOSS\ttoggle"
     }
   ],
   "description": "Mac settings: expose floating window, explain unavailable game upscaling and avoid conflicting active options without losing saved choices.",
@@ -13,7 +13,7 @@
       "replacements": [
         {
           "old": "    var sections: [String] {",
-          "new": "    // Resolve only the launch value. Keep the saved choice so turning the other switch off restores it.\n    var ntHasGameUpscaler: Bool {\n        settings.contains { $0.env == \"DM_UPSCALER\" && ($0.options ?? []).contains { $0.first == \"metalfx\" } }\n    }\n\n    func ntExclusion(_ key: String) -> (value: String, reason: String)? {\n        #if os(macOS)\n        guard !fixed.contains(key) else { return nil }\n        // UserDefaults must never override an explicit launch or file setting.\n        func conflict(_ primary: String, _ secondary: String, _ on: String, _ firstOff: String,\n                      _ secondOff: String, _ why: String) -> (String, String)? {\n            if key == primary && fixed.contains(secondary) && values[secondary] == on {\n                return (firstOff, \"Conflicting option fixed at launch\")\n            }\n            if key == secondary && values[primary] == on { return (secondOff, why) }\n            return nil\n        }\n        if let r = conflict(\"DM_PAD_BACKGROUND\", \"DM_PAUSE_ON_FOCUS_LOSS\", \"1\", \"0\", \"0\",\n                            \"Controllers stay active in the background\") { return r }\n        if let r = conflict(\"DM_WINDOW_TOP\", \"DM_FULLSCREEN\", \"1\", \"0\", \"0\",\n                            \"Window stays on top\") { return r }\n        if ntHasGameUpscaler {\n            return conflict(\"DM_UPSCALER\", \"DM_PRESENT_UPSCALE\", \"metalfx\", \"game\", \"off\",\n                            \"MetalFX already replaces the game’s upscaler\")\n        }\n        #endif\n        return nil\n    }\n\n    var sections: [String] {"
+          "new": "    // Resolve only the launch value. Keep the saved choice so turning the other switch off restores it.\n    var ntHasGameUpscaler: Bool {\n        settings.contains { $0.env == \"DM_UPSCALER\" && ($0.options ?? []).contains { $0.first == \"metalfx\" } }\n    }\n\n    func ntExclusion(_ key: String) -> (value: String, reason: String)? {\n        #if os(macOS)\n        guard !fixed.contains(key) else { return nil }\n        // UserDefaults must never override an explicit launch or file setting.\n        func conflict(_ primary: String, _ secondary: String, _ on: String, _ firstOff: String,\n                      _ secondOff: String, _ why: String) -> (String, String)? {\n            if key == primary && fixed.contains(secondary) && values[secondary] == on {\n                return (firstOff, \"Conflicting option fixed at launch\")\n            }\n            if key == secondary && values[primary] == on { return (secondOff, why) }\n            return nil\n        }\n        if let r = conflict(\"DM_PAD_BACKGROUND\", \"DM_PAUSE_ON_FOCUS_LOSS\", \"1\", \"0\", \"0\",\n                            \"Controllers stay active in the background\") { return r }\n        if key == \"DM_FULLSCREEN\", values[\"DM_WINDOW_TOP\"] == \"spaces\" {\n            return (\"0\", \"Window appears on all desktops\")\n        }\n        if ntHasGameUpscaler {\n            return conflict(\"DM_UPSCALER\", \"DM_PRESENT_UPSCALE\", \"metalfx\", \"game\", \"off\",\n                            \"MetalFX already replaces the game’s upscaler\")\n        }\n        #endif\n        return nil\n    }\n\n    var sections: [String] {"
         },
         {
           "old": "            setenv(s.env, v, 1)\n            let tag =",
@@ -64,7 +64,7 @@
       "file": "docs/env_switches.tsv",
       "replacements": [
         {
-          "old": "DM_WINDOW_TOP\tdiagnostic\t",
+          "old": "DM_WINDOW_TOP\tswitch\t",
           "new": "DM_WINDOW_TOP\tplayer\t"
         }
       ]

@@ -46,8 +46,8 @@
           "new": "enum { PEND_REPORT = 5 };  // 4 is transform feedback\nstatic void gw_commit(uint64_t fence) {"
         },
         {
-          "old": "        if (g_pend_kind[e] == 1 && g_pend_upd[e] && um_on()) {",
-          "new": "        // hw_note below tracks exactly these 16 bytes. Treating the payload as\n        // a generic in-flight page update would hide the next conditional operand.\n        if (g_pend_kind[e] == PEND_REPORT) continue;\n        if (g_pend_kind[e] == 1 && g_pend_upd[e] && um_on()) {"
+          "old": "        if (g_pend_kind[e] == 1 && g_pend_upd[e]) {",
+          "new": "        // hw_note below tracks exactly these 16 bytes. Treating the payload as\n        // a generic in-flight page update would hide the next conditional operand.\n        if (g_pend_kind[e] == PEND_REPORT) continue;\n        if (g_pend_kind[e] == 1 && g_pend_upd[e]) {"
         },
         {
           "old": "void mtl_sub_update(const void *data, uint64_t dst, uint64_t n) {",

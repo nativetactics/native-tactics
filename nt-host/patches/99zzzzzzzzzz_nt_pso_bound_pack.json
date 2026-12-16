@@ -1,0 +1,21 @@
+{
+  "file": "dm/mac/pack_app.py",
+  "replacements": [
+    {
+      "old": "        key = hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()",
+      "new": "        # The nested key otherwise drops the names. The small companion files\n        # can change at the same size within one filesystem timestamp tick.\n        pso_ok = True\n        if pso:\n            pso_meta = {p.name: None if p.suffix == '.mtl4a' else digest(p) for p in pso}\n            inputs['pso_meta'] = pso_meta\n            if out.is_dir():\n                prior = data_bundle(out / 'Contents', 'PipelineArchive') / 'Contents/Resources/pso'\n                try:\n                    for p in pso:\n                        expected = pso_meta[p.name]\n                        if expected is None: continue\n                        q = prior / p.name\n                        st = q.lstat()\n                        if not stat.S_ISREG(st.st_mode) or st.st_size != p.stat().st_size or digest(q) != expected:\n                            pso_ok = False\n                            break\n                except OSError:\n                    pso_ok = False\n        key = hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()"
+    },
+    {
+      "old": "        if out.is_dir() and isinstance(previous, dict) and previous.get('inputs') == key",
+      "new": "        if pso_ok and out.is_dir() and isinstance(previous, dict) and previous.get('inputs') == key"
+    },
+    {
+      "old": "        if data_reused(old_app, previous, name, data[name], b):",
+      "new": "        if (name != 'PipelineArchive' or pso_ok) and data_reused(old_app, previous, name, data[name], b):"
+    },
+    {
+      "old": "    if pso: place('PipelineArchive', 'pso', 'pipeline archive', [took[str(p)] for p in pso],",
+      "new": "    if pso: place('PipelineArchive', 'pso', 'pipeline archive', [pso_meta, [took[str(p)] for p in pso]],"
+    }
+  ]
+}
