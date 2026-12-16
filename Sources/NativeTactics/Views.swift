@@ -799,6 +799,7 @@ struct PathRow: View {
 
 struct WorkFolderRow: View {
     @ObservedObject var m: WizardModel
+    @AppStorage(ShaderSnapshotPolicy.preferenceKey, store: Prefs.d) private var reuseMetal = false
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 4) {
@@ -807,6 +808,16 @@ struct WorkFolderRow: View {
             }
             if m.workDirRoot != Paths.defaultWorkDirRoot.path {
                 Button(L.build("Use Default", "По умолчанию")) { select(nil) }.controlSize(.small)
+            } else if EngineKitStore.Context.current.managed {
+                Toggle(L.build("Reuse Metal shaders and pipelines across builds",
+                               "Повторно использовать шейдеры и конвейеры Metal"), isOn: $reuseMetal)
+                    .controlSize(.small)
+                if reuseMetal {
+                    Text(L.build("Full nxnative builds only. Up to 16 GiB for shaders and 8 GiB for pipelines. Turning this off keeps existing files.",
+                                 "Только для полных сборок nxnative. До 16 ГиБ на шейдеры и 8 ГиБ на конвейеры. При выключении файлы сохраняются."))
+                        .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.trailing)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             if !m.building {
                 ManagedStorageView(root: m.workDirRoot).id(m.workDirRoot)

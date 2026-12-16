@@ -7,6 +7,8 @@ import SwiftUI
 struct ManagedStorageReport: Sendable {
     private(set) var allocatedBytes: Int64 = 0
     private(set) var cacheBytes: Int64 = 0
+    private(set) var snapshotBytes: Int64 = 0
+    private(set) var pipelineBytes: Int64 = 0
     private(set) var sharedBytes: Int64 = 0
     var otherBytes: Int64 { allocatedBytes - sharedBytes - cacheBytes }
     private(set) var workspaces = 0
@@ -61,6 +63,7 @@ struct ManagedStorageReport: Sendable {
         // A profile may itself contain a cache or shader folder at any depth.
         enum Area {
             case other, nxnative, shader, pso, cache
+            case snapshotRoot, pipelineRoot, snapshots, pipelines
 
             func descending(into name: String, depth: Int) -> Area {
                 if self == .cache { return .cache }
@@ -80,11 +83,61 @@ struct ManagedStorageReport: Sendable {
             }
         }
 
+        // Only count named data files in stores created by the build tools.
+        // Marker files and in-flight writes are intentionally excluded.
+        private func hasShaderOwner(_ folder: Int32, _ name: String) -> Bool {
+            let fd = openat(folder, ".nt-shader-cas-v3", O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
+            guard fd >= 0 else { return false }
+            defer { close(fd) }
+            var st = stat()
+            let size = name.utf8.count + 33
+            guard fstat(fd, &st) == 0, st.st_mode & S_IFMT == S_IFREG,
+                  st.st_nlink == 1, st.st_uid == getuid(), st.st_size == size else { return false }
+            var bytes = [UInt8](repeating: 0, count: size)
+            guard read(fd, &bytes, size) == size, let text = String(bytes: bytes, encoding: .ascii) else { return false }
+            return text.hasPrefix(name + "/") && text.suffix(32).allSatisfy { $0.isHexDigit && !$0.isUppercase }
+        }
+
+        private func hasPipelineOwner(_ entries: UnsafeMutablePointer<DIR>, _ folder: Int32) -> Bool {
+            defer { rewinddir(entries) }
+            var found = false
+            while let entry = readdir(entries) {
+                let length = Int(entry.pointee.d_namlen)
+                guard length == 39 else { continue }
+                let name = withUnsafePointer(to: &entry.pointee.d_name) {
+                    $0.withMemoryRebound(to: CChar.self, capacity: length + 1) { String(cString: $0) }
+                }
+                guard name.hasPrefix(".owner-") else { continue }
+                var st = stat()
+                guard !found, name.range(of: #"\A\.owner-[a-f0-9]{32}\z"#, options: .regularExpression) != nil,
+                      fstatat(folder, name, &st, AT_SYMLINK_NOFOLLOW) == 0, st.st_mode & S_IFMT == S_IFREG,
+                      st.st_size == 0, st.st_nlink == 1, st.st_uid == getuid() else { return false }
+                found = true
+            }
+            return found
+        }
+
         mutating func visit(parent: Int32, name: String, depth: Int, area: Area = .other) throws {
             try Task.checkCancellation()
             // <engine>/<title or dump tag>_<version>/<profile SHA-256 or noprofile>
-            if depth == 1 && name.range(of: #"\A(?:[0-9A-F]{16}(?:-[0-9a-f]{16})?|unknown-[0-9a-f]{16})_(?:base|default|[0-9]+)\z"#, options: .regularExpression) == nil { return }
-            if depth == 2 && name != "noprofile" && name.range(of: #"\A[0-9a-f]{64}\z"#, options: .regularExpression) == nil { return }
+            var childArea = area.descending(into: name, depth: depth)
+            switch (depth, area, name) {
+            case (1, .nxnative, "shader-cas-v1"): childArea = .snapshotRoot
+            case (1, .nxnative, "pipeline-cache"): childArea = .pipelineRoot
+            case (2, .snapshotRoot, _):
+                guard name.range(of: #"\A[0-9A-F]{16}\z"#, options: .regularExpression) != nil else { return }
+                childArea = .snapshots
+            case (2, .pipelineRoot, _):
+                guard name == "nt-pso-v1" else { return }
+                childArea = .pipelines
+            case (3, .snapshots, _):
+                guard name == "cas-0.db" || name == "cas-1.db" else { return }
+            case (3, .pipelines, _):
+                guard name.range(of: #"\A(base|prewarm)\.[A-Za-z0-9_-]{1,64}\.[0-9a-f]{64}\.pso\z"#, options: .regularExpression) != nil else { return }
+            default:
+                if depth == 1 && name.range(of: #"\A(?:[0-9A-F]{16}(?:-[0-9a-f]{16})?|unknown-[0-9a-f]{16})_(?:base|default|[0-9]+)\z"#, options: .regularExpression) == nil { return }
+                if depth == 2 && name != "noprofile" && name.range(of: #"\A[0-9a-f]{64}\z"#, options: .regularExpression) == nil { return }
+            }
             var info = stat()
             guard fstatat(parent, name, &info, AT_SYMLINK_NOFOLLOW) == 0 else {
                 if depth != 0 || errno != ENOENT { report.incomplete = true }
@@ -94,6 +147,9 @@ struct ManagedStorageReport: Sendable {
             if type == S_IFLNK { return }
             guard info.st_dev == device else { report.incomplete = true; return }
             let id = Identity(info)
+            if area == .snapshots || area == .pipelines {
+                guard type == S_IFREG, info.st_uid == getuid() else { return }
+            }
             if depth > 2 && type == S_IFREG {
                 if info.st_nlink > 1 && !visited.insert(id).inserted { return }
                 let blocks = Int64(info.st_blocks)
@@ -106,7 +162,13 @@ struct ManagedStorageReport: Sendable {
                 let bytes = blocks * 512
                 report.allocatedBytes += bytes
                 if info.st_nlink > 1 { report.sharedBytes += bytes }
-                else if area == .cache { report.cacheBytes += bytes }
+                else if area == .snapshots {
+                    report.snapshotBytes += bytes
+                    report.cacheBytes += bytes
+                } else if area == .pipelines {
+                    report.pipelineBytes += bytes
+                    report.cacheBytes += bytes
+                } else if area == .cache { report.cacheBytes += bytes }
                 report.files += 1
                 return
             }
@@ -124,8 +186,16 @@ struct ManagedStorageReport: Sendable {
                 return
             }
             defer { closedir(entries) }
-            if depth == 2 { report.workspaces += 1 }
-            let childArea = area.descending(into: name, depth: depth)
+            switch childArea {
+            case .snapshotRoot, .snapshots:
+                guard info.st_uid == getuid(), info.st_mode & 0o077 == 0, hasShaderOwner(child, name) else { return }
+            case .pipelineRoot:
+                guard info.st_uid == getuid(), info.st_mode & 0o022 == 0 else { return }
+            case .pipelines:
+                guard info.st_uid == getuid(), info.st_mode & 0o077 == 0, hasPipelineOwner(entries, child) else { return }
+            default:
+                if depth == 2 { report.workspaces += 1 }
+            }
             while true {
                 errno = 0
                 guard let entry = readdir(entries) else {
@@ -177,6 +247,26 @@ struct ManagedStorageReport: Sendable {
         let alias = tmp.appendingPathComponent("alias")
         try fm.createSymbolicLink(at: alias, withDestinationURL: root)
         guard (try? scan(root: alias.path)) == nil else { return false }
+        let shaderRoot = root.appendingPathComponent("nxnative/shader-cas-v1")
+        let cas = shaderRoot.appendingPathComponent("010067300059A000")
+        let pso = root.appendingPathComponent("nxnative/pipeline-cache/nt-pso-v1")
+        let token = String(repeating: "1", count: 32)
+        let shader = cas.appendingPathComponent("cas-0.db")
+        let archive = pso.appendingPathComponent("base.applegpu_g13s.\(token)\(token).pso")
+        for folder in [shaderRoot, cas, pso] {
+            try fm.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        }
+        for file in [shader, archive, cas.appendingPathComponent("notes"), pso.appendingPathComponent("unrelated.pso")] {
+            try Data(repeating: 1, count: 8192).write(to: file)
+        }
+        let unowned = try scan(root: root.path)
+        guard unowned.files == caches.count + others.count + 1,
+              unowned.pipelineBytes == 0, unowned.snapshotBytes == 0 else { return false }
+        for folder in [shaderRoot, cas] {
+            try Data((folder.lastPathComponent + "/" + token).utf8).write(to: folder.appendingPathComponent(".nt-shader-cas-v3"))
+        }
+        try Data().write(to: pso.appendingPathComponent(".owner-" + token))
+        try fm.createSymbolicLink(at: cas.appendingPathComponent("cas-1.db"), withDestinationURL: shader)
         let report = try scan(root: root.path)
         func bytes(_ files: [URL]) throws -> Int64 {
             try files.reduce(0) { total, file in
@@ -185,8 +275,10 @@ struct ManagedStorageReport: Sendable {
                 return total + Int64(info.st_blocks) * 512
             }
         }
-        let cache = try bytes(caches), other = try bytes(others), shared = try bytes([item])
-        guard report.workspaces == 2, report.files == caches.count + others.count + 1,
+        let cache = try bytes(caches + [shader, archive]), other = try bytes(others), shared = try bytes([item])
+        let shaderSize = try bytes([shader]), archiveSize = try bytes([archive])
+        guard report.workspaces == 2, report.files == caches.count + others.count + 3,
+              report.snapshotBytes == shaderSize, report.pipelineBytes == archiveSize,
               report.cacheBytes == cache, report.otherBytes == other, report.sharedBytes == shared,
               report.allocatedBytes == cache + other + shared, !report.incomplete,
               try bytes([b.appendingPathComponent("duplicate")]) == shared else { return false }
@@ -232,6 +324,13 @@ struct ManagedStorageView: View {
                              "Восстанавливаемый кэш графики \(cache) · Остальные данные \(other) · Общие файлы (жёсткие ссылки) \(shared)"))
                     .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.trailing)
                     .fixedSize(horizontal: false, vertical: true)
+                if report.snapshotBytes > 0 || report.pipelineBytes > 0 {
+                    let shaders = ByteCountFormatter.string(fromByteCount: report.snapshotBytes, countStyle: .file)
+                    let pipelines = ByteCountFormatter.string(fromByteCount: report.pipelineBytes, countStyle: .file)
+                    Text(L.build("Included in cache · Shared shaders \(shaders) · Metal pipelines \(pipelines)",
+                                 "В том числе в кэше · Общие шейдеры \(shaders) · Конвейеры Metal \(pipelines)"))
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
                 if report.incomplete {
                     Text(L.build("Some items could not be counted.", "Часть данных не удалось учесть."))
                         .font(.caption).foregroundStyle(.orange)

@@ -481,7 +481,10 @@ final class Builder {
         }
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/env"); p.arguments = [cmd.exe] + cmd.args
-        p.environment = cmd.env; p.currentDirectoryURL = URL(fileURLWithPath: cmd.cwd)
+        let reuse = ShaderSnapshotPolicy.options(ProcessInfo.processInfo.environment,
+            enabled: Prefs.d.bool(forKey: ShaderSnapshotPolicy.preferenceKey))
+        p.environment = ShaderSnapshotPolicy.buildEnvironment(cmd.env, original: r, managed: lease != nil, options: reuse)
+        p.currentDirectoryURL = URL(fileURLWithPath: cmd.cwd)
         let pipe = Pipe(); p.standardOutput = pipe; p.standardError = pipe
         onLine("$ " + Self.commandForLog([cmd.exe] + cmd.args), 0)
         onLine(L.t("staging: \(staging) → \(r.outApp)", "staging: \(staging) → \(r.outApp)"), nil)

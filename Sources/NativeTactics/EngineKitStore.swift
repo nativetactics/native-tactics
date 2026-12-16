@@ -39,7 +39,7 @@ struct EngineKitStore: Sendable {
     let trust: EngineKit.Trust
     let bundledLayer: URL?
     // Paired with scripts/engine_kit_lock.json by testBundledSequenceMatchesReviewedLayer.
-    static let bundledSequence = 2026121505
+    static let bundledSequence = 2026121601
     private let minimumSequence: Int
 
     init(base: URL, trust: EngineKit.Trust, bundledLayer: URL?, minimumSequence: Int = Self.bundledSequence) {

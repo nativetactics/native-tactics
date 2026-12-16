@@ -361,7 +361,7 @@ final class FastHostUpdater: ObservableObject {
                 return
             }
 
-            var env = ProcessInfo.processInfo.environment
+            var env = ShaderSnapshotPolicy.unscoped(ProcessInfo.processInfo.environment)
             if fm.fileExists(atPath: "/Applications/Xcode.app/Contents/Developer") {
                 env["DEVELOPER_DIR"] = "/Applications/Xcode.app/Contents/Developer"
             }

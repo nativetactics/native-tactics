@@ -5,7 +5,7 @@ import CryptoKit
 final class EngineKitTests: XCTestCase {
     private let signing = Curve25519.Signing.PrivateKey()
     private var trust: EngineKit.Trust {
-        .init(publicKey: signing.publicKey.rawRepresentation, launcherVersion: "0.4.34")
+        .init(publicKey: signing.publicKey.rawRepresentation, launcherVersion: "0.4.35")
     }
     private var fixture: [String: Any] {
         let hash = String(repeating: "b", count: 64)
@@ -72,9 +72,9 @@ final class EngineKitTests: XCTestCase {
             .deletingLastPathComponent().deletingLastPathComponent()
         let lock = root.appendingPathComponent("scripts/engine_kit_lock.json")
         // Review the sequence and the approved inputs together whenever the bundled layer changes.
-        XCTAssertEqual(EngineKitStore.bundledSequence, 2026121505)
+        XCTAssertEqual(EngineKitStore.bundledSequence, 2026121601)
         XCTAssertEqual(try EngineKit.fingerprint(lock),
-                       "113d3b14dc93aa80fc29b43607e4218470d1d80b3b15a426b4306172106825d7")
+                       "2dd8fd3ff660f2fd16c63465adafeaf4a5c9398e32913e868060e5ac4777a2b6")
     }
 
     func testStaleChannelDoesNotOfferOrInstallADowngrade() throws {
@@ -214,6 +214,11 @@ final class EngineKitTests: XCTestCase {
         }
         let (a, archiveA) = try read(first)
         let (b, archiveB) = try read(second)
+        let oldLauncher = EngineKit.Trust(publicKey: signing.publicKey.rawRepresentation, launcherVersion: "0.4.34")
+        if b.kit.minimumLauncher == "0.4.35" {
+            let bytes = try Data(contentsOf: URL(fileURLWithPath: second).appendingPathComponent("payload.json"))
+            fails(.incompatible("0.4.35"), try oldLauncher.verify(signed(bytes)))
+        }
         // A launcher upgrade changes the bundled floor, never the existing selection.
         let prior = EngineKitStore(base: base, trust: trust, bundledLayer: nil, minimumSequence: a.kit.sequence)
         let installedA = try prior.install(a, archive: archiveA, expected: prior.selection())

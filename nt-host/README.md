@@ -71,3 +71,23 @@ A file entry with `"create": true` creates an empty file when `replacements` is 
 Use `copy_into` for header copies owned by an individual patch. For example, `08_mario_m5a_obs.json` installs `nt_mario_m5a.h`.
 
 Run `python3 -IB nt-host/tests/test_patch_application.py` from the repository root to test these rules without an engine checkout.
+
+## Optional Metal library reuse on macOS
+
+In the launcher, use **Reuse Metal shaders and pipelines across builds** beside the default work folder. The switch is off by default. It controls both stores for managed, full Mac builds. The storage report lists each store separately within the cache total. Disabling reuse stops sharing on future builds and leaves existing files on disk. A change to this setting can rebuild local pipeline archives once. An archive created without the full SDK identity and matching content receipt cannot be promoted into the shared store.
+
+The settings below control each store independently for a single launcher process. An explicit `0` overrides the corresponding preference. Each build can fall back to ordinary compilation when the store is absent, unavailable or too large. A first build still needs the compiler. Changes to Xcode, the SDK, the target GPU or shader inputs can require new work.
+
+Set `NATIVETACTICS_SHARED_SHADERS=1` for the launcher process to try sharing shader outputs between full builds of one title under the default work root. This experiment is off by default. It requires the managed nxnative engine, the bundled build command, and a filesystem supporting APFS clones. Custom paths, partial builds, and explicit DMSH cache settings keep their usual behavior.
+
+Each build keeps its private database. Successful builds can publish a snapshot in `nxnative/shader-cas-v1/<TitleID>` under the work root. A reader verifies the content it reuses and checks compiler identity before accepting compiled Metal libraries. An interrupted reader can recover on its next run when the files still identify that work directory. Unknown files remain untouched.
+
+The snapshot store has a shared logical budget of 16 GiB. Set `NATIVETACTICS_SHADER_CACHE_BYTES` to a positive decimal byte count up to 17179869184 to lower it. The store reserves 32 GiB of free space and may skip reuse under contention or when space runs low. Existing work directories and offline pipeline archives have separate storage.
+
+On an APFS test volume with more than 32 GiB free, run `python3 -IB nt-host/tests/test_shader_snapshot.py --engine <derived-nxnative>` under Python 3.14. The test interrupts only its own synthetic reader process. It also checks the recovery path, a damaged snapshot and the disk limits.
+
+## Optional offline pipeline reuse
+
+Use **NATIVETACTICS_SHARED_PIPELINES=1** for the same managed, full Mac builds. This switch is separate from shader snapshots and is also off by default. The shared store is in the default work folder under **nxnative/pipeline-cache/nt-pso-v1**. The store uses a logical limit of 8 GiB. You can set **NATIVETACTICS_PSO_CACHE_BYTES** to a positive decimal byte count up to 17179869184. It leaves 32 GiB of free space. Existing build outputs and shader snapshots have separate budgets.
+
+Only complete, successful groups may be restored. Each lookup uses the title, platform, SDK build, minimum OS, GPU target, compiler, configuration and library inputs. The host still regenerates the prewarm indices. Multiple groups still require the local merge. A missing, busy or damaged entry falls back to normal compilation. The cache is disposable. Stop your builds before cleaning it and preserve the original game data and work folders.

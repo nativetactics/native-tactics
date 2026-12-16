@@ -14,7 +14,7 @@ extension PythonEnv {
         if forNxNative, let bin = BuildPython.selectedBin(in: BuildPython.directory) {
             env["PATH"] = bin + ":" + (env["PATH"] ?? "")
         }
-        return env
+        return ShaderSnapshotPolicy.unscoped(env)
     }
 
     /// Check the selected checkout without a title-specific working directory or package files.

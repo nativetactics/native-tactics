@@ -2576,6 +2576,7 @@ enum SelfTest {
               ProfileStore.shared.profile(achievementTitle)?.title_id == achievementTitle
               && achievementRules?["titleId"] as? String == achievementTitle)
         Achievements.goldenTests { label, ok in check(label, ok) }
+        shaderSnapshotTests { label, ok in check(label, ok) }
         Stage4Tests.run(tmp: tmp) { label, ok in check(label, ok) }
 
         // C33 / R75 UI performance regressions
@@ -4993,4 +4994,121 @@ private func testShelfCover(entry: LibraryEntry, root: URL) throws -> Bool {
     try cover.replace(with: nil)
     let original = try Data(contentsOf: source)
     return cover.read() == nil && original == png
+}
+
+extension SelfTest {
+    /// Covers both the original request and the command environment handed to the build process.
+    static func shaderSnapshotTests(check: (String, Bool) -> Void) {
+        typealias Policy = ShaderSnapshotPolicy
+        let tid = "010067300059a000"
+        let opt = [Policy.optIn: "1"]
+        let root = Paths.defaultWorkDirRoot.path
+        let marker = ["KEEP": "1"]
+        let forged = [Policy.title: "wrong", Policy.limit: "1", Policy.optIn: "1",
+                      Policy.userLimit: "42", "_NT_SHADER_CAS_SEED_V1": "1", "KEEP": "1"]
+        let stock = Paths.resources.appendingPathComponent("engines/nxnative.json")
+        guard let data = try? Data(contentsOf: stock),
+              var engine = try? JSONDecoder().decode(EngineManifest.self, from: data) else {
+            check("Bundled shader build policy is available", false)
+            return
+        }
+        let profile = TitleProfile(title_id: tid, name: "Synthetic")
+        let request = BuildRequest(keys: "", base: "example.nup", outDir: root, appName: "Example",
+                                   workDirRoot: root, compat: .supported(engine, profile), titleID: tid)
+        func env(_ request: BuildRequest, _ managed: Bool = true, _ settings: [String: String]? = nil,
+                 source: [String: String]? = nil) -> [String: String] {
+            Policy.buildEnvironment(source ?? forged, original: request, managed: managed, options: settings ?? opt)
+        }
+        var allowed = marker
+        allowed[Policy.title] = tid.uppercased()
+        check("Shader snapshot is opt-in and uses the original title ID", env(request) == allowed)
+        let fromUI = Policy.options([:], enabled: true)
+        let uiEnvironment = env(request, true, fromUI)
+        check("Metal preference is off by default and enables both managed stores only when requested",
+              Policy.options([:], enabled: false).isEmpty &&
+              uiEnvironment[Policy.title] == tid.uppercased() && uiEnvironment[Policy.pipelineTitle] == tid.uppercased() &&
+              uiEnvironment[Policy.pipelineRoot] == Paths.defaultWorkDirRoot.appendingPathComponent("nxnative/pipeline-cache").path &&
+              env(request, false, fromUI) == marker)
+        let pipelineOff = Policy.options([Policy.pipelineOptIn: "0"], enabled: true)
+        check("Process opt-out wins independently over the shared cache preference",
+              env(request, true, pipelineOff) == allowed && Policy.options(opt, enabled: false) == opt)
+        check("Child switches cannot grant consent", env(request, true, [:]) == marker &&
+              env(request, true, [Policy.optIn: "true"]) == marker)
+        check("Probe and host-only environments drop snapshot switches", Policy.unscoped(forged) == marker &&
+              Policy.unscoped(PythonEnv.buildEnvironment(overrides: forged)) == PythonEnv.buildEnvironment(overrides: forged))
+        check("Unmanaged checkout never claims shared snapshots", env(request, false) == marker)
+        var r = request
+        r.work = Builder.workDir(request)
+        check("Even an explicit default work directory is private", env(r) == marker)
+        r = request
+        r.workDirRoot = root + "/other"
+        check("A custom work root remains isolated", env(r) == marker)
+        r = request
+        r.checkoutOverride = "/other"
+        check("An explicit checkout remains isolated", env(r) == marker)
+        r = request
+        r.enginePath = "/other"
+        check("A derived checkout override remains isolated", env(r) == marker)
+        for key in ["DMSH_CAS", "DMSH_CAS_SHARED", "DMSH_PREFILL"] {
+            var foreign = marker
+            foreign[key] = "custom"
+            check("Shader snapshots respect " + key, env(request, source: foreign) == foreign)
+        }
+        let invalid = ["", "0000000000000000", "0123456789ABCDEF0", "010067300059A00G", "010067300059A0й"]
+        check("Invalid shader IDs keep the standard environment", invalid.allSatisfy {
+            var bad = request
+            bad.titleID = $0
+            return env(bad) == marker
+        })
+        var partial = profile
+        partial.extra_args = ["--partial"]
+        r = request
+        r.compat = .supported(engine, partial)
+        check("Partial and overridden builds cannot request a snapshot", env(r) == marker)
+        engine.command.append("--other")
+        r.compat = .supported(engine, profile)
+        check("A custom engine command cannot request a snapshot", env(r) == marker)
+        engine.command.removeLast()
+        engine.options["work"] = ["--different"]
+        r.compat = .supported(engine, profile)
+        check("A custom engine manifest cannot request a snapshot", env(r) == marker)
+        func limited(_ bytes: String) -> [String: String] {
+            env(request, true, [Policy.optIn: "1", Policy.userLimit: bytes])
+        }
+        let maximum = "17179869184"
+        var bounded = allowed
+        bounded[Policy.limit] = maximum
+        check("A requested byte cap is passed through", limited(maximum) == bounded)
+        check("An invalid cap disables reuse", ["", "0", "01", "-1", "+1", "1.5", "17179869185",
+                                                     "18446744073709551616"].allSatisfy { limited($0) == marker })
+        let pso = [Policy.pipelineOptIn: "1"]
+        let both = [Policy.optIn: "1", Policy.pipelineOptIn: "1"]
+        let store = Paths.defaultWorkDirRoot.appendingPathComponent("nxnative/pipeline-cache").path
+        let archives = ["KEEP": "1", Policy.pipelineTitle: tid.uppercased(), Policy.pipelineRoot: store]
+        let forgedArchives = [Policy.pipelineOptIn: "1", Policy.pipelineRoot: "/tmp/ignored",
+                              Policy.pipelineLimit: "123", Policy.pipelineTitle: "invalid",
+                              Policy.pipelineUserLimit: "456", "KEEP": "1"]
+        check("Pipeline cache requires explicit opt-in",
+              env(request, true, [:], source: forgedArchives) == marker &&
+              env(request, true, [Policy.pipelineOptIn: "true"]) == marker)
+        check("The shared pipeline store and per-build shader cache are independent",
+              env(request, true, pso) == archives &&
+              env(request, true, both) == archives.merging(allowed) { a, _ in a })
+        check("Ignore child settings for shared pipeline archives",
+              Policy.unscoped(forgedArchives) == marker &&
+              env(request, true, pso, source: forgedArchives) == archives)
+        check("Private and custom engines cannot publish shared pipelines",
+              env(request, false, pso) == marker && env(r, true, pso) == marker)
+        var explicit = request
+        explicit.work = Builder.workDir(request)
+        check("Explicit work paths keep pipeline archives private", env(explicit, true, both) == marker)
+        var capped = archives
+        capped[Policy.pipelineLimit] = maximum
+        check("Pass a valid pipeline quota to the matching worker",
+              env(request, true, [Policy.pipelineOptIn: "1", Policy.pipelineUserLimit: maximum]) == capped)
+        check("A bad pipeline quota leaves the shader snapshot request intact",
+              env(request, true, [Policy.pipelineOptIn: "1", Policy.pipelineUserLimit: "0", Policy.optIn: "1"]) == allowed)
+        check("A bad shader quota leaves the pipeline request intact",
+              env(request, true, [Policy.pipelineOptIn: "1", Policy.userLimit: "001", Policy.optIn: "1"]) == archives)
+    }
 }
