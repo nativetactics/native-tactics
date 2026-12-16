@@ -30,6 +30,7 @@ zip_store	.dat:.mp4:.metallib
 mem_reserve	0x100000000
 mem_alias	0x10000000
 mem_stack	0x10000000
+mem_39bit	on
 app_pool	0xCD500000
 # the NPDM declares 0 MB of system resource: IsVirtualAddressMemoryEnabled is false, as on Horizon (Big Brain Academy: Brain vs. Brain sets a heap only then)
 sys_resource	0x0
