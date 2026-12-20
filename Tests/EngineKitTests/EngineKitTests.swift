@@ -72,9 +72,8 @@ final class EngineKitTests: XCTestCase {
             .deletingLastPathComponent().deletingLastPathComponent()
         let lock = root.appendingPathComponent("scripts/engine_kit_lock.json")
         // Review the sequence and the approved inputs together whenever the bundled layer changes.
-        XCTAssertEqual(EngineKitStore.bundledSequence, 2026122001)
-        XCTAssertEqual(try EngineKit.fingerprint(lock),
-                       "4b2d4411f4366900e42f1ab9dae7cd32cf95aba6af334e7416349a63d208e906")
+        XCTAssertEqual(EngineKitStore.bundledSequence, 2026122005)
+        XCTAssertEqual(try EngineKit.fingerprint(lock), EngineKitStore.bundledLockSHA256)
     }
 
     func testStaleChannelDoesNotOfferOrInstallADowngrade() throws {
@@ -223,15 +222,27 @@ final class EngineKitTests: XCTestCase {
         let prior = EngineKitStore(base: base, trust: trust, bundledLayer: nil, minimumSequence: a.kit.sequence)
         let installedA = try prior.install(a, archive: archiveA, expected: prior.selection())
         let saved = try prior.selection()
-        let store = EngineKitStore(base: base, trust: trust, bundledLayer: nil, minimumSequence: b.kit.sequence)
+        let patchUpdate = env["KIT_PATCH_ONLY"] == "1"
+        let store: EngineKitStore
+        if patchUpdate {
+            XCTAssertEqual(b.kit.sequence, EngineKitStore.bundledSequence)
+            XCTAssertEqual(a.kit.upstream, b.kit.upstream)
+            XCTAssertEqual(a.kit.chain, b.kit.chain)
+            XCTAssertNotEqual(a.kit.patchRecipe, b.kit.patchRecipe)
+            store = EngineKitStore(base: base, trust: trust, bundledLayer: nil)
+            XCTAssertEqual(try store.channelStatus(a, expected: .init()), .noUpdate)
+            XCTAssertEqual(try store.channelStatus(b, expected: .init()), .available)
+        } else {
+            XCTAssertNotEqual(a.kit.upstream, b.kit.upstream)
+            XCTAssertNotEqual(a.kit.chain, b.kit.chain)
+            store = EngineKitStore(base: base, trust: trust, bundledLayer: nil, minimumSequence: b.kit.sequence)
+        }
         XCTAssertEqual(try store.activeRoot(), installedA)
         XCTAssertEqual(try store.channelStatus(a, expected: saved), .noUpdate)
         fails(.olderRelease, try store.install(a, archive: archiveA, expected: saved))
         XCTAssertEqual(try store.selection(), saved)
         XCTAssertEqual(try store.channelStatus(b, expected: saved), .available)
         _ = try store.install(b, archive: archiveB, expected: saved)
-        XCTAssertNotEqual(a.kit.upstream, b.kit.upstream)
-        XCTAssertNotEqual(a.kit.chain, b.kit.chain)
         let current = try store.selection()
         XCTAssertEqual(try store.channelStatus(b, expected: current), .current)
         XCTAssertEqual(try store.channelStatus(a, expected: current), .noUpdate)

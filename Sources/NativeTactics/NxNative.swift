@@ -53,6 +53,8 @@ enum NxNativeInput {
         if FileManager.default.fileExists(atPath: baseExefs.path, isDirectory: &isDir), isDir.boolValue { return true }
         if FileManager.default.fileExists(atPath: folder.appendingPathComponent("exefs").path, isDirectory: &isDir), isDir.boolValue,
            FileManager.default.fileExists(atPath: folder.appendingPathComponent("romfs").path, isDirectory: &isDir) { return true }
+        // A complete ExeFS alone still identifies a direct unpacked version.
+        if hasExeFSMain(folder) && dumpHasCode(folder) { return true }
         return !dumpUpdateDirs(folder).isEmpty
     }
 
@@ -222,6 +224,18 @@ enum NxNativeInput {
         return programID(fromNPDM: data)
     }
 
+    /// Only warn about the selected version. An empty program can share its data with another one.
+    static func noVisibleDumpFiles(_ version: URL) -> Bool {
+        let folder = version.appendingPathComponent("romfs")
+        var interrupted = false
+        guard let scan = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil,
+                options: [.skipsHiddenFiles], errorHandler: { _, _ in interrupted = true; return false }) else {
+            return false
+        }
+        for case let file as URL in scan where isRegularFile(file) { return false }
+        return !interrupted
+    }
+
     /// Best-effort GameInfo without prod.keys (NUP / dump only). Sets `error` when unverified / invalid.
     static func probe(_ path: String, titleID: String? = nil) -> GameInfo {
         var g = GameInfo(path: path)
@@ -267,10 +281,23 @@ enum NxNativeInput {
         case .dump:
             g.publisher = "Switch 2 dump"
             g.container = "dump"
-            if !isDump(url) {
+            if let selected = dumpPackSource(url) {
+                if noVisibleDumpFiles(selected) {
+                    g.inputWarning = L.t("No visible files in the selected romfs folder. Check that the game data was copied.",
+                                         "В выбранной папке romfs нет видимых файлов. Проверьте, все ли данные игры скопированы.")
+                }
+            } else {
+                let latest = dumpUpdateDirs(url).max { (Int($0.lastPathComponent) ?? 0) < (Int($1.lastPathComponent) ?? 0) }
+                let selected = latest ?? dumpBaseOf(url) ?? url
+                if hasCode(selected), !FileManager.default.fileExists(atPath: selected.appendingPathComponent("romfs").path) {
+                    g.error = L.t("The selected version has no romfs folder next to exefs. Copy the full version again.",
+                                  "У выбранной версии рядом с exefs нет папки romfs. Скопируйте эту версию целиком.")
+                    return g
+                }
                 g.error = L.t("not a valid dump (need exefs/main + main.npdm + romfs; newest update must be complete)",
                               "неверный dump (нужны exefs/main + main.npdm + romfs; старшее обновление должно быть полным)")
-            } else {
+            }
+            if g.error == nil {
                 if g.applicationID == "0000000000000000", let tid = dumpTitleID(url) {
                     g.applicationID = tid; g.titleID = tid
                 }

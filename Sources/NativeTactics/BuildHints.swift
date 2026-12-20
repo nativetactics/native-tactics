@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 
 /// Build diagnostics for the launcher, including profile warnings on successful builds.
 enum BuildHints {
@@ -84,6 +85,10 @@ enum BuildHints {
                        ru: "Сборка отменена. Нажмите «Собрать», когда будете готовы.").text
         }
         if status == 3 {
+            let prefix = "ERROR: [app-copy] "
+            if let line = log.last, line.hasPrefix(prefix) {
+                return String(line.dropFirst(prefix.count).prefix(while: { !$0.isNewline }))
+            }
             return Hit(en: "The engine finished but the .app did not appear. Check the log path above and free disk space, then rebuild.",
                        ru: "Движок завершился, но .app не появился. Смотрите журнал выше, освободите место на диске и соберите снова.").text
         }
@@ -164,10 +169,28 @@ enum BuildHints {
         return Paths.localSub("staging").appendingPathComponent("\(base).\(id).building.app").path
     }
 
-    /// Publish staging → final. Uses replace when final exists (APFS-atomic on same volume,
-    /// or stages a sibling on the target volume first when publishing to an external disk); otherwise move.
-    /// Returns nil on success, or an error message.
-    static func publish(staging: String, final outApp: String) -> String? {
+    /// Recheck the copy without executing a launcher from the destination.
+    static func verifyCopiedApp(_ path: String, engineID: String?, expectedTitleID: String) throws {
+        if engineID == "nxnative",
+           let issue = NxNativeVerify.staticCheck(app: path, expectedTitleID: expectedTitleID) {
+            throw BuildError.message(L.t("The copied app failed its file check.", "Файлы копии не прошли проверку.") + "\n" + issue)
+        }
+        let status = Sh.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", path])
+        guard status == 0 else {
+            throw BuildError.message(L.t(
+                "The copied app failed signature verification (codesign \(status)). Try a local folder outside iCloud Drive.",
+                "Копия приложения не прошла проверку подписи (код codesign \(status)). Выберите локальную папку вне iCloud Drive."))
+        }
+    }
+
+    private static func volumeID(_ url: URL) -> NSObject? {
+        (try? url.resourceValues(forKeys: [.volumeIdentifierKey]))?.volumeIdentifier as? NSObject
+    }
+
+    /// Keep the direct move/replace only when both volumes are known to be the same.
+    static func publish(staging: String, final outApp: String,
+                        volume: (URL) -> NSObject? = volumeID,
+                        verifyCopy: (String) throws -> Void) -> String? {
         let fm = FileManager.default
         guard fm.fileExists(atPath: staging) else {
             return L.t("Staging app missing after a successful engine exit: \(staging)",
@@ -176,32 +199,56 @@ enum BuildHints {
         let stagingURL = URL(fileURLWithPath: staging)
         let outURL = URL(fileURLWithPath: outApp)
         let outParent = outURL.deletingLastPathComponent()
+        let stageVol = volume(stagingURL)
+        let sameVolume = stageVol != nil && stageVol == volume(outParent)
+        let replacing = fm.fileExists(atPath: outApp)
         do {
-            if fm.fileExists(atPath: outApp) {
-                let stageVol = (try? stagingURL.resourceValues(forKeys: [.volumeIdentifierKey]))?.volumeIdentifier as? NSObject
-                let outVol = (try? outParent.resourceValues(forKeys: [.volumeIdentifierKey]))?.volumeIdentifier as? NSObject
-                let sameVolume = (stageVol != nil && outVol != nil && stageVol == outVol)
-                if sameVolume {
+            if sameVolume {
+                if replacing {
                     _ = try fm.replaceItemAt(outURL, withItemAt: stagingURL, backupItemName: nil, options: .usingNewMetadataOnly)
                 } else {
-                    let sibling = outParent.appendingPathComponent(".\(outURL.lastPathComponent).\(UUID().uuidString).incoming.app")
-                    try? fm.removeItem(at: sibling)
-                    do {
-                        try fm.copyItem(at: stagingURL, to: sibling)
-                        _ = try fm.replaceItemAt(outURL, withItemAt: sibling, backupItemName: nil, options: .usingNewMetadataOnly)
-                        try? fm.removeItem(at: sibling)
-                    } catch {
-                        try? fm.removeItem(at: sibling)
-                        throw error
-                    }
+                    try fm.moveItem(at: stagingURL, to: outURL)
                 }
             } else {
-                try fm.moveItem(at: stagingURL, to: outURL)
+                func identity(_ url: URL) throws -> [NSNumber] {
+                    let info = try fm.attributesOfItem(atPath: url.path)
+                    guard info[.type] as? FileAttributeType == .typeDirectory,
+                          let device = info[.systemNumber] as? NSNumber,
+                          let inode = info[.systemFileNumber] as? NSNumber else {
+                        throw BuildError.message(L.t("Expected an app directory.", "Ожидалась папка приложения."))
+                    }
+                    return [device, inode]
+                }
+                let previous = replacing ? try identity(outURL) : nil
+                let temp = outParent.appendingPathComponent(".nt-copy-\(UUID().uuidString).noindex", isDirectory: true)
+                try fm.createDirectory(at: temp, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+                defer { try? fm.removeItem(at: temp) }
+                let copy = temp.appendingPathComponent(outURL.lastPathComponent, isDirectory: true)
+                try fm.copyItem(at: stagingURL, to: copy)
+                let candidate = try identity(copy)
+                try verifyCopy(copy.path)
+                guard try identity(copy) == candidate, try previous == nil || identity(outURL) == previous else {
+                    throw BuildError.message(L.t("The app changed during copying. Installation stopped.",
+                                                 "Во время копирования приложение изменилось. Установка остановлена."))
+                }
+                // No remove-then-move fallback. On failure the previous app stays in place.
+                let flags = UInt32(replacing ? RENAME_SWAP : RENAME_EXCL)
+                guard renameatx_np(AT_FDCWD, copy.path, AT_FDCWD, outApp, flags) == 0 else {
+                    let code = errno
+                    if code == ENOTSUP || code == EINVAL {
+                        throw BuildError.message(L.t("This volume cannot safely install the app. Choose a local APFS folder.",
+                                                     "На этом томе нельзя безопасно установить приложение. Выберите локальную папку на APFS."))
+                    }
+                    throw NSError(domain: NSPOSIXErrorDomain, code: Int(code))
+                }
             }
-            // Leftover staging (replace or cross-volume copy may leave it)
             removeStaging(staging)
             return nil
         } catch {
+            if !sameVolume {
+                return "[app-copy] " + FriendlyError.describe(error) + "\n" +
+                    L.t("The original build is in \(staging)", "Собранное приложение осталось в \(staging)")
+            }
             return L.t("Could not publish app (\(error.localizedDescription)). Staging left at \(staging)",
                        "Не удалось опубликовать приложение (\(error.localizedDescription)). Staging: \(staging)")
         }

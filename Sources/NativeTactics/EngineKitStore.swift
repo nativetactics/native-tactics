@@ -38,8 +38,9 @@ struct EngineKitStore: Sendable {
     let base: URL
     let trust: EngineKit.Trust
     let bundledLayer: URL?
-    // Paired with scripts/engine_kit_lock.json by testBundledSequenceMatchesReviewedLayer.
-    static let bundledSequence = 2026122001
+    // Review both values together. The packaging preflight reads these literals before building.
+    static let bundledSequence = 2026122005
+    static let bundledLockSHA256 = "ba702a951be511a20677c2a0c955938643e09ed806cea05a9af92ddcd5b73a42"
     private let minimumSequence: Int
 
     init(base: URL, trust: EngineKit.Trust, bundledLayer: URL?, minimumSequence: Int = Self.bundledSequence) {

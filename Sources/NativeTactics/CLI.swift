@@ -166,6 +166,7 @@ enum CLI {
         let g: GameInfo
         if keysOptionalInput {
             g = NxNativeInput.probe(base, titleID: o["title-id"] ?? o["title"])
+            if let warning = g.inputWarning { say("[3/4] " + warning) }
             if let e = g.error {
                 say("[3/4] ERROR: \(e)")
                 // inspect-only must not return 0 on garbage / unverified NUP

@@ -9,6 +9,7 @@ struct GameInfo: Equatable {
     var container = ""
     var icon: String?
     var error: String?
+    var inputWarning: String?
     var displayName: String { L.russian && !nameRu.isEmpty ? nameRu : (name.isEmpty ? (path as NSString).lastPathComponent : name) }
     var roleLabel: String {
         switch role {

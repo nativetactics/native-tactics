@@ -1084,9 +1084,30 @@ enum SelfTest {
             try "new".write(to: staging.appendingPathComponent("marker"), atomically: true, encoding: .utf8)
             try FileManager.default.createDirectory(at: final, withIntermediateDirectories: true)
             try "old".write(to: final.appendingPathComponent("marker"), atomically: true, encoding: .utf8)
-            let err = BuildHints.publish(staging: staging.path, final: final.path)
+            let err = BuildHints.publish(staging: staging.path, final: final.path) { copy in
+                guard try String(contentsOfFile: copy + "/marker", encoding: .utf8) == "new" else {
+                    throw CocoaError(.fileReadCorruptFile)
+                }
+            }
             let body = (try? String(contentsOf: final.appendingPathComponent("marker"), encoding: .utf8)) ?? ""
             check("build publish replaces working app", err == nil && body == "new" && !FileManager.default.fileExists(atPath: staging.path))
+            for replacing in [false, true] {
+                let output = replacing ? final : dir.appendingPathComponent("First.app")
+                let source = dir.appendingPathComponent("Rejected-\(replacing).app")
+                try FileManager.default.createDirectory(at: source, withIntermediateDirectories: false)
+                try "rejected".write(to: source.appendingPathComponent("marker"), atomically: true, encoding: .utf8)
+                var checked = false
+                let refused = BuildHints.publish(staging: source.path, final: output.path, volume: { _ in nil }) { copy in
+                    checked = copy != source.path && copy != output.path
+                        && (try? String(contentsOfFile: copy + "/marker", encoding: .utf8)) == "rejected"
+                    throw BuildError.message("synthetic copy rejection")
+                }
+                let after = try? String(contentsOf: output.appendingPathComponent("marker"), encoding: .utf8)
+                let safe = replacing ? after == "new" : !FileManager.default.fileExists(atPath: output.path)
+                check("unverified copy refused before installation (replace=\(replacing))",
+                      checked && refused?.contains("synthetic copy rejection") == true && safe
+                      && FileManager.default.fileExists(atPath: source.path))
+            }
             try? FileManager.default.removeItem(at: dir)
         } catch { check("build publish replaces working app", false) }
                 check("metal: download progress parsed", MetalToolchain.percent("Downloading Metal Toolchain: 42.5% (300 MB of 700 MB)") == 0.425 && MetalToolchain.percent("Done") == nil)
@@ -1801,6 +1822,26 @@ enum SelfTest {
             check("dump base/exefs layout detected", NxNativeInput.kind(dumpBase.path) == .dump)
             let dumpProbed = NxNativeInput.probe(dumpBase.path)
             check("dump probe reads NPDM title", dumpProbed.applicationID.uppercased() == "010067300059A000" && dumpProbed.error == nil)
+            check("selected empty romfs warns without preventing shared data",
+                  dumpProbed.inputWarning != nil && dumpProbed.error == nil)
+            do {
+                let direct = tmp.appendingPathComponent("direct-unpacked")
+                try fm.copyItem(at: dumpBase.appendingPathComponent("base"), to: direct)
+                let data = direct.appendingPathComponent("romfs")
+                let visible = data.appendingPathComponent("a/item")
+                try Data([1]).write(to: data.appendingPathComponent(".hidden"))
+                check("hidden files alone do not silence the warning",
+                      NxNativeInput.probe(direct.path).inputWarning != nil)
+                try Data([2]).write(to: visible)
+                let full = NxNativeInput.probe(direct.path)
+                check("visible nested romfs data clears the warning",
+                      full.error == nil && full.inputWarning == nil)
+                try fm.removeItem(at: data)
+                let missing = NxNativeInput.probe(direct.path)
+                check("unpacked ExeFS with no romfs stays on the dump path",
+                      NxNativeInput.kind(direct.path) == .dump && missing.inputWarning == nil
+                        && missing.error?.contains("romfs") == true)
+            }
             let dumpUp = tmp.appendingPathComponent("dump-updates")
             try fm.createDirectory(at: dumpUp.appendingPathComponent("updates/589824/exefs"), withIntermediateDirectories: true)
             try fm.createDirectory(at: dumpUp.appendingPathComponent("updates/589824/romfs/b"), withIntermediateDirectories: true)

@@ -644,7 +644,12 @@ final class Builder {
                     BuildHints.removeStaging(staging)
                     return error.localizedDescription
                 }
-                return BuildHints.publish(staging: staging, final: r.outApp)
+                return BuildHints.publish(staging: staging, final: r.outApp) { copy in
+                    onLine(L.t("Verifying the copied app", "Проверка копии приложения"), nil)
+                    try BuildHints.verifyCopiedApp(copy, engineID: engineID, expectedTitleID: r.titleID)
+                    // The copy can take minutes. Recheck preserved local changes before the swap.
+                    try recheckMenus?()
+                }
             }
             if !result.started {
                 return cancelStaging()

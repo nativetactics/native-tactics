@@ -29,6 +29,7 @@ export SWIFT_DRIVER_ENABLE_EXPLICIT_MODULES="${SWIFT_DRIVER_ENABLE_EXPLICIT_MODU
 if [ -f scripts/l10n.py ] && [ -f Resources/Localizable.xcstrings ]; then
   python3 -B scripts/l10n.py check --strict
 fi
+python3 -IB scripts/engine_kit.py check-bundled
 build_flags=(--disable-sandbox --build-system native -debug-info-format none -c release)
 if [ -n "${NT_BUILD_SCRATCH:-}" ]; then build_flags+=(--scratch-path "$NT_BUILD_SCRATCH"); fi
 # Stable builds must keep the published feed and trust root.
@@ -155,6 +156,7 @@ if [ -f scripts/build_receipt.py ]; then
   python3 -B scripts/build_receipt.py write "$APP"
 fi
 # Inspect the actual staged bundle, including the report app and generated assets.
+python3 -IB scripts/engine_kit.py check-bundled --host "$APP/Contents/Resources/nt-host"
 python3 -B scripts/check_payload.py "$APP"
 if [ -n "$sparkle" ]; then
   # Preserve the signatures and entitlements of the official Sparkle helpers.

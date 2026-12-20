@@ -46,6 +46,8 @@ INPUT_PATHS = (
     "nt-host/games",
     "nt-host/tests",
     "scripts/package_app.sh",
+    "scripts/engine_kit.py",
+    "scripts/engine_kit_lock.json",
     "scripts/check_payload.py",
     "scripts/sparkle_config.py",
     "scripts/sparkle-release.env",

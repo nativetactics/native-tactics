@@ -23,8 +23,8 @@ This option is available in 0.4.35 and later. For 0.4.34, use a separate test se
 An upstream commit is a candidate. The local monitor checks the Git history, ordered patch replay and the upstream versions of files overwritten by the patch layer. A changed target of `copy_into` needs a human comparison even when all string replacements succeed. For example, an upstream translator change requires rebuilding and checking the translator with the local source changes included.
 
 1. Review the exact Git revision. Update `nt-host/UPSTREAM_PIN` and the affected patches in an isolated review. Recheck tool fingerprints and the chain header. Run the affected engine tests and the game-specific checks before promotion.
-2. Review the inputs recorded in [the kit lock](../scripts/engine_kit_lock.json). The lock records the full upstream commit, both translator hashes, patch recipe and shader chain. Commit the reviewed layer and the corresponding lock together. A local monitor draft by itself cannot authorize a kit.
-3. Choose a strictly increasing sequence and the first released launcher that supports the kit. Use a fresh output directory outside the repository. For example, with `UPSTREAM`, `SEQ`, `MINIMUM` and `OUTPUT` set in the release shell, run
+2. Review the inputs recorded in [the kit lock](../scripts/engine_kit_lock.json). The lock records the full upstream commit, both translator hashes, patch recipe and shader chain. For a new bundled layer, update `bundledSequence`, `bundledLockSHA256` (SHA-256 of the exact lock file) and the sequence assertion in EngineKitTests together. Run `python3 -IB scripts/engine_kit.py check-bundled`. Packaging checks both the source and the staged copy. A local monitor draft by itself cannot authorize a kit.
+3. Choose a strictly increasing sequence at least as high as the bundled sequence and the first released launcher that supports the kit. Use a fresh output directory outside the repository. For example, with `UPSTREAM`, `SEQ`, `MINIMUM` and `OUTPUT` set in the release shell, run
 
 ```sh
 /usr/bin/python3 -IB scripts/engine_kit.py build \

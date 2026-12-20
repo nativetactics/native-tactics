@@ -36,6 +36,66 @@ def sha(path):
     return digest.hexdigest()
 
 
+def layer_recipe(host):
+    """Reproduce the stamp identity using only data. Never run files from a staged app."""
+    def leaf(relative):
+        require(isinstance(relative, str) and relative and Path(relative).as_posix() == relative
+                and not Path(relative).is_absolute() and ".." not in Path(relative).parts,
+                "invalid payload path")
+        path = host / relative
+        require(path.resolve() == host.resolve() / relative and path.is_file(), "missing or linked " + relative)
+        return path
+
+    def add(kind, path, name=None):
+        rel = path.relative_to(host).as_posix()
+        lines.append(f"{kind} {name or rel} sha256={sha(leaf(rel))}")
+
+    # Keep in sync with nt-host/apply_nt_host.py write_stamp. A change to that
+    # script is itself covered by the payload hash.
+    lines = ["layer=nt-host-m6b"]
+    patches = sorted((host / "patches").glob("*.json"))
+    require(patches, "missing patch layer")
+    copied = {"apply_nt_host.py"}
+    for path in patches:
+        add("patch", path, path.name)
+        entry = json.loads(path.read_bytes())
+        for item in entry.get("copy_into", []):
+            copied.add(item["src"])
+    for directory in ("include", "headers"):
+        for path in sorted((host / directory).glob("*.h")):
+            add("header", path)
+            copied.discard(path.relative_to(host).as_posix())
+    for rel in sorted(copied):
+        add("payload", leaf(rel))
+    return hashlib.sha256("\n".join(lines).encode()).hexdigest(), len(patches)
+
+
+def check_bundled(root, *, host=None, sequence=None, payload=None):
+    """Check the launcher floor and reviewed kit before packaging or publishing."""
+    source = root / "Sources/NativeTactics/EngineKitStore.swift"
+    lock = root / "scripts/engine_kit_lock.json"
+    require(not source.is_symlink() and not lock.is_symlink(), "linked engine approval")
+    swift = source.read_text(encoding="utf-8")
+    floors = re.findall(r"^\s*static let bundledSequence = ([1-9][0-9]{0,11})\s*$", swift, re.M)
+    hashes = re.findall(r'^\s*static let bundledLockSHA256 = "([0-9a-f]{64})"\s*$', swift, re.M)
+    require(len(floors) == 1 and hashes == [sha(lock)],
+            "review bundledSequence and bundledLockSHA256 against engine_kit_lock.json")
+    floor = int(floors[0])
+    if sequence is not None:
+        require(type(sequence) is int and floor <= sequence < 10**12, "engine sequence below launcher floor or invalid")
+    approved = json.loads(lock.read_bytes())
+    host = host if host is not None else root / "nt-host"
+    require(not host.is_symlink() and (host / "UPSTREAM_PIN").read_text().strip() == approved["upstream"],
+            "bundled upstream is not approved")
+    require(sha(host / "include/dmsh_xlate") == approved["translatorSHA256"], "unexpected translator")
+    recipe, count = layer_recipe(host)
+    require(recipe == approved["patchRecipe"], "bundled patch recipe differs from approval")
+    if payload is not None:
+        require(payload.get("sequence") == sequence and payload.get("patchCount") == count and
+                all(payload.get(k) == v for k, v in approved.items()), "payload differs from approved kit")
+    return floor, count, recipe
+
+
 def command(args, cwd, **kw):
     env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "PYTHON"))}
     env.update(GIT_OPTIONAL_LOCKS="0", GIT_NO_REPLACE_OBJECTS="1", GIT_CONFIG_NOSYSTEM="1",
@@ -193,6 +253,7 @@ def reuse_history(draft, expected, stage):
 
 def build(args):
     require(0 < args.sequence < 10**12, "invalid engine sequence")
+    check_bundled(PROJECT, sequence=args.sequence)
     require(re.fullmatch(r"[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}", args.minimum), "invalid launcher version")
     require(0 < len(args.notes.strip()) <= 600, "supply a brief change description")
     upstream = args.upstream.expanduser().resolve()
@@ -256,6 +317,7 @@ def envelope(args):
     require(len(base64.b64decode(signature, validate=True)) == 64, "invalid Ed25519 signature length")
     encoded = {"payload": base64.b64encode(payload).decode("ascii"), "signature": signature}
     verify_signature(encoded, PROJECT / "scripts/sparkle-release.env")
+    check_bundled(PROJECT, sequence=item["sequence"], payload=item)
     with args.out.open("x", encoding="ascii") as output:
         json.dump(encoded, output, sort_keys=True)
         output.write("\n")
@@ -264,6 +326,8 @@ def envelope(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
+    check = commands.add_parser("check-bundled")
+    check.add_argument("--host", type=Path, help="check the staged app's nt-host directory")
     builder = commands.add_parser("build")
     builder.add_argument("--upstream", type=Path, required=True)
     builder.add_argument("--sequence", type=int, required=True)
@@ -283,7 +347,11 @@ def main():
     wrap.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     try:
-        {"build": build, "envelope": envelope, "preview": preview}[args.action](args)
+        if args.action == "check-bundled":
+            floor, count, recipe = check_bundled(PROJECT, host=args.host)
+            print(f"Reviewed engine {floor}, {count} patches, recipe {recipe}")
+        else:
+            {"build": build, "envelope": envelope, "preview": preview}[args.action](args)
     except (OSError, KeyError, ValueError, zipfile.BadZipFile, subprocess.SubprocessError) as error:
         parser.exit(1, f"engine kit: {error}\n")
 

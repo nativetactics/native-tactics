@@ -19,6 +19,46 @@ enum ShaderTableProof {
         return inspect(app, parse: false) == expected
     }
 
+    // Check declared secondary RomFS targets on both preflights. A shared
+    // target is valid. Old tables without a per-program field make no claim.
+    private static func childData(_ columns: [Substring], root: Int32) -> Bool {
+        let fields = columns.filter { $0.hasPrefix("DM_ROMFS=") }
+        guard let field = fields.first else { return true }
+        let value = field.dropFirst("DM_ROMFS=".count)
+        guard fields.count == 1, value.hasPrefix("@C@/") || value.hasPrefix("@R@/"),
+              !value.contains("\0") else { return false }
+        let tail = String(value.dropFirst(4))
+        let parts = tail.split(separator: "/", omittingEmptySubsequences: false)
+        guard !parts.contains(where: { $0.isEmpty || $0 == "." || $0 == ".." }) else { return false }
+        let legacy = value.hasPrefix("@R@/")
+        let flags = O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW_ANY
+        var fd = openat(root, (legacy ? "Contents/Resources/" : "Contents/") + tail, flags)
+        // Older pack_app.py linked Resources/[pN/]romfs[.img] into a signed
+        // bundle. Verify the exact relative link without following arbitrary links.
+        if fd < 0 && legacy {
+            guard parts.count <= 2, let leaf = parts.last, leaf == "romfs" || leaf == "romfs.img" else { return false }
+            let n = parts.count == 2 ? String(parts[0].dropFirst()) : ""
+            if parts.count == 2 {
+                guard parts[0].hasPrefix("p"), let id = UInt8(n), String(id) == n else { return false }
+            }
+            let parent = openat(root, "Contents/Resources" + (n.isEmpty ? "" : "/p" + n), flags | O_DIRECTORY)
+            guard parent >= 0 else { return false }
+            defer { close(parent) }
+            let dst = "PlugIns/GameData\(n).bundle/Contents/Resources/" + tail
+            let link = (n.isEmpty ? "../" : "../../") + dst
+            var bytes = [UInt8](repeating: 0, count: link.utf8.count + 1)
+            let count = bytes.withUnsafeMutableBytes { readlinkat(parent, String(leaf), $0.baseAddress!, $0.count) }
+            guard count == link.utf8.count, bytes.prefix(count).elementsEqual(link.utf8) else { return false }
+            fd = openat(root, "Contents/" + dst, flags)
+        }
+        guard fd >= 0 else { return false }
+        defer { close(fd) }
+        var st = stat()
+        guard fstat(fd, &st) == 0 else { return false }
+        if st.st_mode & S_IFMT == S_IFDIR { return !tail.hasSuffix(".img") }
+        return st.st_mode & S_IFMT == S_IFREG && st.st_size > 0
+    }
+
     private static func inspect(_ app: URL, parse: Bool) -> [String: String]? {
         let root = open(app.path, O_RDONLY | O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW)
         guard root >= 0 else { return nil }
@@ -48,6 +88,7 @@ enum ShaderTableProof {
                 let prefix = id == 0 ? "" : "p\(id)/"
                 let maps = columns.filter { $0.hasPrefix("DM_NVN_SHMAP=") }
                 guard maps.count == 1, maps.first == "DM_NVN_SHMAP=@R@/dm/\(prefix)shader_map.tsv" else { return nil }
+                if !parse && id != 0 && !childData(columns, root: root) { return nil }
                 if id != 0 { prefixes.append(prefix) }
             }
             guard ids.contains(0), ids.count > 1 else { return nil }
@@ -199,6 +240,39 @@ extension ShaderTableProof {
         guard !reusable(app, plist: multi), full()[key] == nil else { return false }
         try fm.removeItem(at: p2)
         try data.write(to: p2)
+        // The signed program table can be unchanged while an expansion's image is absent.
+        // Simulate both preflights, old shared images and the legacy relative link.
+        let rel = "PlugIns/GameData2.bundle/Contents/Resources/p2/romfs.img"
+        let target = app.appendingPathComponent("Contents/" + rel)
+        let pointer = res.appendingPathComponent("p2/romfs.img")
+        try fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try fm.createDirectory(at: pointer.deletingLastPathComponent(), withIntermediateDirectories: true)
+        func childProof(_ path: String, shared: Bool = false) throws -> [String: Any] {
+            let rows = manifest.split(separator: "\n").enumerated().map { n, row in
+                String(row) + (n == 2 || (shared && n == 1) ? "\tDM_ROMFS=" + path : "")
+            }
+            try Data(rows.joined(separator: "\n").utf8).write(to: index)
+            return full()
+        }
+        let child = try childProof("@C@/" + rel)
+        guard child[key] != nil, !reusable(app, plist: child) else { return false }
+        try Data().write(to: target)
+        guard !reusable(app, plist: child) else { return false }
+        try data.write(to: target)
+        guard reusable(app, plist: child) else { return false }
+        let shared = try childProof("@C@/" + rel, shared: true)
+        guard reusable(app, plist: shared) else { return false }
+        let legacy = try childProof("@R@/p2/romfs.img")
+        try fm.createSymbolicLink(atPath: pointer.path, withDestinationPath: "../../" + rel)
+        guard reusable(app, plist: legacy) else { return false }
+        try fm.removeItem(at: target)
+        guard !reusable(app, plist: legacy) else { return false }
+        try fm.createSymbolicLink(at: target, withDestinationURL: map)
+        guard !reusable(app, plist: legacy) else { return false }
+        for bad in ["@C@/../map", "@R@/dm//shader_map.tsv", "@R@/p2/romfs.img\tDM_ROMFS=@R@/dm/shader_map.tsv"] {
+            let malformed = try childProof(bad)
+            guard !reusable(app, plist: malformed) else { return false }
+        }
         try Data(manifest.replacingOccurrences(of: "/p2/", with: "/p1/").utf8).write(to: index)
         return full()[key] == nil && !reusable(app, plist: multi)
     }

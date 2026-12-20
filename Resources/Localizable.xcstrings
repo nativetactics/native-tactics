@@ -3911,6 +3911,23 @@
         }
       }
     },
+    "Expected an app directory.": {
+      "comment": "BuildHints.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expected an app directory."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ожидалась папка приложения."
+          }
+        }
+      }
+    },
     "Experimental any-game — not verified, may not boot": {
       "comment": "Engines.swift",
       "localizations": {
@@ -6716,6 +6733,23 @@
         }
       }
     },
+    "No visible files in the selected romfs folder. Check that the game data was copied.": {
+      "comment": "NxNative.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No visible files in the selected romfs folder. Check that the game data was copied."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В выбранной папке romfs нет видимых файлов. Проверьте, все ли данные игры скопированы."
+          }
+        }
+      }
+    },
     "Not enough free disk space. Free up a few gigabytes and try again.": {
       "comment": "FriendlyError.swift",
       "localizations": {
@@ -9062,6 +9096,23 @@
         }
       }
     },
+    "The app changed during copying. Installation stopped.": {
+      "comment": "BuildHints.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The app changed during copying. Installation stopped."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Во время копирования приложение изменилось. Установка остановлена."
+          }
+        }
+      }
+    },
     "The app changed or is no longer available. Refresh the library and try again.": {
       "comment": "Library.swift",
       "localizations": {
@@ -9109,6 +9160,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Облачное сохранение нельзя восстановить с сохранением всех локальных файлов. Локальное сохранение сохранено."
+          }
+        }
+      }
+    },
+    "The copied app failed its file check.": {
+      "comment": "BuildHints.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The copied app failed its file check."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Файлы копии не прошли проверку."
           }
         }
       }
@@ -9538,6 +9606,23 @@
         }
       }
     },
+    "The selected version has no romfs folder next to exefs. Copy the full version again.": {
+      "comment": "NxNative.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The selected version has no romfs folder next to exefs. Copy the full version again."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "У выбранной версии рядом с exefs нет папки romfs. Скопируйте эту версию целиком."
+          }
+        }
+      }
+    },
     "The shader compiler changed. This build will refresh the shader cache.": {
       "comment": "BuildProgressDetails.swift",
       "localizations": {
@@ -9772,6 +9857,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "В этой сборке лаунчера нет ключа проверки движка."
+          }
+        }
+      }
+    },
+    "This volume cannot safely install the app. Choose a local APFS folder.": {
+      "comment": "BuildHints.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This volume cannot safely install the app. Choose a local APFS folder."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "На этом томе нельзя безопасно установить приложение. Выберите локальную папку на APFS."
           }
         }
       }
@@ -10350,6 +10452,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Проверка целостности (SHA-256)…"
+          }
+        }
+      }
+    },
+    "Verifying the copied app": {
+      "comment": "Builder.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verifying the copied app"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверка копии приложения"
           }
         }
       }

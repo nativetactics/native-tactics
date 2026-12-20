@@ -1010,6 +1010,7 @@ struct GameCard: View {
                 Text(g.displayName).font(.title2.bold())
                 if let e = g.error { Text(e).foregroundStyle(.red) }
                 else {
+                    if let warning = g.inputWarning { Text(warning).foregroundStyle(.orange) }
                     Text("\(g.publisher)  ·  \(g.roleLabel)").foregroundStyle(.secondary)
                     Text("Title ID: \(g.titleID)").font(.body.monospaced())
                     Text(L.t("Version", "Версия") + ": \(g.displayVersion.isEmpty ? "—" : g.displayVersion)\(g.versionNumber.map { " (v\($0))" } ?? "")")
