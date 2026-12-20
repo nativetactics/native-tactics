@@ -1512,6 +1512,43 @@ enum SelfTest {
             }())
 
 
+            // Work folders can predate Native Tactics or be supplied explicitly via --work.
+            do {
+                let w = tmp.appendingPathComponent("workspace Python", isDirectory: true)
+                let v = w.appendingPathComponent("venv")
+                let marker = v.appendingPathComponent("unrelated.txt")
+                try fm.createDirectory(at: v, withIntermediateDirectories: true)
+                try Data("keep".utf8).write(to: marker)
+                try PythonEnv.prepareWorkVenv(w.path, engineID: "nxnative")
+                check("nxnative leaves work/venv alone", (try? Data(contentsOf: marker)) == Data("keep".utf8))
+                func legacy() -> Bool {
+                    do { try PythonEnv.prepareWorkVenv(w.path, engineID: "macnativegames"); return true }
+                    catch { return false }
+                }
+                check("unknown work data blocks legacy venv recreation", !legacy() && fm.fileExists(atPath: marker.path))
+                let tree = w.appendingPathComponent("totk")
+                try fm.createDirectory(at: tree, withIntermediateDirectories: true)
+                try fm.createSymbolicLink(atPath: tree.appendingPathComponent(".venv").path, withDestinationPath: "../venv")
+                try Data("home = missing".utf8).write(to: v.appendingPathComponent("pyvenv.cfg"))
+                let saved = w.appendingPathComponent("venv.previous/unrelated.txt")
+                check("known broken venv moved intact before rebuild", legacy() && !fm.fileExists(atPath: v.path)
+                      && (try? Data(contentsOf: saved)) == Data("keep".utf8))
+                try fm.createDirectory(at: v, withIntermediateDirectories: true)
+                try Data("home = missing".utf8).write(to: v.appendingPathComponent("pyvenv.cfg"))
+                check("a previous recovery copy is never replaced", !legacy() && fm.fileExists(atPath: v.path)
+                      && (try? Data(contentsOf: saved)) == Data("keep".utf8))
+                let fake = w.appendingPathComponent("python")
+                try Data("fixture".utf8).write(to: fake)
+                try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: fake.path)
+                let entry = PythonEnv.Interpreter(fake.path)
+                check("interpreter retains invocation path", entry?.current == fake.path)
+                try fm.removeItem(at: fake)
+                check("a vanished interpreter expires", entry?.current == nil)
+                try Data("new".utf8).write(to: fake)
+                try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: fake.path)
+                check("replaced interpreter needs a fresh probe", entry?.current == nil)
+            }
+
             // #117. Only test interpreters from the temporary fixture. No pip or user venv.
             do {
                 let area = tmp.appendingPathComponent("Python и окружение e\u{301}")

@@ -456,7 +456,8 @@ final class Builder {
         let workPath = Builder.workDir(staged)
         do { try Builder.validateWorkDir(workPath, internalVolume: engineID == "nxnative") }
         catch { onLine("ERROR: \(error)", nil); return 2 }
-        PythonEnv.repairWorkVenv(workPath, onLine: { onLine($0, nil) })
+        do { try PythonEnv.prepareWorkVenv(workPath, engineID: engineID, onLine: { onLine($0, nil) }) }
+        catch { onLine("ERROR: \(error)", nil); return 2 }
         staged.work = workPath
         let cmd: (exe: String, args: [String], env: [String: String], cwd: String)
         do { cmd = try Builder.command(staged, scratch: scratch) } catch { onLine("ERROR: \(error)", nil); return 2 }

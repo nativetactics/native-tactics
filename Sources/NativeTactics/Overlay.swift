@@ -44,7 +44,7 @@ enum PythonEnv {
     static let dirs = ["/opt/homebrew/bin", "/usr/local/bin", "/Library/Frameworks/Python.framework/Versions/Current/bin"]
     /// python3.15 / python3.14 (or PATH / engine venv) with compression.zstd (the SDF/RomFS tools read zstd with the standard library).
     static var base: String? {
-        if let c = cachedBase { return c }
+        if let c = cachedBase?.current { return c }
         var searchDirs = dirs
         if let pathEnv = ProcessInfo.processInfo.environment["PATH"] {
             for d in pathEnv.split(separator: ":").map(String.init) where !d.isEmpty && !searchDirs.contains(d) {
@@ -53,12 +53,35 @@ enum PythonEnv {
         }
         for v in ["python3.15", "python3.14", "python3"] { for d in searchDirs {
             let p = (d as NSString).appendingPathComponent(v)
-            if Sh.ok([p, "-c", "import compression.zstd"]) { cachedBase = p; return p }
+            if Sh.ok([p, "-c", "import compression.zstd"]) { cachedBase = Interpreter(p); return p }
         } }
         return nil
     }
-    private static var cachedBase: String?
-    private static var cachedInspector: String?
+    /// Recheck a cached Python when Homebrew moves it, replaces it at the
+    /// same path, or removes execute permission. Preserve the venv entry path.
+    struct Interpreter {
+        let path: String
+        private let device: dev_t
+        private let inode: ino_t
+        private let changed: timespec
+        init?(_ path: String) {
+            var st = stat()
+            guard stat(path, &st) == 0, (st.st_mode & S_IFMT) == S_IFREG,
+                  FileManager.default.isExecutableFile(atPath: path) else { return nil }
+            self.path = path
+            device = st.st_dev
+            inode = st.st_ino
+            changed = st.st_ctimespec
+        }
+        var current: String? {
+            guard let actual = Interpreter(path), inode == actual.inode, device == actual.device,
+                  changed.tv_sec == actual.changed.tv_sec, changed.tv_nsec == actual.changed.tv_nsec else { return nil }
+            return path
+        }
+    }
+
+    private static var cachedBase: Interpreter?
+    private static var cachedInspector: Interpreter?
     static var lastInspectorHint: String?
     static var venv: URL { Paths.localSub("python").appendingPathComponent("venv") }
     static func healthy(_ py: String, imports: String = "cryptography, compression.zstd") -> Bool { Sh.ok([py, "-c", "import \(imports)"]) }
@@ -133,14 +156,14 @@ enum PythonEnv {
     /// Managed venv with cryptography (pinned in tools/requirements-inspect.txt); created or rebuilt on demand.
     /// Also reuses a healthy engine `.venv` before trying to bootstrap a new venv via pip.
     static func inspector(onLine: ((String) -> Void)? = nil) -> String? {
-        if let c = cachedInspector { return c }
+        if let c = cachedInspector?.current { return c }
         let py = venv.appendingPathComponent("bin/python").path
-        if healthy(py) { cachedInspector = py; return py }
+        if healthy(py) { cachedInspector = Interpreter(py); return py }
         for e in EngineRegistry.shared.engines where e.available {
             let root = URL(fileURLWithPath: e.path, isDirectory: true)
             for cand in inspectionPaths(root) {
                 if FileManager.default.isExecutableFile(atPath: cand), healthy(cand) {
-                    cachedInspector = cand; return cand
+                    cachedInspector = Interpreter(cand); return cand
                 }
             }
         }
@@ -156,25 +179,84 @@ enum PythonEnv {
         let req = Paths.resources.appendingPathComponent("tools/requirements-inspect.txt").path
         guard Sh.run([py, "-m", "pip", "install", "--disable-pip-version-check", "-q", "-r", req], onLine: { lastInspectorHint = $0; onLine?($0) }) == 0, healthy(py) else { return nil }
         lastInspectorHint = nil
-        cachedInspector = py; return py
+        cachedInspector = Interpreter(py); return py
     }
 
-    /// The engine creates <work>/venv only when venv/bin/python is missing; a venv whose interpreter was removed
-    /// (dangling symlink, or one that no longer starts) must go so the engine rebuilds it with an existing Python.
-    @discardableResult
-    static func repairWorkVenv(_ work: String, onLine: ((String) -> Void)? = nil) -> Bool {
+    /// MacNativeGames uses --clear when the interpreter disappears. Refuse an
+    /// unfamiliar work tree and preserve an identified broken environment.
+    /// nxnative selects its own Python, so it must never repair this folder.
+    static func prepareWorkVenv(_ work: String, engineID: String?, onLine: ((String) -> Void)? = nil) throws {
+        guard engineID == "macnativegames" else { return }
         let fm = FileManager.default
-        let v = (work as NSString).appendingPathComponent("venv")
-        guard (try? fm.attributesOfItem(atPath: v)) != nil else { return false }
-        let py = (v as NSString).appendingPathComponent("bin/python")
-        if Sh.ok([py, "-c", "import sys"]) { return false }
-        let target = (try? fm.destinationOfSymbolicLink(atPath: py)) ?? "?"
-        onLine?(L.t("work venv is broken (bin/python → \(target)); removing it so the engine recreates it",
-                    "venv рабочей папки сломан (bin/python → \(target)); удаляю, движок создаст заново"))
-        try? fm.removeItem(atPath: v)
-        let link = (work as NSString).appendingPathComponent("totk/.venv")   // engine links tree/.venv → ../venv
-        if (try? fm.destinationOfSymbolicLink(atPath: link)) != nil, !fm.fileExists(atPath: link) { try? fm.removeItem(atPath: link) }
-        return true
+        let root = URL(fileURLWithPath: work, isDirectory: true)
+        let v = root.appendingPathComponent("venv", isDirectory: true)
+        let tree = root.appendingPathComponent("totk", isDirectory: true)
+        let link = tree.appendingPathComponent(".venv")
+        let previous = root.appendingPathComponent("venv.previous")
+        let refuse = BuildError.message(L.t("Cannot safely repair Python in \(work). Choose another working folder.",
+                                           "Невозможно безопасно восстановить Python в \(work). Выберите другую рабочую папку."))
+        func kind(_ url: URL) throws -> mode_t? {
+            var st = stat()
+            if lstat(url.path, &st) == 0 { return st.st_mode & S_IFMT }
+            if errno == ENOENT { return nil }
+            throw refuse
+        }
+        // The legacy builder also synchronizes these folders with rsync --delete.
+        // Never start in an unrecognized populated tree or through a linked folder.
+        var populated = false
+        for folder in ["totk", "botw", "pokopia", "dkb", "totk2", "botw2"] {
+            let url = root.appendingPathComponent(folder)
+            if let t = try kind(url) {
+                guard t == S_IFDIR else { throw refuse }
+                if try !fm.contentsOfDirectory(atPath: url.path).isEmpty { populated = true }
+            }
+        }
+        let cfg = v.appendingPathComponent("pyvenv.cfg")
+        let log = root.appendingPathComponent("logs/venv.log")
+        if let t = try kind(v), t != S_IFDIR { throw refuse }
+        if let t = try kind(log.deletingLastPathComponent()), t != S_IFDIR { throw refuse }
+        let hasLog = try kind(log) == S_IFREG
+        let hasConfig = try kind(cfg) == S_IFREG
+        let hasLink = try kind(link) != nil
+        func created(_ directory: URL, for destination: String) throws -> Bool {
+            let file = directory.appendingPathComponent("pyvenv.cfg")
+            guard try kind(directory) == S_IFDIR, try kind(file) == S_IFREG,
+                  let config = try? String(contentsOf: file, encoding: .utf8) else { return false }
+            return config.split(separator: "\n").contains {
+                $0.hasPrefix("command = ") && $0.hasSuffix(" -m venv --clear \(destination)")
+            }
+        }
+        var relocated = false
+        if hasLink {
+            guard let target = try? fm.destinationOfSymbolicLink(atPath: link.path) else { throw refuse }
+            let prior = URL(fileURLWithPath: target, relativeTo: tree).standardizedFileURL
+            if prior.resolvingSymlinksInPath().path != v.resolvingSymlinksInPath().path {
+                // A moved work folder retains the absolute link and the command in pyvenv.cfg.
+                guard hasLog, target.hasPrefix("/"), prior.lastPathComponent == "venv" else { throw refuse }
+                relocated = try created(v, for: target)
+                if !relocated {
+                    // A retry can see the old absolute link after the move and
+                    // before the builder has created or linked the replacement.
+                    guard try created(previous, for: target) else { throw refuse }
+                    if try kind(v) != nil {
+                        guard try created(v, for: v.path) else { throw refuse }
+                    }
+                }
+            }
+        } else if populated || hasConfig {
+            guard hasLog, hasConfig, try kind(tree.appendingPathComponent("requirements.txt")) == S_IFREG else { throw refuse }
+        }
+        guard let t = try kind(v) else { return }
+        guard t == S_IFDIR, hasConfig else { throw refuse }
+        if let bin = try kind(v.appendingPathComponent("bin")), bin != S_IFDIR { throw refuse }
+        let py = v.appendingPathComponent("bin/python")
+        if !relocated && Sh.ok([py.path, "-c", "import sys"]) { return }
+        // Only a workspace with the engine's own matching link can be moved.
+        // Never replace an earlier recovery copy, even a dangling symlink.
+        guard (hasLink || hasLog), try kind(previous) == nil else { throw refuse }
+        try fm.moveItem(at: v, to: previous)
+        onLine?(L.t("Saved the previous Python environment in \(previous.path).",
+                    "Предыдущее окружение Python сохранено в \(previous.path)."))
     }
 }
 
