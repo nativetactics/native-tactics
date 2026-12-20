@@ -1186,6 +1186,7 @@ final class LibraryStore: ObservableObject {
         var cache: [String: LibraryCardCache] = [:]
         var icons: [String: NSImage] = [:]
         let batchSnapshot = entries.isEmpty ? [] : BatchCloudTarget.scan()
+        let updateSession = EngineUpdateBatchSession()
         for entry in entries {
             let missing = !FileManager.default.fileExists(atPath: entry.path)
             var unlocked: Int?
@@ -1229,7 +1230,7 @@ final class LibraryStore: ObservableObject {
                 cloudApps: cloudApps,
                 cloudBatchTargets: missing ? [] : BatchCloudTarget.vacant(for: entry, in: batchSnapshot),
                 cloudStatusByProvider: statusByProvider,
-                engineUpdate: missing ? nil : EngineUpdateChecker.inspect(entry: entry),
+                engineUpdate: missing ? nil : EngineUpdateChecker.inspect(entry: entry, session: updateSession),
                 romfsOverlayState: (missing || entry.engine != "nxnative") ? .empty : RomfsOverlayManager.state(of: entry.url),
                 isExternalOffline: externalOffline,
                 externalVolumeName: entry.externalVolumeName

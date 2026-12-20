@@ -677,6 +677,25 @@ enum BuildReceiptStore {
         (recipe == nil || recipe == "stock" || validHex(recipe,64)) && (digest == nil || validHex(digest,64))
     }
 
+    /// Lookup hint for engine update checks only. The signed kit, inventory and
+    /// profile hashes are checked separately; no asset reuse can be authorised here.
+    static func kitHint(in app: URL, plist: [String: Any]) throws -> String? {
+        let fm = FileManager.default
+        let url = receiptURL(in: app)
+        guard !fm.fileExists(atPath: partialURL(in: app).path) else { throw CocoaError(.fileReadCorruptFile) }
+        guard fm.fileExists(atPath: url.path) else { return nil }
+        guard let raw = readSmallData(url),
+              let receipt = try? JSONDecoder().decode(BuildReceipt.self, from: raw),
+              receipt.schemaVersion == BuildReceipt.currentSchemaVersion,
+              receipt.titleID == validTitleID(plist["DMTitleID"] as? String),
+              receipt.host.upstreamSHA == plist[EngineBuildProvenance.hostCommit] as? String,
+              receipt.host.patchRecipe == plist[EngineBuildProvenance.patchRecipe] as? String,
+              receipt.host.hostProfileSHA256 == EngineBuildProvenance.profileDigest(in: plist),
+              receipt.host.engineKitID.map({ EngineKit.isHex($0, 64) }) ?? true
+        else { throw CocoaError(.fileReadCorruptFile) }
+        return receipt.host.engineKitID
+    }
+
     // Read before replacing the old host. This keeps the original host digest meaningful.
     static func previous(in app: URL, ids: [Int:String]?) throws -> BuildReceipt? {
         switch readAndVerify(app:app,programIDsByIndex:ids) {

@@ -288,6 +288,7 @@ struct EngineKitStore: Sendable {
               let receipt = try? EngineKit.readSmall(root.appendingPathComponent(".nt-installed")),
               receipt.count == 32, (try? installedDigest(root)) == receipt,
               let selected = try? selection(), selected.active != id, selected.previous != id else { return }
+        try? keepProfileEvidence(from: root)
         try? fm.removeItem(at: root)
     }
 
@@ -373,17 +374,84 @@ struct EngineKitStore: Sendable {
     }
 
     /// An intact stamp describes the input recipe. It cannot catch edits to the output.
-    private func verifyInventory(root: URL, kit: EngineKit) throws {
+    /// One metadata-only record for a game built on a kit other than the rollback target.
+    /// Contains no code or user data and can never be selected as an engine or rollback.
+    struct ProfileEvidence: Codable {
+        let envelope: Data
+        let inventory: Data
+        let stamp: Data
+
+        func signed(by trust: EngineKit.Trust) throws -> EngineKit.Signed {
+            let item = try trust.verify(envelope)
+            let paths = try EngineKitStore.signedInventory(bytes: inventory, kit: item.kit)
+            guard stamp.count <= 2 << 20,
+                  SHA256.hash(data: stamp).map({ String(format: "%02x", $0) }).joined()
+                    == paths["derived-nxnative/.nt-host-stamp"] else { throw Failure.layer }
+            return item
+        }
+    }
+
+    var profileEvidenceURL: URL { base.appendingPathComponent("engine-profile-proof.plist") }
+
+    func readProfileEvidence() throws -> ProfileEvidence {
+        try PropertyListDecoder().decode(ProfileEvidence.self, from: Self.boundedFile(profileEvidenceURL, limit: 19 << 20))
+    }
+
+    /// Keep a single proof, and only for a transition with matching upstream and shader inputs.
+    func keepProfileEvidence(from root: URL) throws {
+        let state = try selection()
+        let current = try signedRelease(state.active).kit
+        let proof = ProfileEvidence(
+            envelope: try EngineKit.readSmall(root.appendingPathComponent("release.json")),
+            inventory: try Self.boundedFile(root.appendingPathComponent("inventory.json"), limit: 16 << 20),
+            stamp: try Self.boundedFile(root.appendingPathComponent("derived-nxnative/.nt-host-stamp"), limit: 2 << 20)
+        )
+        let item = try proof.signed(by: trust)
+        guard item.id != state.active, item.id != state.previous,
+              item.kit.upstream == current.upstream, item.kit.chain == current.chain,
+              item.kit.translatorSHA256 == current.translatorSHA256,
+              item.kit.upstreamTranslatorSHA256 == current.upstreamTranslatorSHA256,
+              try selection() == state else { throw Failure.changed }
+        let encoder = PropertyListEncoder()
+        encoder.outputFormat = .binary
+        let bytes = try encoder.encode(proof)
+        guard bytes.count <= 19 << 20 else { throw Failure.layer }
+        if fm.fileExists(atPath: profileEvidenceURL.path) {
+            let existing = try readProfileEvidence()
+            let prior = try existing.signed(by: trust)
+            if prior.id == item.id { return }
+        }
+        try bytes.write(to: profileEvidenceURL, options: .atomic)
+    }
+
+    private static func boundedFile(_ url: URL, limit: Int) throws -> Data {
+        let info = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+        guard info.isRegularFile == true, info.isSymbolicLink != true else { throw Failure.layer }
+        let input = try FileHandle(forReadingFrom: url)
+        defer { try? input.close() }
+        guard let bytes = try input.read(upToCount: limit + 1), !bytes.isEmpty, bytes.count <= limit
+        else { throw Failure.layer }
+        return bytes
+    }
+
+    static func signedInventory(root: URL, kit: EngineKit) throws -> [String: String] {
         let url = root.appendingPathComponent("inventory.json")
-        guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
-              (1...16 * 1024 * 1024).contains(size),
-              (try? EngineKit.fingerprint(url)) == kit.inventorySHA256,
-              let paths = try? JSONDecoder().decode([String: String].self, from: Data(contentsOf: url)),
+        return try signedInventory(bytes: boundedFile(url, limit: 16 << 20), kit: kit)
+    }
+
+    static func signedInventory(bytes: Data, kit: EngineKit) throws -> [String: String] {
+        guard bytes.count <= 16 << 20,
+              SHA256.hash(data: bytes).map({ String(format: "%02x", $0) }).joined() == kit.inventorySHA256,
+              let paths = try? JSONDecoder().decode([String: String].self, from: bytes),
               paths["nt-host/apply_nt_host.py"] != nil,
               paths["derived-nxnative/.nt-host-stamp"] != nil,
               paths["derived-nxnative/scripts/build_ipa_from_nsp.py"] != nil
         else { throw Failure.layer }
-        for (name, hash) in paths {
+        return paths
+    }
+
+    private func verifyInventory(root: URL, kit: EngineKit) throws {
+        for (name, hash) in try Self.signedInventory(root: root, kit: kit) {
             let file = root.appendingPathComponent(name)
             guard name.hasPrefix("nt-host/") || name.hasPrefix("derived-nxnative/"),
                   !name.split(separator: "/").contains(".."),

@@ -273,7 +273,7 @@ enum EngineUpdateChecker {
 
     private enum Change: Hashable { case profile, host, shaders, fullRebuild }
 
-    private static func change(for path: String, titleID: String, multiProgram: Bool) -> Change? {
+    private static func change(for path: String, titleID: String, multiProgram: Bool, related: Set<String>?) -> Change? {
         let file = path.lowercased()
         let name = file.split(separator: "/").last ?? ""
         if file.hasPrefix("docs/") || name.hasPrefix("readme") || name.hasPrefix("license") { return nil }
@@ -282,6 +282,7 @@ enum EngineUpdateChecker {
             let index = file.hasPrefix("dm/") ? 2 : 1
             guard parts.count > index + 1,
                   parts[index].count == 16 && parts[index].allSatisfy(\.isHexDigit) else { return .profile }
+            if multiProgram, let related { return related.contains(parts[index].uppercased()) ? .profile : nil }
             let family = titleID.lowercased().dropLast(3)
             return multiProgram || parts[index].hasPrefix(family) ? .profile : nil
         }
@@ -298,7 +299,8 @@ enum EngineUpdateChecker {
     static func classify(
         commits: [(sha: String, date: String, subject: String, files: [String])],
         titleID: String,
-        multiProgram: Bool = false
+        multiProgram: Bool = false,
+        related: Set<String>? = nil
     ) -> (profile: [EngineCommitSummary], host: [EngineCommitSummary], shaders: [EngineCommitSummary]) {
         var profile: [EngineCommitSummary] = []
         var host: [EngineCommitSummary] = []
@@ -306,7 +308,7 @@ enum EngineUpdateChecker {
 
         for c in commits {
             let summary = EngineCommitSummary(sha: c.sha, date: c.date, subject: c.subject)
-            let changes = Set(c.files.compactMap { change(for: $0, titleID: titleID, multiProgram: multiProgram) })
+            let changes = Set(c.files.compactMap { change(for: $0, titleID: titleID, multiProgram: multiProgram, related: related) })
             if changes.contains(.profile) { profile.append(summary) }
             if changes.contains(.shaders) { shaders.append(summary) }
             if changes.contains(.host) { host.append(summary) }
@@ -314,12 +316,18 @@ enum EngineUpdateChecker {
         return (profile, host, shaders)
     }
 
-    static func inspect(entry: LibraryEntry, buildRootOverride: URL? = nil) -> EngineUpdateReport? {
+    static func inspect(entry: LibraryEntry, buildRootOverride: URL? = nil, kitStoreOverride: EngineKitStore? = nil, selectiveCache: SelectiveProfileUpdate.CheckCache? = nil, session: EngineUpdateBatchSession? = nil) -> EngineUpdateReport? {
         guard entry.engine == "nxnative",
               let titleID = entry.titleID, titleID.count == 16, titleID.allSatisfy(\.isHexDigit),
               !entry.missing,
-              let root = buildRootOverride ?? EngineRegistry.shared.engine(id: "nxnative").flatMap({ buildRoot(for: $0) }),
-              let source = EngineBuildSource.capture(at: root) else { return nil }
+              let root = buildRootOverride ?? EngineRegistry.shared.engine(id: "nxnative").flatMap({ buildRoot(for: $0) }) else { return nil }
+        let captured: (source: EngineBuildSource, expectedChain: String?)?
+        if let session {
+            captured = session.captureAndChain(at: root)
+        } else {
+            captured = EngineBuildSource.capture(at: root).map { ($0, FastHostUpdater.expectedShaderChain(in: root)) }
+        }
+        guard let (source, expectedChain) = captured else { return nil }
 
         let latest = source.revision
         let repo = source.repo
@@ -328,10 +336,19 @@ enum EngineUpdateChecker {
         let legacyStock = plist["DMUpstreamCommit"] == nil && source.patchRecipe == "stock"
         let rawGuest = plist[EngineBuildProvenance.guestCommit]
         let rawHost = plist[EngineBuildProvenance.hostCommit]
+        func resolveRef(_ ref: String) -> String? {
+            if let session { return session.resolve(ref, in: repo) }
+            return EngineBuildSource.resolve(ref, in: repo)
+        }
         let guest = ((rawGuest ?? (legacyStock ? plist["DMCommit"] : nil)) as? String)
-            .flatMap { EngineBuildSource.resolve($0, in: repo) }
-        let host = ((rawHost as? String) ?? (rawHost == nil ? guest : nil))
-            .flatMap { EngineBuildSource.resolve($0, in: repo) }
+            .flatMap { resolveRef($0) }
+        let host: String? = if let rawHostStr = rawHost as? String {
+            resolveRef(rawHostStr)
+        } else if rawHost == nil {
+            guest
+        } else {
+            nil
+        }
         let recipe: String? = if let declared = plist[EngineBuildProvenance.patchRecipe] {
             declared as? String
         } else {
@@ -340,7 +357,6 @@ enum EngineUpdateChecker {
         let builtDate = (try? app.appendingPathComponent("Contents/MacOS/dmhost")
             .resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
         let latestShort = String(latest.prefix(9))
-        let expectedChain = FastHostUpdater.expectedShaderChain(in: root)
         let changedChain = (plist["DMChain"] as? String) != expectedChain
         var report = EngineUpdateReport(gameTitle: entry.title, titleID: titleID,
                                         builtCommit: guest.map { String($0.prefix(9)) }, builtDate: builtDate,
@@ -349,36 +365,75 @@ enum EngineUpdateChecker {
                                         requiresFullRebuild: true, shaderChainUnavailable: expectedChain == nil)
         guard expectedChain != nil else { return report }
         let multiProgram = FileManager.default.fileExists(atPath: app.appendingPathComponent("Contents/Resources/dm/programs.tsv").path)
+        let related = multiProgram
+            ? SelectiveProfileUpdate.relatedProgramTIDs(titleID: titleID.uppercased(), app: app, root: root)
+            : nil
         func ancestor(_ old: String, of new: String) -> Bool {
-            EngineBuildSource.git(repo, ["merge-base", "--is-ancestor", old, new]) != nil
+            if let session { return session.isAncestor(old, of: new, in: repo) }
+            return EngineBuildSource.git(repo, ["merge-base", "--is-ancestor", old, new]) != nil
         }
         func fileChanges(from base: String) -> Set<Change>? {
-            guard let paths = EngineBuildSource.git(repo, ["diff", "--no-renames", "--name-only", "-z", base, latest, "--"]) else { return nil }
-            return Set(paths.split(separator: "\0").compactMap {
-                change(for: String($0), titleID: titleID, multiProgram: multiProgram)
+            let paths: [String]
+            if let session {
+                guard let raw = session.diffPaths(from: base, to: latest, in: repo) else { return nil }
+                paths = raw
+            } else {
+                guard let raw = EngineBuildSource.git(repo, ["diff", "--no-renames", "--name-only", "-z", base, latest, "--"]) else { return nil }
+                paths = raw.split(separator: "\0").map(String.init)
+            }
+            return Set(paths.compactMap {
+                change(for: $0, titleID: titleID, multiProgram: multiProgram, related: related)
             })
         }
         guard let guest, let host, ancestor(guest, of: host), ancestor(host, of: latest),
               let gameChanges = fileChanges(from: guest),
               let hostChanges = guest == host ? gameChanges : fileChanges(from: host) else { return report }
         let historyArgs = ["log", "--max-count=120", "--name-only", "--date=short", "--pretty=format:\(recordSep)%h\(fieldSep)%ad\(fieldSep)%s"]
-        guard let guestLog = EngineBuildSource.git(repo, historyArgs + ["\(guest)..\(latest)", "--"]),
-              let hostLog = guest == host ? guestLog : EngineBuildSource.git(repo, historyArgs + ["\(host)..\(latest)", "--"]) else { return report }
-        let guestHistory = parseGitLog(guestLog)
-        let gameHistory = classify(commits: guestHistory, titleID: titleID, multiProgram: multiProgram)
-        let hostHistory = classify(commits: parseGitLog(hostLog), titleID: titleID, multiProgram: multiProgram)
+        let guestHistory: [(sha: String, date: String, subject: String, files: [String])]
+        let hostHistoryRaw: [(sha: String, date: String, subject: String, files: [String])]
+        if let session {
+            guard let gh = session.parsedLog(from: guest, to: latest, in: repo, historyArgs: historyArgs, parse: parseGitLog),
+                  let hh = guest == host ? gh : session.parsedLog(from: host, to: latest, in: repo, historyArgs: historyArgs, parse: parseGitLog) else { return report }
+            guestHistory = gh
+            hostHistoryRaw = hh
+        } else {
+            guard let guestLog = EngineBuildSource.git(repo, historyArgs + ["\(guest)..\(latest)", "--"]),
+                  let hostLog = guest == host ? guestLog : EngineBuildSource.git(repo, historyArgs + ["\(host)..\(latest)", "--"]) else { return report }
+            guestHistory = parseGitLog(guestLog)
+            hostHistoryRaw = guest == host ? guestHistory : parseGitLog(hostLog)
+        }
+        let gameHistory = classify(commits: guestHistory, titleID: titleID, multiProgram: multiProgram, related: related)
+        let hostHistory = classify(commits: hostHistoryRaw, titleID: titleID, multiProgram: multiProgram, related: related)
         let net = EngineCommitSummary(sha: latestShort, date: "", subject: L.t(
             "Changes between the installed and local revisions", "Изменения между установленной и локальной ревизиями"))
         func changes(_ kind: Change, in paths: Set<Change>, history: [EngineCommitSummary]) -> [EngineCommitSummary] {
             paths.contains(kind) ? (history.isEmpty ? [net] : history) : []
         }
+        var changedProfile = false
+        let recipeMismatch: Bool
+        let sameCode = !changedChain && guest == host && host == latest
+        if recipe == source.patchRecipe {
+            recipeMismatch = sameCode && source.patchRecipe != "stock" &&
+                !SelectiveProfileUpdate.matchingInventory(app: app, plist: plist, source: source,
+                                                          store: kitStoreOverride ?? EngineKitStore.application)
+        } else if let recipe, sameCode, gameChanges.isEmpty, hostChanges.isEmpty {
+            let impact = SelectiveProfileUpdate.impact(
+                titleID: titleID, app: app, root: root, plist: plist,
+                source: source, installedRecipe: recipe, store: kitStoreOverride ?? EngineKitStore.application,
+                cache: selectiveCache ?? session?.selectiveCache ?? SelectiveProfileUpdate.CheckCache()
+            )
+            changedProfile = impact == .profile
+            recipeMismatch = impact != .unrelated
+        } else {
+            recipeMismatch = true
+        }
         report = EngineUpdateReport(
             gameTitle: entry.title, titleID: titleID, builtCommit: report.builtCommit, builtDate: builtDate,
             latestCommit: latestShort, totalCommits: guestHistory.count,
-            profileCommits: changes(.profile, in: gameChanges, history: gameHistory.profile),
+            profileCommits: changedProfile ? [net] : changes(.profile, in: gameChanges, history: gameHistory.profile),
             hostCommits: changes(.host, in: hostChanges, history: hostHistory.host),
             shaderCommits: changes(.shaders, in: gameChanges, history: gameHistory.shaders),
-            requiresFullRebuild: changedChain || recipe != source.patchRecipe || gameChanges.contains(.fullRebuild) ||
+            requiresFullRebuild: changedChain || recipeMismatch || gameChanges.contains(.fullRebuild) ||
                 (hostChanges.contains(.host) && EngineBuildProvenance.profileDigest(in: plist) == nil))
         if report.recommendation == .hostOnly {
             if ShaderTableProof.reusable(app, plist: plist),
