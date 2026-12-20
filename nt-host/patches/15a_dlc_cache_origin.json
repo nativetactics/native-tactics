@@ -1,0 +1,37 @@
+{
+  "file": "scripts/build_ipa_from_nsp.py",
+  "replacements": [
+    {
+      "old": "Reused when the DLC NSPs (names, sizes and times) and nx_extract",
+      "new": "Reused when the selected DLC packages (IDs, versions, sources, file identity) and nx_extract"
+    },
+    {
+      "old": "    key = extraction_key(repo, 'dlc', [p for _, (_, p) in sorted(best.items())], sorted(best))",
+      "new": "    # The same filename can be selected in a different DLC folder. Include\n    # the resolved source, selected version and replacement-sensitive file ID.\n    # Hash small packages too (coarse timestamp volumes). Never re-read GB\n    # archives just to look up an extraction or store source paths in aoc.key.\n    selected = sorted(best.items())\n    def selected_sources():\n        sources = []\n        for tid, ((version, _), p) in selected:\n            path = p.resolve(strict=True)\n            stamp = romfs_image.file_identity(path)\n            small = _nt_input_digest(path) if stamp[1] <= 1 << 20 else None\n            if small == b'missing' or (small is not None and stamp != romfs_image.file_identity(path)):\n                raise BuildError('DLC source changed or became unreadable. Retry the build.')\n            sources.append((tid, version, os.fsencode(path), stamp, small))\n        return sources\n    before = selected_sources()\n    key = extraction_key(repo, 'dlc', [p.resolve(strict=True) for _, (_, p) in selected], ('nt-aoc-v2', before))\n    def stable_sources():\n        if before != selected_sources():\n            raise BuildError('DLC sources changed during extraction. Retry the build.')"
+    },
+    {
+      "old": "    if dst.is_dir() and (note := reused(kf, fingerprint(key, ('stat', dst)))) is not None:\n        PROG.end(f'{note}, reused (inputs unchanged)'); return dst\n    rmtree(kf)\n    for i, (tid, (_, p)) in enumerate(sorted(best.items())):",
+      "new": "    if dst.is_dir() and (note := reused(kf, fingerprint(key, ('stat', dst)))) is not None:\n        stable_sources()\n        PROG.end(f'{note}, reused (inputs unchanged)'); return dst\n    rmtree(kf)\n    for i, (tid, (_, p)) in enumerate(selected):"
+    },
+    {
+      "old": "    swap_in(tmp, dst)\n    kf.write_text(f'{fingerprint(key, (\"stat\", dst))}",
+      "new": "    stable_sources()\n    swap_in(tmp, dst)\n    kf.write_text(f'{fingerprint(key, (\"stat\", dst))}"
+    },
+    {
+      "old": "        beside = next((q for q in listing if q.parent == p.parent and q.suffix.lower() == COMPRESSED.get(p.suffix.lower()) and q.stem.lower() == p.stem.lower()), None)   # from the listing: `Game.NSP` is beside `Game.nsz` on a case-sensitive volume too\n        if beside: say(f'skipping {p.name}: {beside.name} is beside it'); continue\n        packages.append(p)",
+      "new": "        packages.append(p)\n    if any(is_compressed_package(p) for p in packages):\n        # A launcher may flatten many DLC folders and rename links to avoid\n        # collisions. Suppress only an actual sibling in the source folder.\n        original = {p: p.resolve(strict=True) for p in packages}\n        siblings = {(src.parent, src.stem.lower(), p.suffix.lower()): p for p, src in original.items()}\n        packages = []\n        for p, src in original.items():\n            beside = siblings.get((src.parent, src.stem.lower(), COMPRESSED.get(p.suffix.lower())))\n            if beside: say(f'skipping {p.name}: {beside.name} is beside it'); continue\n            packages.append(p)"
+    },
+    {
+      "old": "goes as a hard link with a lowercase extension in tmp, or as a copy where there can be none (another volume, exFAT).",
+      "new": "goes as an independent clone or copy with a lowercase extension in tmp. A hard link changes the input's ctime."
+    },
+    {
+      "old": "    src = p.resolve()\n    if p.suffix == p.suffix.lower(): return src\n    (tmp / 'source').mkdir()\n    lower = tmp / 'source' / (p.stem + p.suffix.lower())\n    try: os.link(src, lower)\n    except OSError: shutil.copyfile(src, lower)\n    return lower.resolve()",
+      "new": "    src = p.resolve(strict=True)\n    if src.suffix == p.suffix.lower(): return src\n    (tmp / 'source').mkdir()\n    lower = tmp / 'source' / (p.stem + p.suffix.lower())\n    if sys.platform == 'darwin':\n        try:\n            if ctypes.CDLL(None, use_errno=True).clonefile(os.fsencode(src), os.fsencode(lower), 0) == 0:\n                return lower.resolve()\n        except (AttributeError, OSError):\n            pass\n    shutil.copyfile(src, lower)\n    return lower.resolve()"
+    },
+    {
+      "old": "            run([*self._nsz, *self._keys_opt, '-D', '-o', tmp, nsz_source(src, tmp)], log, env=self.env, cwd=tmp)\n            if not (tmp / dst.name).is_file(): raise BuildError(f'nsz made no {dst.name} (full output: {log})')\n            swap_in(tmp / dst.name, dst)",
+      "new": "            source = nsz_source(src, tmp)\n            run([*self._nsz, *self._keys_opt, '-D', '-o', tmp, source], log, env=self.env, cwd=tmp)\n            # nsz names its output after the resolved input, not a numbered link.\n            made = tmp / (source.stem + COMPRESSED[source.suffix])\n            if not made.is_file() or made.is_symlink(): raise BuildError(f'nsz made no {made.name} (full output: {log})')\n            swap_in(made, dst)"
+    }
+  ]
+}
