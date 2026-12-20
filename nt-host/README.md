@@ -82,6 +82,8 @@ Set `NATIVETACTICS_SHARED_SHADERS=1` for the launcher process to try sharing sha
 
 Each build keeps its private database. Successful builds can publish a snapshot in `nxnative/shader-cas-v1/<TitleID>` under the work root. A reader verifies the content it reuses and checks compiler identity before accepting compiled Metal libraries. An interrupted reader can recover on its next run when the files still identify that work directory. Unknown files remain untouched.
 
+The shared store normally keeps two generations per title. If a second generation would leave too little room for a reader, a successful build can replace that title's sole snapshot. Both the temporary copy and the final snapshot with its read reserve must fit. Other titles keep their snapshots. If space is still insufficient the build keeps its private cache and skips sharing.
+
 The snapshot store has a shared logical budget of 16 GiB. Set `NATIVETACTICS_SHADER_CACHE_BYTES` to a positive decimal byte count up to 17179869184 to lower it. The store reserves 32 GiB of free space and may skip reuse under contention or when space runs low. Existing work directories and offline pipeline archives have separate storage.
 
 On an APFS test volume with more than 32 GiB free, run `python3 -IB nt-host/tests/test_shader_snapshot.py --engine <derived-nxnative>` under Python 3.14. The test interrupts only its own synthetic reader process. It also checks the recovery path, a damaged snapshot and the disk limits.

@@ -175,6 +175,119 @@ def exercise(root, api):
     assert all(p.read_bytes() == retry.source.read_bytes() for p in source.folder.glob("cas-*.db"))
 
 
+def exercise_rotation(root, api):
+    """Replace one title's only generation when a second would consume the read reserve."""
+    nx = root / "nxnative"
+    title, peer = "010012341234AAAA", "010012341234BBBB"
+    first, second = "a" * 12, "b" * 12
+
+    def work(tid, version):
+        sh = nx / f"{tid}_{version}" / "noprofile/shader"
+        (sh / "cache").mkdir(parents=True, exist_ok=True)
+        return sh
+
+    def source(tid, chain, count):
+        sh = work(tid, "base" if chain == first else "2")
+        path = Path(api.shader_cache.chain_file(sh / "cache", chain))
+        with contextlib.closing(api.shader_cache.for_chain(sh / "cache", chain)) as store:
+            store.put("metallib/mac/test.metallib", hashlib.shake_256(chain.encode()).digest(count))
+        return path
+
+    def publish(tid, chain, cap):
+        sh = work(tid, "base" if chain == first else "2")
+        env = {"NT_SHADER_CAS_V1": tid, "NT_SHADER_CAS_MAX_BYTES": str(cap)}
+        with api._nt_mac_build_slot(sh.parent):
+            api._nt_cas_snapshot(sh, SimpleNamespace(title_id=int(tid, 16)), env, chain, True, None, publish=True)
+
+    @contextlib.contextmanager
+    def read(tid, expected, cap):
+        sh = work(tid, "1")
+        env = {"NT_SHADER_CAS_V1": tid, "NT_SHADER_CAS_MAX_BYTES": str(cap)}
+        alias = sh / "cache/cas.db"
+        with api._nt_mac_build_slot(sh.parent):
+            with api._nt_cas_seed(sh, SimpleNamespace(title_id=int(tid, 16)), env, second, True, None) as ok:
+                assert ok and alias.read_bytes() == expected.read_bytes()
+                yield
+                assert alias.read_bytes() == expected.read_bytes()
+        assert not alias.exists()
+
+    def state(folder):
+        return {p.name: (p.stat().st_ino, p.read_bytes()) for p in folder.iterdir()}
+
+    a, b = source(title, first, 32768), source(title, second, 49152)
+    other = source(peer, first, 128)
+    x, y, z = (p.stat().st_size for p in (a, b, other))
+    assert 0 < z < x < y < 2*x
+    base = nx / "shader-cas-v1"
+    folder = base / title
+    slot = folder / "cas-0.db"
+    cap = z + 2*y
+    publish(peer, first, cap)
+    publish(title, first, cap)
+    untouched = state(base / peer)
+    before = state(folder)
+    assert slot.read_bytes() == a.read_bytes()
+
+    publish(title, second, cap - 1)  # one byte short after replacement
+    assert state(folder) == before
+    with read(title, a, cap):  # old + new + live reader exceeds the staging limit
+        publish(title, second, cap)
+    with read(peer, other, cap):  # the peer reader also counts against the remaining reserve
+        publish(title, second, cap)
+    fd = os.open(base, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        publish(title, second, cap)
+    finally:
+        os.close(fd)
+    assert state(folder) == before
+
+    # Leave temporary files behind like a stopped writer, including after the index switch.
+    rename, unlink = os.replace, Path.unlink
+    for stop in (0, 1, 2):
+        calls = []
+
+        def interrupt(src, dst):
+            calls.append(Path(dst))
+            if stop == 0:
+                raise OSError("stop before index")
+            rename(src, dst)
+            if len(calls) == stop:
+                raise OSError("stop after rename")
+
+        def no_cleanup(path, *args, **kwargs):
+            if path.parent == folder and path.name.startswith((".writing-", ".pending-")):
+                raise OSError("no finalizer")
+            return unlink(path, *args, **kwargs)
+
+        with patch.object(os, "replace", interrupt), patch.object(Path, "unlink", no_cleanup):
+            publish(title, second, cap)
+        assert len(calls) == max(1, stop), "single-slot rotation was skipped"
+        assert calls[0].name.startswith(".index-") and (stop < 2 or calls[1] == slot)
+        assert bool(list(folder.glob(".pending-*"))) == (stop < 2)
+        with read(title, a if stop < 2 else b, cap):
+            pass
+        assert not list(folder.glob(".pending-*")) and not list(folder.glob(".writing-*"))
+        assert list(folder.glob("cas-*.db")) == [slot]
+        assert state(base / peer) == untouched
+
+    before = state(folder)
+    publish(title, first, z + x + y - 1)  # one byte short while staging the smaller generation
+    assert state(folder) == before
+    publish(title, first, z + x + y)
+    assert slot.read_bytes() == a.read_bytes() and list(folder.glob("cas-*.db")) == [slot]
+    before = state(folder)
+    with read(peer, other, cap + z):
+        during = state(base / peer)
+        publish(title, second, cap + z - 1)  # enough staging space, one byte short of the reserve
+        assert state(folder) == before
+        publish(title, second, cap + z)  # include the peer's live clone in the budget
+        assert slot.read_bytes() == b.read_bytes() and state(base / peer) == during
+    publish(title, first, z + x + 2*y)  # exact room for two generations and a reader
+    assert slot.read_bytes() == b.read_bytes() and (folder / "cas-1.db").read_bytes() == a.read_bytes()
+    assert state(base / peer) == untouched
+
+
 def block_external(event, args):
     if event.startswith(("subprocess.", "os.exec", "os.spawn", "os.system", "socket.connect")):
         raise RuntimeError(event)
@@ -191,5 +304,7 @@ if __name__ == "__main__":
         tmp = Path(scratch).resolve()
         os.environ.clear()
         os.environ.update(HOME=str(tmp), TMPDIR=str(tmp), PATH="")
-        exercise(tmp, load_engine(engine))
-    print("PASS shader snapshots: quota, reserve, prefill, SIGKILL, live reader, MSL reuse, rename, checksum, rotation")
+        api = load_engine(engine)
+        exercise(tmp, api)
+        exercise_rotation(tmp / "rotation", api)
+    print("PASS shader snapshots: quota, reserve, prefill, SIGKILL, live reader, MSL reuse, rename, checksum, rotation, single slot")
