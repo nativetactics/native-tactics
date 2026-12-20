@@ -369,6 +369,7 @@ final class Builder {
     static func validateWorkDir(_ path: String, internalVolume: Bool = true) throws {
         var folder = URL(fileURLWithPath: path, isDirectory: true).standardizedFileURL
         try NxNativePackages.ensureNoSymlinkParents(folder)
+        _ = try BuildMount.capture(folder)
         guard internalVolume else { return }
         let fm = FileManager.default
         var isDirectory: ObjCBool = false
@@ -437,6 +438,10 @@ final class Builder {
         let workPath = Builder.workDir(staged)
         let stagingFolder = URL(fileURLWithPath: staging, isDirectory: false).deletingLastPathComponent().path
         let destination = URL(fileURLWithPath: r.outApp, isDirectory: false).deletingLastPathComponent().path
+        let destinationMount: BuildMount?
+        do {
+            destinationMount = try BuildMount.capture(URL(fileURLWithPath: destination, isDirectory: true))
+        } catch { onLine(error.localizedDescription, nil); return 2 }
         onLine(BuildVolumeLog.line(work: workPath, staging: stagingFolder, destination: destination), nil)
         let profileDir = ProfileStore.shared.dir(r.titleID)
         let engineID = r.compat.engine?.id
@@ -477,7 +482,10 @@ final class Builder {
         }
         if cancelled { return cancelStaging() }
         let engineSource = engineID == "nxnative" ? EngineBuildSource.capture(at: URL(fileURLWithPath: cmd.cwd)) : nil
-        try? FileManager.default.createDirectory(atPath: r.outDir, withIntermediateDirectories: true)
+        do {
+            try destinationMount?.recheck()
+            try FileManager.default.createDirectory(atPath: r.outDir, withIntermediateDirectories: true)
+        } catch { onLine(error.localizedDescription, nil); return 2 }
         BuildHints.removeStaging(staging)
         let useJSON = r.compat.engine?.usesJSONProgress == true
         let rules = (r.compat.engine?.progress ?? []).compactMap { rule -> (NSRegularExpression, Double)? in
@@ -647,7 +655,7 @@ final class Builder {
                     BuildHints.removeStaging(staging)
                     return error.localizedDescription
                 }
-                return BuildHints.publish(staging: staging, final: r.outApp) { copy in
+                return BuildHints.publish(staging: staging, final: r.outApp, mount: destinationMount) { copy in
                     onLine(L.t("Verifying the copied app", "Проверка копии приложения"), nil)
                     try BuildHints.verifyCopiedApp(copy, engineID: engineID, expectedTitleID: r.titleID)
                     // The copy can take minutes. Recheck preserved local changes before the swap.

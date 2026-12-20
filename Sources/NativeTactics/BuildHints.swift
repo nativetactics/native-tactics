@@ -189,6 +189,7 @@ enum BuildHints {
 
     /// Keep the direct move/replace only when both volumes are known to be the same.
     static func publish(staging: String, final outApp: String,
+                        mount: BuildMount? = nil,
                         volume: (URL) -> NSObject? = volumeID,
                         verifyCopy: (String) throws -> Void) -> String? {
         let fm = FileManager.default
@@ -203,6 +204,8 @@ enum BuildHints {
         let sameVolume = stageVol != nil && stageVol == volume(outParent)
         let replacing = fm.fileExists(atPath: outApp)
         do {
+            let destination = try mount ?? BuildMount.capture(outParent)
+            try destination?.recheck()
             if sameVolume {
                 if replacing {
                     _ = try fm.replaceItemAt(outURL, withItemAt: stagingURL, backupItemName: nil, options: .usingNewMetadataOnly)
@@ -227,6 +230,7 @@ enum BuildHints {
                 try fm.copyItem(at: stagingURL, to: copy)
                 let candidate = try identity(copy)
                 try verifyCopy(copy.path)
+                try destination?.recheck()
                 guard try identity(copy) == candidate, try previous == nil || identity(outURL) == previous else {
                     throw BuildError.message(L.t("The app changed during copying. Installation stopped.",
                                                  "Во время копирования приложение изменилось. Установка остановлена."))
