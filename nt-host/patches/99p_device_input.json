@@ -38,8 +38,8 @@
           "new": "static void nt_forget_mouse(int p, unsigned sides);\nvoid dm_joy_attach(int p, uint32_t sides) {"
         },
         {
-          "old": "    nt_joy_cancel(p, atomic_exchange(&g_joy_sides[p], sides) & ~sides);",
-          "new": "    unsigned detached = atomic_exchange(&g_joy_sides[p], sides) & ~sides;\n    nt_joy_cancel(p, detached);\n    if (detached) nt_forget_mouse(p, detached);"
+          "old": "    nt_joy_cancel(p, prev & ~sides);",
+          "new": "    unsigned detached = prev & ~sides;\n    nt_joy_cancel(p, detached);\n    if (detached) nt_forget_mouse(p, detached);"
         },
         {
           "old": "static int g_nmouse_range[2];",

@@ -72,9 +72,9 @@ final class EngineKitTests: XCTestCase {
             .deletingLastPathComponent().deletingLastPathComponent()
         let lock = root.appendingPathComponent("scripts/engine_kit_lock.json")
         // Review the sequence and the approved inputs together whenever the bundled layer changes.
-        XCTAssertEqual(EngineKitStore.bundledSequence, 2026121602)
+        XCTAssertEqual(EngineKitStore.bundledSequence, 2026122001)
         XCTAssertEqual(try EngineKit.fingerprint(lock),
-                       "1384d4585eb5dc928122553d8bd3f820dc0a7d7284d0a81a6f444d4b9bcab122")
+                       "4b2d4411f4366900e42f1ab9dae7cd32cf95aba6af334e7416349a63d208e906")
     }
 
     func testStaleChannelDoesNotOfferOrInstallADowngrade() throws {

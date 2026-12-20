@@ -175,15 +175,27 @@ class FakeBundle(unittest.TestCase):
         child = self.t / 'child'
         for name in ('b-0123456789ab', 'gl', 'tables'): (child / name).mkdir(parents=True)
         (child / 'b-0123456789ab/k.metallib').write_bytes(b'library')
-        (child / 'tables/gl_capture.tsv').write_text('fixture')
+        (child / 'tables/gl_capture.tsv').write_text('fixture.vert\n')
         extra = child / 'gl/gl_shaders.metallib'
         extra.write_bytes(b'child GL')
-        (child / 'gl/gl_shaders.tsv').write_text('child table')
+        table = child / 'gl/gl_shaders.tsv'
+        good = '# GL shader ABI 5\nfixture\tvert\tr:0:1\n'
+        table.write_text(good)
         self.case.args.program = ['\t'.join(map(str, (1, self.t / 'patched', self.t / 'romfs', child / 'b-0123456789ab', child / 'tables', self.t / 'html')))]
         self.case.pack()
         payload = self.contents / 'PlugIns/ShaderLibraries.bundle/Contents/Resources/msl/p1/gl'
         self.assertEqual((payload / extra.name).read_bytes(), b'child GL')
-        self.assertEqual((payload / 'gl_shaders.tsv').read_text(), 'child table')
+        self.assertEqual((payload / 'gl_shaders.tsv').read_text(), good)
+        for bad, diagnostic in [('child table', 'unsupported supplemental GL'),
+                                (good.replace('vert', 'frag'), 'missing 1 of 1'),
+                                (good.replace('r:0:1', 'r:0:0'), 'missing 1 of 1')]:
+            with self.subTest(table=bad), \
+                    mock.patch.object(mac.pack_app, 'replace_app', side_effect=AssertionError('publication must not start')), \
+                    self.assertRaisesRegex(SystemExit, diagnostic):
+                table.write_text(bad)
+                self.case.pack()
+            self.assertEqual((payload / 'gl_shaders.tsv').read_text(), good)
+        table.write_text(good)
         extra.unlink()
         with mock.patch.object(mac.pack_app, 'replace_app', side_effect=AssertionError('publication must not start')), \
                 self.assertRaisesRegex(SystemExit, 'no supplemental GL'):

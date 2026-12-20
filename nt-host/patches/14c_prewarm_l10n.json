@@ -2,8 +2,8 @@
   "file": "dm/ios/Sources/PrewarmUpload.swift",
   "replacements": [
     {
-      "old": "                    Text(PrewarmUpload.label)\n                    Text(PrewarmUpload.detail).font(.caption).foregroundStyle(.secondary)",
-      "new": "                    Text(ntL(PrewarmUpload.label, \"Отправлять списки шейдеров автоматически\"))\n                    Text(ntL(PrewarmUpload.detail, \"Отправляет pso_user.tsv, Title ID и версию игры в nxnative.\")).font(.caption).foregroundStyle(.secondary)"
+      "old": "    static let label = \"Contribute prewarm lists automatically\"\n    static let detail = \"Downloads the latest GitHub prewarm list and sends only added pso_user.tsv rows, the game title ID, and version to the nxnative inbox.\"\n",
+      "new": "    private static func localized(_ english: String, _ russian: String) -> String {\n        #if os(macOS)\n        return ntL(english, russian)\n        #else\n        return Locale.preferredLanguages.first?.hasPrefix(\"ru\") == true ? russian : english\n        #endif\n    }\n    static let label = localized(\"Contribute prewarm lists automatically\", \"Автоматически отправлять списки шейдеров\")\n    static let detail = localized(\"Downloads the latest GitHub prewarm list and sends only added pso_user.tsv rows, the game title ID, and version to the nxnative inbox.\", \"Загружает актуальный список с GitHub и отправляет в nxnative только новые строки pso_user.tsv, идентификатор игры и её версию.\")\n"
     }
   ]
 }

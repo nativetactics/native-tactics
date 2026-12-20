@@ -50,14 +50,18 @@ static void retry_case(const char *label,NVNformat format,int target,int layers,
     mtl_sub_begin();
     CHECK((lost ? tex_mtl(&f->t) : cached_lookup(9))==old,"replacement failure retains the existing image");
     CHECK(retry_test_reject==1 && retry_test_calls==calls+1,"the first native allocation was rejected");
+    CHECK(g_pkg_retry_pending && !mtl_sub_can_coalesce(0),
+          "a failed replacement forces a new submission even for consecutive read-only command lists");
     CHECK(cached_lookup(9)==old && retry_test_calls==calls+1,"same submission avoids a repeat allocation");
     CHECK(!atomic_load(&pk->wt_ok),"subregion writes are suspended while replacement is pending");
     finish();
     CHECK(g_pkg_reuploads==successes,"failed allocation publishes no replacement");
     CHECK(nvn_dirty_now()==before,"first failed upload introduced no other writes");
     mtl_sub_begin();
+    CHECK(!g_pkg_retry_pending,"the submission boundary consumes the retry flag");
     CHECK(cached_lookup(9)==old && !retry_test_reject && retry_test_calls==calls+2,
           "cached ID reaches the second rejected allocation at the same dirty epoch");
+    CHECK(g_pkg_retry_pending && !mtl_sub_can_coalesce(0),"a repeated failure still needs its own boundary");
     CHECK(cached_lookup(9)==old && retry_test_calls==calls+2,"second submission still makes one allocation");
     finish();
     CHECK(nvn_dirty_now()==before,"second failed upload preserves the dirty epoch");
@@ -74,6 +78,7 @@ static void retry_case(const char *label,NVNformat format,int target,int layers,
     const unsigned after=retry_test_calls;
     mtl_sub_begin();
     CHECK(cached_lookup(9)==next && retry_test_calls==after,"successful cache entry avoids further allocation");
+    CHECK(!g_pkg_retry_pending && mtl_sub_can_coalesce(0),"a clean submission can coalesce again after recovery");
     finish();
     mtl_reg_tex(9,NULL,NULL);
     retry_test_reject=0;
@@ -102,7 +107,6 @@ static void gpu_fallback(const char *label,NVNformat f) {
 
 static int run_retry(void) { @autoreleasepool {
     mtl_init();
-    g_direct_upload_on=0;
     retry_case("BC3 2D, dirty",NVN_FORMAT_RGBA_DXT5,NVN_TEXTURE_TARGET_2D,1,0);
     retry_case("BC3 four layers, dropped",NVN_FORMAT_RGBA_DXT5,NVN_TEXTURE_TARGET_2D_ARRAY,4,1);
     retry_case("ASTC 6x6 four layers, dirty",NVN_FORMAT_RGBA_ASTC_6x6,NVN_TEXTURE_TARGET_2D_ARRAY,4,0);

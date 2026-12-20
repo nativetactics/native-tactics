@@ -15,8 +15,8 @@
       "new": "static unsigned g_reup_lines;\nstatic int reup_logging(void) {\n    static int on = -1;\n    if (on < 0) on = getenv(\"DM_NVN_REUPLOADS\") != NULL;\n    return on && g_reup_lines < 400;\n}\nstatic void reup_note(const NvPkg *pk, const tex_t *t, unsigned taken, uint64_t bytes, uint64_t ns, int used_cpu) {\n    if (!reup_logging()) return;\n    g_reup_lines++;"
     },
     {
-      "old": "            uint64_t st, vg = nvn_sparse_gen(), b0 = g_bp_up_bytes, lg = atomic_load(&g_up_lost_gen), c0 = g_up_cpu_count, t0 = bp_now(); unsigned taken = 0;",
-      "new": "            const int trace_reup = reup_logging();\n            uint64_t st, vg = nvn_sparse_gen(), b0 = g_bp_up_bytes, lg = atomic_load(&g_up_lost_gen), c0 = g_up_cpu_count;\n            uint64_t t0 = trace_reup ? bp_now() : 0;\n            unsigned taken = 0;"
+      "old": "            uint64_t st, vg = nvn_sparse_gen(), sw0 = nvn_dirty_sparse_writes(), b0 = g_bp_up_bytes, lg = atomic_load(&g_up_lost_gen), c0 = g_up_cpu_count, t0 = bp_now(); unsigned taken = 0;",
+      "new": "            const int trace_reup = reup_logging();\n            uint64_t st, vg = nvn_sparse_gen(), sw0 = nvn_dirty_sparse_writes(), b0 = g_bp_up_bytes, lg = atomic_load(&g_up_lost_gen), c0 = g_up_cpu_count;\n            uint64_t t0 = trace_reup ? bp_now() : 0;\n            unsigned taken = 0;"
     },
     {
       "old": "            reup_note(pk, t, taken, g_bp_up_bytes - b0, bp_now() - t0, g_up_cpu_count != c0);",

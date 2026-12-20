@@ -39,8 +39,24 @@
       "new": "    double aspect = g_picture_aspect, u, v;\n    if (!nt_front_pointer_uv(self, e, aspect, &u, &v)) return YES;\n    const float x = (float)((2 * u - 1) * aspect), y = (float)(1 - 2 * v);\n    const bool inside_picture = u >= 0 && u <= 1 && v >= 0 && v <= 1;\n"
     },
     {
-      "old": "    NSPoint p = [self convertPoint:e.locationInWindow fromView:nil]; NSSize b = self.bounds.size;\n    double w = b.width, h = b.height;\n    if (w <= 0 || h <= 0) return;\n    double a = g_picture_aspect; if (w / h > a) w = h * a; else h = w / a;   // the centered picture the present fits into the view (16:9, or a taller one under DM_SCREEN_ASPECT)\n    double x0 = (b.width - w) / 2, y0 = (b.height - h) / 2;\n    dm_touch t = {0, (float)fmin(fmax((p.x - x0) / w, 0), 0.999), (float)fmin(fmax(1 - (p.y - y0) / h, 0), 0.999)};   // The AppKit view origin is at bottom left, the touchscreen origin is at top left\n",
-      "new": "    double u, v;\n    if (!nt_front_pointer_uv(self, e, g_picture_aspect, &u, &v)) return;\n    // A black bar cannot start a touch. Keep clamping a drag that began inside.\n    if (e.type == NSEventTypeLeftMouseDown) {\n        if (u < 0 || u > 1 || v < 0 || v > 1) return;\n    } else if (!g_mouse_down) return;\n    dm_touch t = {0, (float)fmin(fmax(u, 0), 0.999), (float)fmin(fmax(v, 0), 0.999)};\n"
+      "old": "    if ([self nt_lego_pda_touch_event:e]) return;\n    if (!g_in.kbd_on) return;\n    NSPoint p = [self convertPoint:e.locationInWindow fromView:nil]; NSSize b = self.bounds.size;\n    double w = b.width, h = b.height;\n    if (w <= 0 || h <= 0) return;\n    double a = g_picture_aspect; if (w / h > a) w = h * a; else h = w / a;   // the centered picture the present fits into the view (16:9, or a taller one under DM_SCREEN_ASPECT)\n    double x0 = (b.width - w) / 2, y0 = (b.height - h) / 2;\n    dm_touch t = {0, (float)fmin(fmax((p.x - x0) / w, 0), 0.999), (float)fmin(fmax(1 - (p.y - y0) / h, 0), 0.999)};   // The AppKit view origin is at bottom left, the touchscreen origin is at top left\n    display_sleep_touch(); dm_touch_set(&t, 1); g_mouse_down = 1;",
+      "new": "    if (!nt_lego_pda_enabled() && ![self nt_touch_allowed:e]) return;\n    if ([self nt_lego_pda_touch_event:e]) return;\n    [self touchMouse:e fingers:1];\n}\n- (void)touchMouse:(NSEvent *)e fingers:(int)n {\n    if (!g_in.kbd_on || (g_mouse_down && g_mouse_down != n)) return;\n    double u, v;\n    if (!nt_front_pointer_uv(self, e, g_picture_aspect, &u, &v)) return;\n    // The first press owns the touch sequence. Never resume from a drag after focus loss.\n    const NSEventType down = n == 1 ? NSEventTypeLeftMouseDown : NSEventTypeRightMouseDown;\n    const NSEventType drag = n == 1 ? NSEventTypeLeftMouseDragged : NSEventTypeRightMouseDragged;\n    if (e.type == down) {\n        if (u < 0 || u > 1 || v < 0 || v > 1) return;\n    } else if (e.type != drag || g_mouse_down != n) return;\n    dm_touch t = {0, (float)fmin(fmax(u, 0), 0.999), (float)fmin(fmax(v, 0), 0.999)};\n    dm_touch touches[] = {t, {1, fminf(1 - t.x, 0.999f), fminf(1 - t.y, 0.999f)}};\n    display_sleep_touch(); dm_touch_set(touches, n); g_mouse_down = n;"
+    },
+    {
+      "old": "    if (g_mouse_down) { g_mouse_down = 0; dm_touch_set(NULL, 0); }\n}\n- (void)mouseMoved:",
+      "new": "    if (e.type == NSEventTypeLeftMouseUp && g_mouse_down == 1) { g_mouse_down = 0; dm_touch_set(NULL, 0); }\n}\n- (void)mouseMoved:"
+    },
+    {
+      "old": "    else [self nt_rdr_wheel_map_event:e kind:NT_RDR_POINTER_DOWN];",
+      "new": "    else if (![self nt_rdr_wheel_map_event:e kind:NT_RDR_POINTER_DOWN]) [self mouseDragged:e];"
+    },
+    {
+      "old": "    else [self nt_rdr_wheel_map_event:e kind:NT_RDR_POINTER_MOVE];",
+      "new": "    else if (g_mouse_down == 2) [self mouseDragged:e];\n    else [self nt_rdr_wheel_map_event:e kind:NT_RDR_POINTER_MOVE];"
+    },
+    {
+      "old": "- (void)rightMouseUp:(NSEvent *)e {",
+      "new": "- (void)rightMouseUp:(NSEvent *)e {\n    if (g_mouse_down == 2) { g_mouse_down = 0; dm_touch_set(NULL, 0); return; }"
     }
   ]
 }

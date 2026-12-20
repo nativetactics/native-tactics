@@ -27,8 +27,8 @@
       "file": "dm/gfx/tools/dmsh_chain.lock",
       "replacements": [
         {
-          "old": "dmsh_xlate\t4de3b0e563372b51\nxlate_source\ta6cd27b1115a7457\n",
-          "new": "dmsh_xlate\t54d6beace3ba0216\nxlate_source\t6daddaa0f4082ef6\n"
+          "old": "dmsh_xlate\t09fa1c085b759120\nxlate_source\t37cbcee33df6f233\n",
+          "new": "dmsh_xlate\tba36d1db9f99dce9\nxlate_source\ta4100b2d5307abe2\n"
         }
       ]
     }

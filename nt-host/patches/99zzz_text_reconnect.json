@@ -13,6 +13,10 @@
     {
       "old": "            if (previousResponder) [previousWindow makeFirstResponder:previousResponder];",
       "new": "            // AppKit can clear the new responder when asked to focus a detached view.\n            if (previousResponder && (![previousResponder isKindOfClass:NSView.class] ||\n                                      ((NSView *)previousResponder).window == previousWindow))\n                [previousWindow makeFirstResponder:previousResponder];"
+    },
+    {
+      "old": "    hidpad_gc_event(g.controller);\n    pad_read(g);",
+      "new": "    if ([NSThread isMainThread]) {\n        hidpad_gc_event(g.controller);\n    } else {\n        // Only actual GameController events claim a virtual device. A plain\n        // pad_read during mapping or focus changes must not suppress HID.\n        NSArray<NSString *> *modes = @[NSRunLoopCommonModes, NSModalPanelRunLoopMode];\n        CFRunLoopPerformBlock(CFRunLoopGetMain(), (__bridge CFArrayRef)modes, ^{\n            GCController *c = g.controller;\n            if (c.extendedGamepad == g && g.valueChangedHandler && [GCController.controllers containsObject:c])\n                hidpad_gc_event(c);\n        });\n    }\n    pad_read(g);"
     }
   ]
 }

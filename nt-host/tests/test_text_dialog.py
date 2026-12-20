@@ -31,13 +31,39 @@ def replace_one(text, before, after):
     return text.replace(before, after)
 
 
+GC_HANDLER = 'static GCExtendedGamepadValueChangedHandler const pad_gc_value_changed = ^'
+
+
+def gc_callback(text):
+    # Keep the real GameController block. Only the raw HID observer is replaced:
+    # no physical device, IOKit subscription or live controller enumeration.
+    handler = between(text, GC_HANDLER, '\n};') + '\n};\n'
+    if handler.count('pad_read(g);') != 1:
+        raise ValueError('Check GameController callback forwarding')
+    return handler
+
+
+HID_OBSERVER = '''static unsigned hid_observations;
+static __weak GCController *last_observed;
+static void hidpad_gc_event(GCController *c) {
+    if (!NSThread.isMainThread) {
+        fprintf(stderr, "HID observer received a background callback\\n");
+        _Exit(90);
+    }
+    assert(c && c.extendedGamepad.valueChangedHandler);
+    last_observed = c;
+    ++hid_observations;
+}
+'''
+
+
 def routes(text):
     # Keep the actual valueChangedHandler, main-thread delivery, input guards,
     # button mapping, modal transition and acknowledgement logic.
     route = function(text, 'nt_rdr_prompts_is_sony') + function(text, 'pad_join')
     route += between(text, '// Opt in per launch.', 'static void pad_read(GCExtendedGamepad *g) {')
-    for name in ('pad_set', 'pad_read', 'pads_changed'):
-        route += function(text, name)
+    route += HID_OBSERVER + function(text, 'pad_set') + function(text, 'pad_read')
+    route += gc_callback(text) + function(text, 'pads_changed')
     # No HID / Bluetooth transports. Keep GameController release and resume.
     for name in ('pads_release', 'pads_reread'):
         route += between(text, 'static void ' + name + '(void) {', '    for (hid_pad *d') + '}\n'
@@ -55,7 +81,8 @@ def routes(text):
     # modalWindow, runModalForWindow, stopModalWithCode and firstResponder.
     route = replace_one(route, 'nt_text_window = a.window;', 'nt_text_window = shield(a);')
     route = replace_one(route, '[a runModal]', 'present(a)')
-    start = 'static void pad_read(GCExtendedGamepad *g) {'
+    # Count only SDK callbacks. A direct pad_read during mapping is not an event.
+    start = GC_HANDLER + '(GCExtendedGamepad *g, GCControllerElement *el) {'
     route = replace_one(route, start, start + '\n    if (!NSThread.isMainThread) recordCallback(g);')
     for required in ('NSApp.modalWindow == nt_text_window', '[NSApp stopModalWithCode:ok ?',
                      'previousWindow makeFirstResponder:previousResponder'):

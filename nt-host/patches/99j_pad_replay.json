@@ -34,16 +34,12 @@
       "new": "        keys_parse(text); free(text);\n        // File recordings can be padded with neutral samples. The last real\n        // hold already has an end frame. Leave interior gaps and timed routes alone.\n        if (keys_framed()) while (g_nsteps) {\n            const key_step *last = &g_steps[g_nsteps - 1];\n            if (last->btn || last->lx || last->ly || last->rx || last->ry || last->tap) break;\n            --g_nsteps;\n        }"
     },
     {
-      "old": "    pthread_mutex_lock(&g_sync_mu);\n    uint64_t f = dm_guest_frame();",
-      "new": "    pthread_mutex_lock(&g_sync_mu);\n    // Another reader may have finished the recording while this one waited.\n    if (!atomic_load(&g_sync_on)) { pthread_mutex_unlock(&g_sync_mu); return; }\n    uint64_t f = dm_guest_frame();"
-    },
-    {
       "old": "void dm_joy_attach(int p, uint32_t sides) {",
       "new": "static void nt_joy_cancel(int p, unsigned sides) {\n    for (int s = 0; s < 2; ++s) if (sides & (1u << s)) {\n        atomic_store(&g_joy_btn[p][s], 0);\n        atomic_store(&g_joy_axes[p][s], 0);\n        atomic_store(&g_joy_latch[p][s], 0);\n    }\n    if (sides) atomic_store(&g_joy_rejoin[p], 0);\n}\nvoid dm_joy_attach(int p, uint32_t sides) {"
     },
     {
-      "old": "    if (atomic_exchange(&g_joy_sides[p], sides) != sides && !sides) for (int s = 0; s < 2; s++) { atomic_store(&g_joy_btn[p][s], 0); atomic_store(&g_joy_axes[p][s], 0); }",
-      "new": "    nt_joy_cancel(p, atomic_exchange(&g_joy_sides[p], sides) & ~sides);"
+      "old": "    uint32_t prev = atomic_exchange(&g_joy_sides[p], sides);\n    if (prev != sides) {\n        if (!sides) {\n            atomic_fetch_and(&g_npad_single, ~(1u << p));\n            for (int s = 0; s < 2; s++) { atomic_store(&g_joy_btn[p][s], 0); atomic_store(&g_joy_axes[p][s], 0); }\n",
+      "new": "    uint32_t prev = atomic_exchange(&g_joy_sides[p], sides);\n    nt_joy_cancel(p, prev & ~sides);\n    if (prev != sides) {\n        if (!sides) {\n            atomic_fetch_and(&g_npad_single, ~(1u << p));\n"
     },
     {
       "old": "    if (!strcmp(DM_GAME_ID, \"010085500130A000\"))\n        for (int p = 0; p < DM_PLAYERS; ++p)\n            if (((previous_front & ~mask) >> p) & 1u) nt_lego_mac_detach_pad(p);",

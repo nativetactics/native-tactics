@@ -20,7 +20,9 @@ print('front_mac.m SHA256', hashlib.sha256(front.read_bytes()).hexdigest(), flus
 helper = runpy.run_path(str(tests/'test_text_dialog.py'))
 between, function = helper['between'], helper['function']
 code = ''.join(function(src, name) for name in ('nt_rdr_prompts_is_sony','pad_join','pad_set'))
-code += between(src, '// Opt in per launch.', 'static void pad_keep_system_buttons(')
+code += helper['HID_OBSERVER']
+code += between(src, '// Opt in per launch.', helper['GC_HANDLER'])
+code += helper['gc_callback'](src)
 code += function(src, 'pads_changed')
 # Keep the real startup config reads and parser. No keyboard hardware, window,
 # notification subscriptions or controller transports in this process.

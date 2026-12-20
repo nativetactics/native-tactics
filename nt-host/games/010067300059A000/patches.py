@@ -7,22 +7,22 @@ render settings unchanged. The cache key also includes this platform decision.
 import os
 from nso_asm import ADRP, ADDI, B, BL, BLR, CMPR, LDP, LDRX, MOVX, STP, STRX, SUBI
 
-BID = '3b39e0c06b8841f1baf0ea4d54286bfe'
+_build_id = '3b39e0c06b8841f1baf0ea4d54286bfe'
 
-# IDs 27 and 28 belong to the upstream Snowdrop pool and page observations.
-OBS_MARIO_PACE_ENTRY = 30
-OBS_MARIO_PACE_INTERVAL = 31
-MAC = os.environ.get("DM_PLATFORM") in ("mac", "mac-app")
+# Upstream observation IDs through 30 are already assigned (see dm/host/dm.h).
+_pace_entry = 31
+_pace_interval = 32
+_is_mac = os.environ.get("DM_PLATFORM") in ("mac", "mac-app")
 
 OBS = {
-    BID: [
+    _build_id: [
         # ow is f'{struct.unpack_from("<I", IMG, off)[0]:08x}' (LE word), not file-byte hex.
-        (0x11084d4, OBS_MARIO_PACE_ENTRY, 'fc1b0fea',
+        (0x11084d4, _pace_entry, 'fc1b0fea',
          'Mario M5a pacing: present entry (x0=this, [this+0x14] target rate)'),
-        (0x110860c, OBS_MARIO_PACE_INTERVAL, '2a1503e1',
+        (0x110860c, _pace_interval, '2a1503e1',
          'Mario M5a pacing: before setPresentInterval (w21=interval)'),
     ],
-} if MAC else {}
+} if _is_mac else {}
 
 
 def wwise_allocguard(ctx):
@@ -524,9 +524,12 @@ def mario_stubs(ctx):
     tacticam_action_stubs(ctx)
 
 
-STUBS = {BID: mario_stubs} if MAC else {}
+STUBS = {_build_id: mario_stubs} if _is_mac else {}
 BINDING = [
-    dict(what="Kingdom Battle audio and input callbacks", now="build", goal="game",
+    dict(what="Kingdom Battle audio and input callbacks", now="build", goal="game", purpose="runtime",
          why="Pair the guest with the Native Tactics macOS host",
          checked="Main v589824 only, with instruction and host binding checks")
+] if _is_mac else [
+    dict(what="Kingdom Battle platform selection", now="host", goal="host", purpose="runtime",
+         why="Only mac and mac-app enable the audio and input callbacks.")
 ]

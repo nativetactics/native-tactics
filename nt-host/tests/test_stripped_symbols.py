@@ -38,7 +38,7 @@ typedef struct {
   unsigned nsym,symh_mask; uint32_t *symh;
   int is_arm32; uint64_t size; const Elf32_Dyn *dyn32; const Elf32_Sym *symtab32;
 } module_t;
-'''+part(c,'static void build_symhash(module_t *m);','static unsigned long g_symchk_n')+part(c,'typedef struct { const Elf64_Rela *tab[2];','static uint32_t loaded_sym32(')+part(c,'static void require_symbol_free_relocations(const module_t *m) {','static void relocate(module_t *m) {')+'''
+'''+part(c,'static void build_symhash(module_t *m);','static const Elf64_Sym *module_find_sym(')+part(c,'typedef struct { const Elf64_Rela *tab[2];','static uint32_t loaded_sym32(')+part(c,'static void require_symbol_free_relocations(const module_t *m) {','static void relocate(module_t *m) {')+'''
 int main(void) {
   uint64_t file[256]; if (fread(file,1,sizeof file,stdin)!=sizeof file) return 1;
   module_t m={.name="fixture",.base=(uint8_t*)file,.key_page_off=sizeof file};

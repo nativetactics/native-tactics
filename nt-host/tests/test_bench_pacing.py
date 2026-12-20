@@ -12,6 +12,8 @@ FIXTURE=r"""
 #include <string.h>
 
 static int calls, frozen;
+static int host_cap;
+static int fps_step_cap(void) { return host_cap; }
 static uint64_t counter, last_deadline;
 static uint64_t now_ns(void) { return counter; }
 static void sleep_until_ns(uint64_t deadline) {
@@ -58,6 +60,20 @@ int main(void) {
         waited=0;
         assert(!pace(end-1,&waited) && waited && calls==1);
         assert(g_det_last==1000000000 && last_deadline==end-1);
+    }
+    // The host can hold more than one 60 Hz tick per presented frame.
+    const int caps[] = { -1, 0, 24, 30, 40, 60, 120 };
+    for (unsigned j=0; j<sizeof(caps)/sizeof(caps[0]); ++j) {
+        host_cap=caps[j];
+        setenv("DM_DETCLOCK_PACE","1",1);
+        setenv("DM_DETCLOCK","16666667",1);
+        reset();
+        int waited=0;
+        uint64_t delta = host_cap == 24 ? 41666667 :
+                         host_cap == 30 ? 33333334 :
+                         host_cap == 40 ? 25000000 : step;
+        assert(pace(UINT64_MAX,&waited) && waited && g_det_last==1000000000+delta);
+        assert(last_deadline==g_det_last);
     }
     reset(); frozen=1; nt_det_wait(end,1);
     assert(calls==7 && last_deadline==end);

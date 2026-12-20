@@ -1,5 +1,25 @@
     // Keep the other player active and on a dedicated SDK snapshot. The writer
     // pair never appears in localSnapshots, only the two receiving devices do.
+    // Resampling for mapping/focus must never tell the raw HID observer that
+    // a controller sent an event. Exercise both callers with two active pads.
+    assert(!hid_observations && !atomic_load(&offMainReads));
+    pads_reread();
+    __block BOOL drained=NO;
+    dispatch_async(callbackQueue, ^{ @autoreleasepool {
+        assert(!NSThread.isMainThread);
+        pad_read(pad.extendedGamepad);
+        pad_read(peer.extendedGamepad);
+        CFRunLoopPerformBlock(CFRunLoopGetMain(), kCFRunLoopDefaultMode, ^{ drained=YES; });
+        CFRunLoopWakeUp(CFRunLoopGetMain());
+    }});
+    for (int i=0;!drained && i<20;++i) CFRunLoopRunInMode(kCFRunLoopDefaultMode,.01,false);
+    assert(drained && !atomic_load(&offMainReads));
+    if (hid_observations) {
+        fprintf(stderr,"resampling produced %u false HID events\n",hid_observations);
+        return 91;
+    }
+    assert(!sample_buttons(0) && !sample_buttons(1));
+    printf("PASS no false HID events on foreground and background reads of two active pads\n");
     int failures=0;
     for(int replacement=0;replacement<2;replacement++)
     for(int focus=0;focus<2;focus++)
@@ -42,13 +62,19 @@
         assert(!reconnect || reconnect==expected);
         // The same face button remains usable on P2 without releasing P1.
         GCController *p1writer=writer;writer=peerWriter;
+        unsigned before=hid_observations;
         fire(peer,key,1);assert(sample_buttons(1)==expected);
+        assert(hid_observations==before+1 && last_observed==peer);
+        pads_reread();
+        assert(hid_observations==before+1 && !sample_buttons(0) && sample_buttons(1)==expected);
         fire(peer,key,0);assert(!sample_buttons(1));writer=p1writer;
         assert(dm_pad_face(pad.extendedGamepad)==expected);
         fire(pad,'Y',1);uint64_t callback=sample_buttons(0)&expected;
         fire(pad,'Y',0);callback|=sample_buttons(0)&expected;
         fire(pad,key,0);assert(!sample_buttons(0));
+        before=hid_observations;
         fire(pad,key,1);assert(sample_buttons(0)==expected);
+        assert(hid_observations==before+1 && last_observed==pad);
         fire(pad,key,0);assert(!sample_buttons(0) && !sample_buttons(1));
         assert(stops==prior+1 && g_win.firstResponder==original && g_held[1]==peer);
         checkSilent();

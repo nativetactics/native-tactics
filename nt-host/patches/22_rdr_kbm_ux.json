@@ -189,8 +189,8 @@
       "file": "dm/host/hle_hid.c",
       "replacements": [
         {
-          "old": "    if ((atomic_load(&g_btn) | atomic_load(&g_sc_btn)) & menu_buttons) return 1;",
-          "new": "    // A keyboard pause/map press can still be down when the first mouse click arrives.\n    const uint64_t keyboard_nav = menu_buttons & ~((uint64_t)DM_BTN_PLUS | DM_BTN_MINUS);\n    if ((atomic_load(&g_btn) & keyboard_nav) || (atomic_load(&g_sc_btn) & menu_buttons)) return 1;"
+          "old": "    if ((atomic_load(&g_btn) | atomic_load(&g_sc_btn[0])) & menu_buttons) return 1;",
+          "new": "    // A keyboard pause/map press can still be down when the first mouse click arrives.\n    const uint64_t keyboard_nav = menu_buttons & ~((uint64_t)DM_BTN_PLUS | DM_BTN_MINUS);\n    if ((atomic_load(&g_btn) & keyboard_nav) || (atomic_load(&g_sc_btn[0]) & menu_buttons)) return 1;"
         }
       ]
     }

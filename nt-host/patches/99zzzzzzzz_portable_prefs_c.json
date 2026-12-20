@@ -1,5 +1,5 @@
 {
-  "description": "Portable Mode Phase 2 (C): export DM_PORTABLE_PREFS=<sup >/launcher-prefs.plist when portable and read launcher/account/cloud/mic prefs from it via CFPropertyList without touching host CFPreferences.",
+  "description": "Portable Mode Phase 2 (C): export DM_PORTABLE_PREFS=<sup >/launcher-prefs.plist when portable and read launcher/account/cloud/mic prefs from it via CFPropertyList without touching host CFPreferences. Persist in-game Mute and HDR in that same portable plist.",
   "file": "dm/mac/launcher.c",
   "replacements": [
     {
@@ -25,6 +25,46 @@
     {
       "old": "    mkdirs(save); mkdirs(temp); mkdirs(logs);\n    rename(log, prev);\n",
       "new": "    mkdirs(save); mkdirs(temp); mkdirs(logs);\n    if (use_portable) {\n        snprintf(p, sizeof p, \"%s/launcher-prefs.plist\", sup);\n        setenv(\"DM_PORTABLE_PREFS\", p, 0);\n    }\n    rename(log, prev);\n"
+    }
+  ],
+  "additional_files": [
+    {
+      "file": "dm/host/front_mac_prefs.h",
+      "replacements": [
+        {
+          "old": "#include <stdlib.h>",
+          "new": "#include <errno.h>\n#include <sys/stat.h>\n#include <stdlib.h>"
+        },
+        {
+          "old": "} front_mac_save_result;",
+          "new": "    FRONT_MAC_SAVE_FAILED = 3,      // portable store unavailable or invalid\n} front_mac_save_result;"
+        },
+        {
+          "old": "// Persist launcher.<env> in ",
+          "new": "// Maintain the same XML dictionary that NTLauncherPrefs.current reads at launch.\n// Refuse damaged or oversized files instead of replacing them or falling back to the host.\nstatic inline front_mac_save_result nt_front_mac_save_portable(const char *path, NSString *key, NSString *value) {\n    NSString *file = [NSString stringWithUTF8String:path];\n    if (!file) return FRONT_MAC_SAVE_FAILED;\n    NSMutableDictionary *prefs;\n    struct stat st;\n    if (lstat(path, &st) == 0) {\n        if (!S_ISREG(st.st_mode) || st.st_size <= 0 || st.st_size > (1 << 20)) return FRONT_MAC_SAVE_FAILED;\n        NSData *data = [NSData dataWithContentsOfFile:file];\n        if (!data || data.length > (1 << 20)) return FRONT_MAC_SAVE_FAILED;\n        id obj = [NSPropertyListSerialization propertyListWithData:data options:NSPropertyListMutableContainers format:NULL error:NULL];\n        if (![obj isKindOfClass:NSMutableDictionary.class]) return FRONT_MAC_SAVE_FAILED;\n        prefs = obj;\n    } else {\n        if (errno != ENOENT) return FRONT_MAC_SAVE_FAILED;\n        if (!value) return FRONT_MAC_SAVE_PERSISTED;\n        if (![NSFileManager.defaultManager createDirectoryAtPath:file.stringByDeletingLastPathComponent\n                                    withIntermediateDirectories:YES attributes:nil error:NULL]) return FRONT_MAC_SAVE_FAILED;\n        prefs = [NSMutableDictionary dictionary];\n    }\n    if (value) prefs[key] = value;\n    else [prefs removeObjectForKey:key];\n    NSData *out = [NSPropertyListSerialization dataWithPropertyList:prefs format:NSPropertyListXMLFormat_v1_0 options:0 error:NULL];\n    if (!out || out.length > (1 << 20) || ![out writeToFile:file options:NSDataWritingAtomic error:NULL]) return FRONT_MAC_SAVE_FAILED;\n    return FRONT_MAC_SAVE_PERSISTED;\n}\n\n// Persist launcher.<env> in "
+        },
+        {
+          "old": "    if (!dom) return FRONT_MAC_SAVE_UNLISTED;",
+          "new": "    const char *path = getenv(\"DM_PORTABLE_PREFS\");\n    int portable = path && path[0] == '/';\n    if (!portable && !dom) return FRONT_MAC_SAVE_UNLISTED;"
+        },
+        {
+          "old": "    NSString *key = [NSString stringWithFormat:@\"launcher.%s\", env];\n",
+          "new": "    NSString *key = [NSString stringWithFormat:@\"launcher.%s\", env];\n    if (portable) return nt_front_mac_save_portable(path, key, store_value);\n"
+        }
+      ]
+    },
+    {
+      "file": "dm/host/front_mac.m",
+      "replacements": [
+        {
+          "old": "    if (r != FRONT_MAC_SAVE_PERSISTED) { LOG(\"front end: sound",
+          "new": "    if (r == FRONT_MAC_SAVE_FAILED) { LOG(\"front end: sound %s for this run (portable settings write failed)\", state); return; }\n    if (r != FRONT_MAC_SAVE_PERSISTED) { LOG(\"front end: sound"
+        },
+        {
+          "old": "    if (r != FRONT_MAC_SAVE_PERSISTED) { LOG(\"front end: HDR",
+          "new": "    if (r == FRONT_MAC_SAVE_FAILED) { LOG(\"front end: HDR %s for this run (portable settings write failed)\", title); return; }\n    if (r != FRONT_MAC_SAVE_PERSISTED) { LOG(\"front end: HDR"
+        }
+      ]
     }
   ]
 }

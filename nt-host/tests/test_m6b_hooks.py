@@ -138,10 +138,20 @@ def check_rdr_stubs(derived, ok):
         (0x13119C8, "080140f9e1330091", b"NTRDRPRM"),
         (0x1311530, "000040f9a00000b4", b"NTRDRPRM"),
     )
+    # The two display hooks validate a call plus its successor, but replace only
+    # the successor. Keep the validation ranges independent of the write sites.
+    scale_sites = (
+        (0x3E8B8, "08f08052280000b908878052480000b9c0035fd6", b"NTRDRSCL"),
+        (0x38A38, "ced15094e00313aa", b"NTRDRSCL"),
+        (0x39178, "fecf5094680240f9", b"NTRDRSCL"),
+    )
+    scale_cuts = (0x3E8B8, 0x38A3C, 0x3917C)
     wheel_map_sites = (
         (0xE4452C, "8108241ee028211e", b"NTRDRWHL"),
         (0x12FD8FC, "1b000014", b"NTRDRMAP"),
         (0x12FD964, "4091800f0103231e", b"NTRDRMAP"),
+        (0x12FDD2C, "5a430191", b"NTRDRMCP"),
+        (0x12FE8FC, "cf000014", b"NTRDRWPT"),
     )
     keyboard_ui_sites = (
         (0x52784, "ff4302d1e81300fd", b"NTRDRMUI"),
@@ -149,7 +159,9 @@ def check_rdr_stubs(derived, ok):
         (0x53EBC, "6128201e606e40bd", b"NTRDREUL"),
         (0x412920, "743640f9", b"NTRDRFUI"),
     )
-    all_sites = sites + ui_sites + prompts_sites + wheel_map_sites + keyboard_ui_sites
+    all_sites = sites + ui_sites + prompts_sites + scale_sites + wheel_map_sites + keyboard_ui_sites
+    expected_cuts = ([site for site, _, _ in sites + ui_sites + prompts_sites] + list(scale_cuts) +
+                     [site for site, _, _ in wheel_map_sites + keyboard_ui_sites])
     image = bytearray(max(site + len(expected) // 2 for site, expected, _ in all_sites))
     for site, expected, _ in all_sites:
         image[site:site + len(expected) // 2] = bytes.fromhex(expected)
@@ -159,10 +171,10 @@ def check_rdr_stubs(derived, ok):
     rewriter = dm / "tools/patch_nso.py"
     tree = ast.parse(rewriter.read_text())
     functions = [fn for fn in tree.body if isinstance(fn, ast.FunctionDef) and
-                 fn.name in {"load_patches", "stub_site", "stub_put"}]
+                 fn.name in {"_extra_games_dirs", "check_exefs_conflict", "in_windows", "load_patches", "stub_site", "stub_put"}]
     cuts = []
     scope = dict(__file__=str(rewriter), PATCH_FILES=[str(profile / "patches.py")], SHARED=(), importlib=importlib,
-                 IMG=image, kinds={}, windows=[], cuts=cuts, os=os, struct=struct, stat=lambda _: None)
+                 IMG=image, kinds={}, win_spans=[], cuts=cuts, sys=sys, NAME="fixture", os=os, struct=struct, stat=lambda _: None)
     exec(compile(ast.Module(body=functions, type_ignores=[]), str(rewriter), "exec"), scope)
     sys.path.insert(0, str(dm / "tools"))
     try:
@@ -202,25 +214,27 @@ def check_rdr_stubs(derived, ok):
         ok(not rewrite(title, build).words and not cuts,
            f"RDR stub skips title {title or 'unset'} and build {build}")
 
-    for site, expected, _ in all_sites:
-        # Change a trailing byte so this also proves validation extends beyond the cut word.
-        idx = site + len(expected) // 2 - 1
+    # Check every trailing byte, plus both original calls before the display cuts.
+    corruptions = [(site, site + len(expected) // 2 - 1) for site, expected, _ in all_sites]
+    corruptions += [(site, site) for site, _, _ in scale_sites[1:]]
+    for site, idx in corruptions:
         image[idx] ^= 1
         ctx = StubContext()
         try:
             with patch.dict("os.environ", DM_GAME=RED_DEAD_REDEMPTION):
                 stubs[RDR_BUILD](ctx)
         except AssertionError as exc:
-            ok(f"original bytes mismatch {site:#x}" in str(exc) and not cuts and not ctx.words,
-               f"RDR rejects a byte mismatch at {site:#x} before emitting any stub")
+            ok(f"original bytes mismatch {site:#x}" in str(exc) and not cuts and not ctx.words and
+               not hasattr(ctx, "render_scale"),
+               f"RDR rejects a byte mismatch at {site:#x} (byte {idx:#x}) before emitting any stub")
         else:
             fail(f"RDR accepted a byte mismatch at {site:#x}")
         finally:
             image[idx] ^= 1
 
     ctx = rewrite(f"/profiles/{RED_DEAD_REDEMPTION}/", RDR_BUILD)
-    ok([off for off, _, _, _ in cuts] == [site for site, _, _ in all_sites] and ctx.words[0] == 0xD503201F,
-       "RDR patches camera, SWF, prompts, weapon wheel, map, MiniUI and FUI sites in order")
+    ok([off for off, _, _, _ in cuts] == expected_cuts and ctx.words[0] == 0xD503201F,
+       "RDR patches camera, SWF, prompts, render scale, weapon wheel, map, MiniUI and FUI sites in order")
     code = struct.pack(f"<{len(ctx.words)}I", *ctx.words)
     cs = Cs(CS_ARCH_ARM64, CS_MODE_LITTLE_ENDIAN)
     base = 0x100000000  # disassemble signed patch offsets at their synthetic runtime VAs
@@ -325,7 +339,8 @@ def check_rdr_stubs(derived, ok):
        ("mov", "x0, x20") in inner and ("mov", "x1, x19") in inner,
        "Target inner applies scoped pitch before the guest limits and restores q2")
 
-    for marker in (b"NTRDRPRM", b"NTRDRWHL", b"NTRDRMAP", b"NTRDRMUI", b"NTRDREUL", b"NTRDRFUI"):
+    for marker in (b"NTRDRPRM", b"NTRDRSCL", b"NTRDRWHL", b"NTRDRMAP", b"NTRDRMCP", b"NTRDRWPT",
+                   b"NTRDRMUI", b"NTRDREUL", b"NTRDRFUI"):
         end = code.index(marker)
         slot = code_va + end + 8
         ok(slot % 8 == 0 and code.count(marker) == 1 and code[end + 8:end + 16] == bytes(8),
@@ -347,6 +362,26 @@ def check_rdr_stubs(derived, ok):
                 return trace
         fail(f"RDR stub at {site:#x} does not return to {resume:#x}")
 
+    scale_slot = code_va + code.index(b"NTRDRSCL") + 8
+    ok(ctx.render_scale == 2, "RDR enables the host render-scale setting")
+    for (checked, expected, _), site in zip(scale_sites, scale_cuts):
+        entry = rdr_branch(site)
+        if checked == site:
+            body = list(cs.disasm(code[entry - code_va:], entry, count=26))
+            fallback = body[-5:]
+            ok(body[-6].mnemonic == "ret" and b"".join(i.bytes for i in fallback) == bytes.fromhex(expected),
+               "RDR maximum resolution falls back to the original five instructions")
+        else:
+            body = rdr_body(site, site + 4)
+            fallback = body[-2:-1]
+            ok(image[checked:site] == bytes.fromhex(expected[:8]) and fallback[0].bytes == bytes.fromhex(expected[8:]),
+               f"RDR display hook {site:#x} preserves the original call and replays its successor")
+        ok(body[0].mnemonic == "ldr" and body[0].op_str.startswith("s16, #") and target(body[0]) == scale_slot and
+           [(i.mnemonic, target(i)) for i in body if i.mnemonic in ("b.eq", "b.le")] ==
+           [("b.eq", fallback[0].address), ("b.le", fallback[0].address)] and
+           ("fminnm", "s16, s16, s17") in ops(body),
+           f"RDR scale hook {site:#x} uses the shared slot, upper clamp and original fallback")
+
     preload = rdr_body(0x13198D0, 0x13198D4)
     ok(b"ps4prompts\0" in code and b"ps3prompts\0" in code and
        [target(i) for i in preload if i.mnemonic == "bl"] ==
@@ -367,6 +402,18 @@ def check_rdr_stubs(derived, ok):
        ("add", "x0, x20, #0x19") in zoom and ("str", "d0, [sp, #0x2b0]") in zoom and
        ("ldr", "w24, [sp, #0x2b8]") in zoom and ("ldr", "w25, [sp, #0x2bc]") in zoom,
        "map preserves both native pan branches and injects zoom before trigger normalization")
+    cursor = ops(rdr_body(0x12FDD2C, 0x12FDD30))
+    ok(("str", "s11, [sp, #0x2b8]") in cursor and ("add", "x0, x21, #0xbe0") in cursor and
+       ("add", "x2, x19, #0x58") in cursor and ("blr", "x16") in cursor and
+       cursor[-2] == ("add", "x26, x26, #0x50"),
+       "map cursor supplies the projection, position and alpha and replays the displaced add")
+    waypoint = rdr_body(0x12FE8FC, 0x12FEC38)
+    skip = target(next(i for i in waypoint if i.mnemonic == "cbz" and i.op_str.startswith("x16,")))
+    unbound = list(cs.disasm(code[skip - code_va:], skip, count=2))
+    ok([target(i) for i in waypoint if i.mnemonic == "b"] == [base + 0x12FE90C, base + 0x12FEC38] and
+       ("blr", "x16") in ops(waypoint) and ops(unbound)[0] == ("ldp", "x16, x17, [sp], #0x10") and
+       unbound[1].mnemonic == "b" and target(unbound[1]) == base + 0x12FEC38,
+       "map waypoint supports retarget, toggle-off and the original unbound path")
     fui = ops(rdr_body(0x412920, 0x412924))
     ok(("mov", "x0, x19") in fui and ("blr", "x16") in fui and
        ("msr", "nzcv, x16") in fui and fui[-2] == ("ldr", "x20, [x19, #0x68]"),
@@ -422,15 +469,32 @@ def check_dlc_scanner(derived, ok):
             folder, src = Path(cmd[cmd.index("-o") + 1]), Path(cmd[-1])
             (folder / (src.stem + ".nsp")).write_bytes(src.read_bytes())
 
-        decompress = functions["decompress_nsz"]
+        cls = functions["NszDecompressor"]
         work = Path(tmp) / "work"
-        with patch.dict(decompress.__globals__, nsz_command=lambda env: [sys.executable], run=decompress_fixture):
-            unpacked = decompress(root, app, family, Path(tmp) / "unused-keys", {}, work)
-        dlc_paths = {tid: p for tid, _, p in unpacked["dlc"]}
-        ok(all(dlc_paths[tid] == work / "nsp" / src.relative_to(root).with_suffix(".nsp") and
-               dlc_paths[tid].read_bytes() == src.read_bytes()
-               for tid, src in ((app + 0x1002, dlc7), (app + 0x1003, dlc99))),
-           "Same-name NSZ add-ons decompress to distinct output paths")
+        marker = Path(tmp) / "stand-in"
+        marker.write_text("test-only")
+        outputs = []
+        def capture(cmd, log, **kwargs):
+            outputs.append(log)
+            decompress_fixture(cmd, log, **kwargs)
+        with patch.dict(cls._convert.__globals__, nsz_command=lambda env: [sys.executable], run=capture):
+            decoder = cls(work, marker, {})
+            try:
+                first, second = decoder.ensure(dlc7, dlc99)
+                ok(first != second and first.name == second.name == "match.nsp" and
+                   first.read_bytes() == dlc7.read_bytes() and second.read_bytes() == dlc99.read_bytes(),
+                   "Same-name NSZ add-ons remain distinct during on-demand conversion")
+                ok(len(set(outputs)) == len(outputs) == 2, "Each same-name package gets its own log")
+                ok(decoder.ensure(dlc99, dlc7) == (second, first) and len(outputs) == 2,
+                   "A reversed request reuses the correct conversion of each package")
+                first.unlink()
+                ok(decoder.resolve(dlc7).read_bytes() == dlc7.read_bytes() and
+                   second.read_bytes() == dlc99.read_bytes() and len(outputs) == 3,
+                   "Replacing a lost conversion leaves its sibling intact")
+            finally:
+                decoder.close()
+            ok(not (work / "nsp.partial").exists() and dlc7.exists() and dlc99.exists(),
+               "Temporary conversions are retired without affecting their inputs")
 
 
 def main() -> int:
@@ -647,33 +711,87 @@ def main() -> int:
        "Sparks gate, signed patch window, channel allocation, edges and device selection")
 
     print("== Mouse Look ==")
+    def front_body(signature):
+        # Use the actual handler, not a matching line in another game's input path.
+        _, found, tail = front.partition(signature + " {")
+        body, closed, _ = tail.partition("\n}")
+        if not found or not closed:
+            fail(f"missing front handler: {signature}")
+        return " ".join(re.sub(r"//[^\n]*|/\*.*?\*/", "", body, flags=re.S).split())
+
+    def ordered(text, *tokens):
+        for token in tokens:
+            _, found, text = text.partition(token)
+            if not found:
+                return False
+        return True
+
+    capture = front_body("static bool nt_mouse_look_capture(void)")
+    release = front_body("static void nt_mouse_look_release(void)")
+    push = front_body("static void push(void)")
+    down = front_body("- (void)mouseDown:(NSEvent *)e")
+    up = front_body("- (void)mouseUp:(NSEvent *)e")
+    key = front_body("static void on_key(NSEvent *e, int down)")
+    resign = front.partition("NSWindowDidResignKeyNotification object:win")[2].partition("}];")[0]
+    monitor = " ".join(front.partition("if (nt_overlay_key(e)) return nil;")[2].partition("}];")[0].split())
     ok("nt_mouse_look_allowed(DM_GAME_ID" in front and
        'getenv("DM_MARIO_MOUSE"), nt_mario_mouse_mode())' in front,
        "front uses the active Mario bridge and title to gate Mouse Look")
-    ok("CGAssociateMouseAndMouseCursorPosition(false)" in front and "[NSCursor hide]" in front and
-       "CGAssociateMouseAndMouseCursorPosition(true)" in front and "[NSCursor unhide]" in front,
+    ok(ordered(capture, "CGAssociateMouseAndMouseCursorPosition(false)", "[NSCursor hide]", "g_mouse_look_captured = 1;") and
+       ordered(release, "g_mouse_look_captured = 0;", "g_mouse_look_buttons = 0;",
+               "CGAssociateMouseAndMouseCursorPosition(true)", "[NSCursor unhide]", "push();"),
        "front pairs cursor association and visibility")
-    ok("g_mouse_look_captured && e.type == NSEventTypeKeyDown && e.keyCode == 53" in front and
-       "if (g_mouse_look_captured) nt_mouse_look_release();" in front and
-       "NSWindowDidResignKeyNotification object:win queue:nil usingBlock:^(NSNotification *n) { (void)n; input_release();" in front,
-       "Esc and window focus loss release capture")
-    key = front.split("static void on_key(NSEvent *e, int down) {", 1)[1].split("/* AppKit emits", 1)[0]
-    down = front.split("- (void)mouseDown:(NSEvent *)e {", 1)[1].split("- (void)mouseDragged:", 1)[0]
-    ok("if (!nt_rdr_pc_keys_active() &&" in front and
-       key.index("nt_mouse_look_release();") < key.index("nt_rdr_pause_pulse();") and
-       "if (g_rdr_pause_timer) buttons |= DM_BTN_PLUS;" in front,
+    ok("if (!nt_rdr_pc_keys_active() && g_mouse_look_captured && e.type == NSEventTypeKeyDown && "
+       "e.keyCode == 53) { nt_mouse_look_release(); return nil; }" in monitor,
+       "Esc releases capture and consumes the key outside RDR PC controls")
+    ok("input_sync(0, win.miniaturized, g_text_box);" in resign and
+       "input_apply(front_mac_input_sync(&g_in, key, miniaturized, modal));" in
+       front_body("static void input_sync(int key, int miniaturized, int modal)") and
+       "if (d.kbd_release) kbd_release();" in front_body("static void input_apply(front_mac_input_diff d)") and
+       "kbd_reset();" in front_body("static void kbd_release(void)") and
+       re.search(r"if \(g_mouse_look_captured(?: \|\| [^;]+)?\) nt_mouse_look_release\(\);",
+                 front_body("static void kbd_reset(void)")),
+       "window focus loss routes keyboard and mouse release through the input policy")
+    esc = key.partition("if (rdr_pc && c == 53 && down) {")[2].partition("nt_key_set(")[0]
+    ok("on_key(e, e.type == NSEventTypeKeyDown);" in monitor and
+       ordered(esc, "if (g_mouse_look_captured) nt_mouse_look_release();", "if (m == DM_BTN_PLUS)", "nt_rdr_pause_pulse();") and
+       "if (g_rdr_pause_timer) buttons |= DM_BTN_PLUS;" in push,
        "RDR Escape reaches the keyboard handler and pulses Plus after releasing capture")
-    ok(down.index("nt_rdr_prepare_pointer()") < down.index("nt_rdr_ui_mouse_event:") <
-       down.index("if (menu) return;") < down.index("CGAssociateMouseAndMouseCursorPosition(false)"),
+    ok(ordered(down, "nt_rdr_prepare_pointer()", "nt_rdr_ui_mouse_event:", "if (menu) return;",
+               "if (!g_mouse_look_captured)", "nt_mouse_look_capture(); return;") and
+       down.count("nt_mouse_look_capture();") == 1,
        "mouseDown offers the click to the game menu before allowing camera capture")
     ok("nt_mouse_look_release();" in overlay.split("- (void)open {", 1)[1].split("- (void)close {", 1)[0] and
        "Клик — захват мыши · Esc — отпустить" in overlay and "ЛКМ — ZR · ПКМ — ZL" in overlay,
        "opening the overlay releases capture and shows the Mouse Look shortcuts")
-    ok("e.type == NSEventTypeRightMouseDown ? DM_BTN_ZL : DM_BTN_ZR" in front and
-       "e.type == NSEventTypeRightMouseUp ? DM_BTN_ZL : DM_BTN_ZR" in front and
-       "nt_key_mask(&g_keys) | g_mouse_look_buttons" in front,
+    ok("g_mouse_look_buttons |= e.type == NSEventTypeRightMouseDown ? DM_BTN_ZL : DM_BTN_ZR;" in down and
+       ordered(up, "if (g_mouse_look_enabled)", "if (g_mouse_look_captured)", "const uint64_t trigger =",
+               "(e.type == NSEventTypeRightMouseUp) ? DM_BTN_ZL : DM_BTN_ZR", "g_mouse_look_buttons &= ~trigger;", "push();") and
+       "nt_key_mask(&g_nt_keys) | g_mouse_look_buttons" in push,
        "mouse trigger presses and releases integrate with keyboard input")
     rdr_gen = profile_header(RED_DEAD_REDEMPTION)
+    # Check the real focus state machine in both controller modes without an AppKit window.
+    focus = rdr_gen / "test_mouse_focus"
+    focus_source = r"""
+#include <assert.h>
+#include "front_mac_input.h"
+int main(void) {
+    for (int bg = 0; bg <= 1; ++bg) {
+        front_mac_input s;
+        front_mac_input_init(&s, bg, 1, 0);
+        front_mac_input_diff lost = front_mac_input_sync(&s, 0, 0, 0);
+        assert(lost.kbd_release && !s.kbd_on && lost.pad_release == !bg && s.pad_on == bg);
+        assert(!front_mac_input_sync(&s, 0, 0, 0).kbd_release);
+        front_mac_input_diff back = front_mac_input_sync(&s, 1, 0, 0);
+        assert(!back.kbd_release && s.kbd_on && back.pad_resume == !bg && s.pad_on);
+        assert(front_mac_input_sync(&s, 1, 1, 0).kbd_release && !s.kbd_on && !s.pad_on);
+    }
+}
+"""
+    rr = subprocess.run(["clang", "-std=gnu17", "-Wall", "-Wextra", "-Werror", f"-I{host}",
+                         "-x", "c", "-", "-o", str(focus)], input=focus_source, text=True)
+    ok(rr.returncode == 0 and subprocess.run([str(focus)]).returncode == 0,
+       "focus loss releases the mouse once even with background pads and reactivates input on return")
     rdr_flags = [f"-I{rdr_gen}" if flag == f"-I{game_h_dir}" else flag for flag in cflags]
     for src in ("loader.c", "front_mac.m", "hle_hid.c"):
         rr = subprocess.run(["clang", *rdr_flags, "-c", str(host / src),
@@ -690,11 +808,9 @@ def main() -> int:
        "Mouse Look config, Mario bridge priority, radial dead-zone compensation and 45 ms decay")
 
     print("== RDR direct Mouse Look ==")
-    move = front.split("static void nt_mouse_look_move(NSEvent *e) {", 1)[1].split("static int nt_sparks_camera_clear", 1)[0]
-    push = front.split("static void push(void) {", 1)[1].split("static void nt_mouse_look_release", 1)[0]
-    release = front.split("static void nt_mouse_look_release(void) {", 1)[1].split("static void nt_mouse_look_move", 1)[0]
-    ok("nt_rdr_mouse_add(e.deltaX, e.deltaY);" in move.split("nt_mouse_look_delta", 1)[0] and
-       "if (!nt_rdr_mouse_active())\n                nt_mouse_look_sample" in push and
+    move = front_body("static void nt_mouse_look_move(NSEvent *e)")
+    ok(ordered(move, "if (nt_rdr_mouse_active())", "nt_rdr_mouse_add(e.deltaX, e.deltaY);", "return;", "nt_mouse_look_delta") and
+       "if (!nt_rdr_mouse_active()) nt_mouse_look_sample" in push and
        "nt_rdr_mouse_clear();" in release,
        "captured RDR pixels bypass the duplicate stick path and clear on release")
     ok((host / "nt_rdr_mouse.h").read_bytes() == (NT_HOST / "headers/nt_rdr_mouse.h").read_bytes(),

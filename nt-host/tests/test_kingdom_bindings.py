@@ -68,8 +68,10 @@ class KingdomBindings(unittest.TestCase):
         names = ("OBS_MARIO_PACE_ENTRY", "OBS_MARIO_PACE_INTERVAL")
         numbers = [int(re.search(r"\b" + name + r"\s*=\s*(\d+)", header)[1]) for name in names]
         self.assertEqual(len(set(numbers)), 2)
-        for value in re.findall(r"\bOBS_SNOWDROP_\w+\s*=\s*(\d+)", header):
+        for value in re.findall(r"\bOBS_(?!MARIO_PACE_|MAX\b)\w+\s*=\s*(\d+)", header):
             self.assertNotIn(int(value), numbers)
+        ceiling = int(re.search(r"\bOBS_MAX\s*=\s*(\d+)", header)[1])
+        self.assertTrue(all(0 <= number < ceiling for number in numbers))
         for platform in ("mac", "mac-app"):
             reg = self.profile(platform)["OBS"]
             self.assertEqual(list(reg), [BID])

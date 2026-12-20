@@ -108,7 +108,7 @@ static void check_focus(void) {
 }
 
 static void check_recording(void) {
-    g_nsteps = g_sync_next = g_sync_held = 0;
+    g_nsteps = 0; keys_sync_reset();
     char path[1024];
     int n = snprintf(path, sizeof path, "@%s/pad-route-XXXXXX", getenv("TMPDIR") ?: "/tmp");
     if (n <= 0 || (size_t)n >= sizeof path) { CHECK(0, "temporary path"); return; }
@@ -131,7 +131,7 @@ static void check_recording(void) {
         CHECK(!g_pad_btn[0] && !g_btn, "script never modifies physical input");
         CHECK(peek == b, "the condition sees only this frame's recorded mask");
         dm_input_peek(&peek, a);
-        CHECK(g_rec_have && rec_idle(&g_rec_frame) && !g_rec_len, "real recorder sees only neutral input");
+        CHECK(g_rec[0].have && rec_idle(&g_rec[0].frame) && !g_rec_len, "real recorder sees only neutral input");
         CHECK(buttons_of(0, STYLE_FULLKEY) == b, "multiple readers in one frame");
         CHECK(g_sync_on == (test_frame < 7), "sync turns off on release frame");
         if (prev && !b) ++releases;

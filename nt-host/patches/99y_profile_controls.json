@@ -1,11 +1,4 @@
 {
-  "file": "dm/games/settings.tsv",
-  "replacements": [
-    {
-      "old": "DM_PAUSE_ON_FOCUS_LOSS\ttoggle",
-      "new": "DM_WINDOW_TOP\ttoggle\t-\t0\tplatform:mac\tGame\tKeep window on top\tKeeps the game window above other windows on the current desktop. Fullscreen remains available.\nDM_PAUSE_ON_FOCUS_LOSS\ttoggle"
-    }
-  ],
   "description": "Mac settings: expose floating window, explain unavailable game upscaling and avoid conflicting active options without losing saved choices.",
   "additional_files": [
     {
@@ -43,7 +36,7 @@
       "replacements": [
         {
           "old": "    \"Set at launch\":",
-          "new": "    \"Keep window on top\": \"Поверх других окон\",\n    \"Floats the game on all desktops and starts it in windowed mode.\": \"Игра откроется в окне поверх остальных на всех рабочих столах.\",\n    \"Game's upscaler\": \"Масштабирование внутри игры\",\n    \"Game's own\": \"Встроенное\",\n    \"Conflicting option fixed at launch\": \"Несовместимо с заданным параметром запуска\",\n    \"Controllers stay active in the background\": \"Геймпады работают в фоне\",\n    \"Window stays on top\": \"Окно закреплено поверх остальных\",\n    \"MetalFX already replaces the game’s upscaler\": \"MetalFX уже включён внутри игры\",\n    \"Controllers in the background\": \"Геймпады в фоне\",\n    \"Pause when the game window loses focus\": \"Пауза при потере фокуса окна\",\n    \"Controllers keep playing the game while another window is in front. The keyboard and the mouse still stop.\": \"Геймпад остаётся активным при переходе в другое окно. Клавиатура и мышь отключаются. При сворачивании отключается и геймпад.\",\n    \"Suspends the game, graphics, and audio until its window is active again.\": \"Останавливает игру, графику и звук до возвращения в окно.\",\n    \"Set at launch\":"
+          "new": "    \"Keep the game window on top\": \"Окно игры поверх других окон\",\n    \"Stays above other apps' windows. Fullscreen still works.\": \"Окно игры остаётся поверх окон других приложений. Полноэкранный режим тоже доступен.\",\n    \"Mute sound\": \"Выключить звук\",\n    \"Game's HDR\": \"HDR игры\",\n    \"Game's upscaler\": \"Масштабирование внутри игры\",\n    \"Game's own\": \"Встроенное\",\n    \"Conflicting option fixed at launch\": \"Несовместимо с заданным параметром запуска\",\n    \"Controllers stay active in the background\": \"Геймпады работают в фоне\",\n    \"Window appears on all desktops\": \"Окно видно на всех рабочих столах\",\n    \"MetalFX already replaces the game’s upscaler\": \"MetalFX уже включён внутри игры\",\n    \"Controllers in the background\": \"Геймпады в фоне\",\n    \"Pause when the game window loses focus\": \"Пауза при потере фокуса окна\",\n    \"Controllers keep playing the game while another window is in front. The keyboard and the mouse still stop.\": \"Геймпад остаётся активным при переходе в другое окно. Клавиатура и мышь отключаются. При сворачивании отключается и геймпад.\",\n    \"Suspends the game, graphics, and audio until its window is active again.\": \"Останавливает игру, графику и звук до возвращения в окно.\",\n    \"Set at launch\":"
         }
       ]
     },
@@ -51,21 +44,8 @@
       "file": "dm/tools/tests/test_launcher_settings.py",
       "replacements": [
         {
-          "old": "'DM_KBD_PLAYER', 'DM_PAUSE_ON_FOCUS_LOSS'})",
-          "new": "'DM_KBD_PLAYER', 'DM_PAUSE_ON_FOCUS_LOSS', 'DM_WINDOW_TOP'})"
-        },
-        {
           "old": "        s = mac['DM_FULLSCREEN']",
           "new": "        self.assertEqual((mac['DM_WINDOW_TOP']['kind'], mac['DM_WINDOW_TOP']['default']), ('toggle','0'))\n        s = mac['DM_FULLSCREEN']"
-        }
-      ]
-    },
-    {
-      "file": "docs/env_switches.tsv",
-      "replacements": [
-        {
-          "old": "DM_WINDOW_TOP\tswitch\t",
-          "new": "DM_WINDOW_TOP\tplayer\t"
         }
       ]
     }

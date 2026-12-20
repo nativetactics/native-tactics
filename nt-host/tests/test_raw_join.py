@@ -33,7 +33,7 @@ def function(src, name):
 
 def routes(host, src):
     raw = (host/'pad_hid_mac.h').read_text()
-    code = ''.join(function(raw, n) for n in ('hidpad_is_pro', 'hidpad_full', 'hidpad_rumbles'))
+    code = ''.join(function(raw, n) for n in ('hidpad_is_pro', 'hidpad_pro_active', 'hidpad_full', 'hidpad_rumbles'))
     code += function((host/'pad_jc1_mac.h').read_text(), 'jc1_pad_state')
     # Preserve the input-to-output transform without UI activity, hints or screen timers.
     send = function(src, 'pad_set')
@@ -64,13 +64,15 @@ HARNESS = r"""
 #include "input_map.h"
 #include "pad_slots.h"
 #include "pad_hid.h"
+#include "pad_ds3.h"
 #include "pad_gip.h"
 #include "pad_jc1.h"
 
 typedef struct hid_pad {
     struct hid_pad *next;
     const char *name;
-    int twin, vid, pid, full, steam, proto, talks, nin, sink;
+    int twin, virtual_hid, vid, pid, full, steam, ds3, proto, talks, nin, sink;
+    pad_ds3 ds;
     pad_hid st;
     uint64_t pro_m;
     int32_t pro_s[4];
@@ -110,9 +112,12 @@ void dm_pad_set_player(int p,uint64_t m,int32_t x,int32_t y,int32_t z,int32_t w)
 }
 /*ROUTES*/
 
-enum {HID, PRO, GIP, PAIR, RIGHT, CASES};
-static const char *names[]={"HID-elements","HID-full","GIP","JC1-pair","JC1-right"};
+enum {HID, PRO, GIP, PAIR, RIGHT, DS3, PRO_FALLBACK, PRO_TWIN, VIRTUAL_HID, CASES};
+static const char *names[]={"HID-elements","HID-full","GIP","JC1-pair","JC1-right",
+    "DS3-USB","Pro-silent-GC","Pro-twin","virtual-elements"};
 static int kind;
+static bool automatic(void){return kind==GIP || kind==PRO_FALLBACK || kind==PRO_TWIN || kind==VIRTUAL_HID;}
+static bool is_raw(void){return kind==HID || kind==PRO || kind>=DS3;}
 static hid_pad h;
 static gip_pad g;
 static jc1_pad j;
@@ -126,8 +131,15 @@ static void start(int press,int merge){
     sent=advertised=0;
     recorded_sink=g_merge_sink=previous; sink_calls=0;
     g_hidpads=NULL; g_gippads=NULL; g_jc1_pads=NULL;
-    if(kind==HID || kind==PRO){
-        h=(hid_pad){.name="HID",.full=kind==PRO,.proto=1,.talks=1,.nin=PAD_NIN_RUMBLE};
+    if(is_raw()){
+        h=(hid_pad){.name=names[kind],.full=kind==PRO};
+        if(kind==HID || kind==PRO){h.proto=h.talks=1; h.nin=PAD_NIN_RUMBLE;}
+        if(kind==PRO_FALLBACK || kind==PRO_TWIN){
+            h.vid=0x057e; h.pid=0x2009; h.twin=kind==PRO_TWIN;
+        }
+        h.virtual_hid=kind==PRO_FALLBACK || kind==VIRTUAL_HID;
+        if(kind==DS3){h.vid=PAD_DS3_VID; h.pid=PAD_DS3_PID; h.ds3=pad_ds3_is(h.vid,h.pid);}
+        assert(hidpad_pro_active(&h)==(kind==PRO_TWIN || kind==PRO_FALLBACK));
         pad_hid_init(&h.st,NULL,PAD_HID_NINTENDO);
         owner=g_hidpads=&h; hidpad_attach(&h);
     }else if(kind==GIP){
@@ -145,10 +157,22 @@ static void start(int press,int merge){
 #define X DM_BTN_X
 // Each synthetic report must resolve to the requested pre-map mask.
 static void report(uint64_t m){
-    if(kind==HID || kind==PRO){
+    if(is_raw()){
+        bool full=kind!=HID && kind!=VIRTUAL_HID;
+        assert(hidpad_full(&h)==full);
         h.st.buttons=(m&A?2:0)|(m&B?1:0)|(m&X?8:0);
-        h.pro_m=m;
-        assert(hidpad_full(&h)==(kind==PRO) && pad_hid_buttons(&h.st)==m);
+        assert(pad_hid_buttons(&h.st)==m);
+        // Keep the inactive channel neutral to catch routing through the wrong reader.
+        if(full) h.st.buttons=0;
+        h.pro_m=full ? m : 0;
+        if(kind==DS3){
+            uint8_t bytes[PAD_DS3_REPORT_LEN]={PAD_DS3_REPORT};
+            bytes[3]=(m&A?32:0)|(m&B?64:0)|(m&X?16:0);
+            memset(bytes+6,128,4);
+            pad_ds3_decode(&h.ds,bytes,sizeof bytes);
+            assert(h.ds.heard && h.ds.buttons==m);
+            h.pro_m=h.ds.buttons; memcpy(h.pro_s,h.ds.s,sizeof h.pro_s);
+        }
         hidpad_read(&h);
     }else if(kind==GIP){
         uint8_t bytes[18]={GIP_CMD_INPUT,0,1,14,(m&A?32:0)|(m&B?16:0)|(m&X?128:0)};
@@ -176,8 +200,8 @@ static void reassign(void){
 }
 static int join(int press){
     start(press,0);
-    // GIP in auto mode intentionally owns a player as soon as it connects.
-    int immediate=kind==GIP && !press;
+    // GIP, twins and promoted HID profiles already own a seat in auto mode.
+    int immediate=automatic() && !press;
     assert(joined()==immediate);
     report(A);assert(!sent);
     int ok=joined()==immediate;
@@ -206,9 +230,10 @@ static int rumble(void){
     start(0,1);report(A);assert(!sent);
     int ok=!sink_calls && recorded_sink==previous && g_merge_sink==previous;
     report(A|X);assert(sent==A);
-    sink_t want=kind==GIP?previous:kind<=PRO?dm_hidpad_rumble:dm_jc1_rumble;
-    assert(recorded_sink==want && g_merge_sink==want && sink_calls==(kind!=GIP));
-    report(0);assert(!sent && recorded_sink==want && sink_calls==(kind!=GIP));
+    sink_t want=(kind==HID || kind==PRO)?dm_hidpad_rumble:
+                (kind==PAIR || kind==RIGHT)?dm_jc1_rumble:previous;
+    assert(recorded_sink==want && g_merge_sink==want && sink_calls==(want!=previous));
+    report(0);assert(!sent && recorded_sink==want && sink_calls==(want!=previous));
     return ok;
 }
 int main(void){

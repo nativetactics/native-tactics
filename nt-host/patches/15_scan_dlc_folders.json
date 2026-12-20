@@ -18,12 +18,8 @@
       "new": "        if p.parent != nsp_dir:\n            cs = [(t, i, v) for t, i, v in cs if t == 'AddOnContent']\n            if not cs:\n                say(f'skipping {p.name}: no DLC content meta in a DLC folder'); continue\n        if len(cs) > 1: say(f'{p.name} holds several titles:"
     },
     {
-      "old": "        dst = out / (p.stem + COMPRESSED[p.suffix.lower()]); keyfile = dst.with_name(dst.name + '.key')\n",
-      "new": "        sub = p.parent.relative_to(nsp_dir)\n        dst = out / sub / (p.stem + COMPRESSED[p.suffix.lower()]); keyfile = dst.with_name(dst.name + '.key')\n"
-    },
-    {
-      "old": "            log = logs / f'nsz_{p.stem}.log'\n",
-      "new": "            dst.parent.mkdir(parents=True, exist_ok=True)\n            log = logs / sub / f'nsz_{p.stem}.log'\n"
+      "old": "        dst = self._out / (src.stem + COMPRESSED[src.suffix.lower()])\n        tmp = self._out / 'working'\n        log = (Path(logs) if logs is not None else self.work / 'logs') / f'nsz_{src.stem}.log'\n",
+      "new": "        dst = self.conv.get(k) or self._out / (src.stem + COMPRESSED[src.suffix.lower()])\n        tmp = self._out / 'working'\n        log_root = Path(logs) if logs is not None else self.work / 'logs'\n        # Independent DLC directories may contain distinct packages of the same name.\n        if k not in self.conv and (dst.exists() or dst in self.conv.values()):\n            dst = self._out / ('dlc-' + hashlib.sha256(os.fsencode(k)).hexdigest()) / dst.name\n            dst.parent.mkdir(exist_ok=True)\n        if dst.parent != self._out:\n            log_root = log_root / dst.parent.name\n            log_root.mkdir(parents=True, exist_ok=True)\n        log = log_root / f'nsz_{src.stem}.log'\n"
     }
   ]
 }

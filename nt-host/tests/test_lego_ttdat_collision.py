@@ -40,7 +40,7 @@ class CollisionTests(unittest.TestCase):
 
     def test_shader_collision_is_rejected(self):
         self.path.write_bytes(archive_with_collision(1))
-        with self.assertRaisesRegex(ValueError, "ambiguous CC4 shader hash"):
+        with self.assertRaisesRegex(ValueError, r"shaders/sample\.nnx_shaders: its CC4 file hash is shared by several files"):
             ttdat.entries(self.path)
 
 

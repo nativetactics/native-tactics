@@ -1,15 +1,6 @@
 {
-  "description": "Route face-split Metal 4 rendering compiles through the normal archive serialization gate.",
+  "description": "Test the upstream face-split Metal 4 serialization gate and its error path.",
   "additional_files": [
-    {
-      "file": "dm/gfx/nvn/nvn_mtl.m",
-      "replacements": [
-        {
-          "old": "        whole.colorAttachmentMappingState = MTL4LogicalToPhysicalColorAttachmentMappingStateInherited;\n        return [g_comp4 newRenderPipelineStateWithDescriptor:whole compilerTaskOptions:nil error:e];",
-          "new": "        whole.colorAttachmentMappingState = MTL4LogicalToPhysicalColorAttachmentMappingStateInherited;\n        return plain_rps(whole, e);"
-        }
-      ]
-    },
     {
       "file": "dm/gfx/tests/t_pso_archive.m",
       "replacements": [

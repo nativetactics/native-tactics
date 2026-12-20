@@ -125,7 +125,9 @@ static void fire(GCController *c,char key,int down) {
     TestButton *b = key=='A'?p.buttonA:key=='B'?p.buttonB:key=='X'?p.buttonX:key=='Y'?p.buttonY:p.buttonOptions;
     assert(b && p.valueChangedHandler);
     b.isPressed=down;
+    unsigned before=hid_observations;
     p.valueChangedHandler((id)p,(id)b);
+    assert(hid_observations==before+1 && last_observed==c);
 }
 
 
