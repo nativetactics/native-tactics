@@ -1,6 +1,7 @@
 import Foundation
 import AppKit
 import CryptoKit
+import Darwin
 
 /// `NativeTactics --cli --self-test`: regression tests for the one-time setup, run in a temporary Application Support
 /// folder (NATIVETACTICS_SUPPORT) with synthetic keys — never touches the real stored copies. (CommandLineTools has no XCTest.)
@@ -525,11 +526,42 @@ enum SelfTest {
             dirs.allSatisfy { !FileManager.default.fileExists(atPath: $0.path) }
     }
 
+    enum ScratchError: Error { case create, changed, cleanup }
+
+    /// Only remove the directory created for this invocation. An interrupted older run
+    /// may still have the same PID. Its test files must never be treated as ours.
+    static func withScratchDirectory(in parent: URL, id: UUID = UUID(),
+                                     _ body: (URL) throws -> Int32) throws -> Int32 {
+        let tmp = parent.resolvingSymlinksInPath()
+            .appendingPathComponent("nativetactics-selftest-\(id.uuidString).noindex", isDirectory: true)
+        guard parent.isFileURL, mkdir(tmp.path, 0o700) == 0 else { throw ScratchError.create }
+        let fd = open(tmp.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard fd >= 0 else { throw ScratchError.changed }
+        defer { close(fd) }
+        var owned = stat()
+        guard fstat(fd, &owned) == 0, owned.st_uid == geteuid(),
+              owned.st_mode & S_IFMT == S_IFDIR else { throw ScratchError.changed }
+        let outcome = Result { try body(tmp) }
+        var current = stat()
+        guard lstat(tmp.path, &current) == 0, current.st_mode & S_IFMT == S_IFDIR,
+              current.st_uid == owned.st_uid, current.st_dev == owned.st_dev,
+              current.st_ino == owned.st_ino else { throw ScratchError.changed }
+        do { try FileManager.default.removeItem(at: tmp) }
+        catch { throw ScratchError.cleanup }
+        return try outcome.get()
+    }
+
     static func run() -> Int32 {
+        do {
+            return try withScratchDirectory(in: FileManager.default.temporaryDirectory) { run(in: $0) }
+        } catch {
+            print("FAIL: could not safely create or clean up the self-test directory")
+            return 1
+        }
+    }
+
+    private static func run(in tmp: URL) -> Int32 {
         let fm = FileManager.default
-        let tmp = fm.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent("nativetactics-selftest-\(getpid())")
-        try? fm.createDirectory(at: tmp, withIntermediateDirectories: true)
-        defer { try? fm.removeItem(at: tmp) }
         let productionUploadStage = CloudAppStore.uploadStageBaseURL
         CloudAppStore.uploadStageBaseURL = tmp.appendingPathComponent("upload-stage", isDirectory: true)
         defer { CloudAppStore.uploadStageBaseURL = productionUploadStage }
@@ -1248,6 +1280,9 @@ enum SelfTest {
                   waitUntil { successFinished } && store.message == "test-success")
             let scanned = try LibraryIndex.load()
             check("library scan bounded depth, no hidden dirs or symlink loops", Set(scanned.map(\.path)) == Set([game.path, nested.path]))
+            // These mimic the real launcher identifiers. No later test needs them.
+            try fm.removeItem(at: wizard)
+            try fm.removeItem(at: legacyWizard)
             check("library roots override replaces default locations", LibraryIndex.roots.map(\.path) == [root.path])
             unsetenv("NATIVETACTICS_LIBRARY_ROOTS")
             let defRoots = LibraryIndex.roots.map(\.lastPathComponent)
@@ -4869,7 +4904,6 @@ enum SelfTest {
         let ssdDir = base.appendingPathComponent("FakeSSD", isDirectory: true)
         let ssdApp = ssdDir.appendingPathComponent("Native Tactics.app", isDirectory: true)
         let ssdData = ssdDir.appendingPathComponent(Paths.portableFolderName, isDirectory: true)
-        try fm.createDirectory(at: ssdApp, withIntermediateDirectories: true)
         try fm.createDirectory(at: ssdData, withIntermediateDirectories: true)
 
         let envMode = Paths.resolveMode(
@@ -4903,7 +4937,7 @@ enum SelfTest {
 
         let markerOnlyDir = base.appendingPathComponent("MarkerOnly", isDirectory: true)
         let markerApp = markerOnlyDir.appendingPathComponent("Native Tactics.app", isDirectory: true)
-        try fm.createDirectory(at: markerApp, withIntermediateDirectories: true)
+        try fm.createDirectory(at: markerOnlyDir, withIntermediateDirectories: true)
         try Data("portable=1\n".utf8).write(to: markerOnlyDir.appendingPathComponent(Paths.portableMarkerName))
         let markerMode = Paths.resolveMode(env: [:], appBundleURL: markerApp, customPath: nil, appSupport: fakeAppSupport)
         check("NativeTactics.portable marker triggers portable mode",
