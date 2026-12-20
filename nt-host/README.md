@@ -88,6 +88,12 @@ The snapshot store has a shared logical budget of 16 GiB. Set `NATIVETACTICS_SHA
 
 On an APFS test volume with more than 32 GiB free, run `python3 -IB nt-host/tests/test_shader_snapshot.py --engine <derived-nxnative>` under Python 3.14. The test interrupts only its own synthetic reader process. It also checks the recovery path, a damaged snapshot and the disk limits.
 
+## Bundled Metal pipelines
+
+If the device archive lists a descriptor but cannot provide its pipeline, the host tries the matching entry in the app's indexed bundle once. It skips bundles marked incompatible and retains the direct path for valid device hits. The same fallback covers the first compatibility probe during warm-up.
+
+Run \`python3 -IB nt-host/tests/test_pso_shadow.py <derived-nxnative>\` on a Mac with Metal tools. The test uses a temporary copy and three synthetic archive parts. It checks both render and compute descriptors without requiring a game.
+
 ## Optional offline pipeline reuse
 
 Use **NATIVETACTICS_SHARED_PIPELINES=1** for the same managed, full Mac builds. This switch is separate from shader snapshots and is also off by default. The shared store is in the default work folder under **nxnative/pipeline-cache/nt-pso-v1**. The store uses a logical limit of 8 GiB. You can set **NATIVETACTICS_PSO_CACHE_BYTES** to a positive decimal byte count up to 17179869184. It leaves 32 GiB of free space. Existing build outputs and shader snapshots have separate budgets.

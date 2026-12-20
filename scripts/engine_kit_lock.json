@@ -1,6 +1,6 @@
 {
   "upstream": "6870c56f0c2ecd48f646412355c0e53ef09c4467",
-  "patchRecipe": "80a7872e3e09233990a5257796d16f652220111f4dd00cf743bc3a5050a8af64",
+  "patchRecipe": "dbc3254752d3256df1aba41cf243b044493fbfd5722de0cc4e8558a78c0a6faf",
   "translatorSHA256": "ba36d1db9f99dce9ef504285ebc090bae412e5f4d291e4cd43424d542bb32cd8",
   "upstreamTranslatorSHA256": "09fa1c085b7591204d66213f8a69b964d840b21e71ef319f4d08f9ebd157f6bc",
   "chain": "cc3fcc668feb"

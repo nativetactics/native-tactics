@@ -1,0 +1,30 @@
+{
+  "file": "dm/gfx/nvn/nvn_mtl.m",
+  "description": "Try the exact bundled Metal pipeline after a stale device index misses during lookup or warm-up",
+  "replacements": [
+    {
+      "old": "static id arch_lookup_ex(MTL4PipelineDescriptor *d, int plain, int *from_run, int *from_bundle) {",
+      "new": "// A stale IX2 record can name a readable file without this descriptor.\n// Use only the exact IX3 bundle match. Never retry a bundle or sweep unrelated files.\nstatic id<MTL4Archive> nt_arch_retry_bundle(MTL4PipelineDescriptor *d, id<MTL4Archive> first, uint64_t *key) {\n    if (!g_arch_ix3.n || arch_is_bundle(first)) return nil;\n    uint64_t k = arch_key3(d);\n    if (!k) return nil;\n    id<MTL4Archive> a = (__bridge id<MTL4Archive>)nvn_hm_get(&g_arch_ix3, &k);\n    if (!a || a == first || !arch_is_bundle(a)) return nil;\n    ArchCompat *c = objc_getAssociatedObject(a, &g_arch_compat_tag);\n    if (c && atomic_load_explicit(&c->state, memory_order_acquire) < 0) return nil;\n    if (key) *key = k;\n    return a;\n}\nstatic id arch_lookup_ex(MTL4PipelineDescriptor *d, int plain, int *from_run, int *from_bundle) {"
+    },
+    {
+      "old": "    id<MTL4Archive> named = arch_index_find(d, NULL);\n    if (named) {",
+      "new": "    id<MTL4Archive> named = arch_index_find(d, NULL);\n    for (int attempt = 0; named && attempt < 2; ++attempt) {"
+    },
+    {
+      "old": "        if (st < 0) return nil;\n        int fast = ARCH_FAST_NO, unopened = 0;",
+      "new": "        if (st < 0) {\n            if (!attempt && (named = nt_arch_retry_bundle(d, named, NULL))) continue;\n            return nil;\n        }\n        int fast = ARCH_FAST_NO, unopened = 0;"
+    },
+    {
+      "old": "        if (ps) {\n            if (from_run) *from_run = arch_compact_takes(named);",
+      "new": "        if (!ps && !attempt && prepped > 0) {\n            id<MTL4Archive> retry = nt_arch_retry_bundle(d, named, NULL);\n            if (retry) { named = retry; continue; }\n        }\n        if (ps) {\n            if (from_run) *from_run = arch_compact_takes(named);"
+    },
+    {
+      "old": "    if (k3_out) *k3_out = k3;\n    if (named) {\n        // Any unverified indexed archive",
+      "new": "    if (k3_out) *k3_out = k3;\n    for (int attempt = 0; named && attempt < 2; ++attempt) {\n        id<MTL4Archive> first = named;\n        int prepared = 1;\n        // Any unverified indexed archive"
+    },
+    {
+      "old": "                    } else {\n                        st = -1;\n                    }\n                }\n            }\n            pthread_mutex_unlock(&c->probe);\n            if (st < 0) named = nil;\n        }\n        if (named) {\n            arch_used(named);\n            if (need_compact && g_compact_enabled && arch_compact_takes(named)) *need_compact = 1;\n            return 1;\n        }\n    }",
+      "new": "                    } else {\n                        prepared = 0;\n                        st = -1;\n                    }\n                }\n            }\n            pthread_mutex_unlock(&c->probe);\n            if (st < 0) named = nil;\n        }\n        if (named && (!c || atomic_load_explicit(&c->state, memory_order_acquire) >= 0)) {\n            if (attempt || (k3 && k2 && g_arch_ix.n && nvn_hm_get(&g_arch_ix, &k2))) {\n                // Warm records must not give the refused device key priority on the next launch.\n                if (k2_out) *k2_out = 0;\n                if (k3_out) *k3_out = k3;\n            }\n            arch_used(named);\n            if (need_compact && g_compact_enabled && arch_compact_takes(named)) *need_compact = 1;\n            return 1;\n        }\n        if (attempt || !prepared) break;\n        named = nt_arch_retry_bundle(d, first, &k3);\n    }"
+    }
+  ]
+}
