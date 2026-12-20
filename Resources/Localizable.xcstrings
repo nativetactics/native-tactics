@@ -4370,6 +4370,23 @@
         }
       }
     },
+    "Free space": {
+      "comment": "BuildVolumeLog.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Free space"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Свободно"
+          }
+        }
+      }
+    },
     "Full rebuild required": {
       "comment": "EngineUpdateChecker.swift",
       "localizations": {
@@ -4536,6 +4553,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Xcode в App Store"
+          }
+        }
+      }
+    },
+    "GiB": {
+      "comment": "BuildVolumeLog.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GiB"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ГиБ"
           }
         }
       }
@@ -10915,6 +10949,23 @@
         }
       }
     },
+    "destination": {
+      "comment": "BuildVolumeLog.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "destination"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "конечная папка"
+          }
+        }
+      }
+    },
     "different build": {
       "comment": "LibraryView.swift",
       "localizations": {
@@ -11816,6 +11867,23 @@
         }
       }
     },
+    "staging": {
+      "comment": "BuildVolumeLog.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "staging"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "временная сборка"
+          }
+        }
+      }
+    },
     "stored": {
       "comment": "Views.swift",
       "localizations": {
@@ -12004,7 +12072,7 @@
       }
     },
     "unknown": {
-      "comment": "Views.swift",
+      "comment": "BuildVolumeLog.swift, Views.swift",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -12015,7 +12083,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "неизвестно"
+            "value": "нет данных"
           }
         }
       }
@@ -12135,6 +12203,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "версия не найдена"
+          }
+        }
+      }
+    },
+    "work": {
+      "comment": "BuildVolumeLog.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "work"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "рабочая папка"
           }
         }
       }

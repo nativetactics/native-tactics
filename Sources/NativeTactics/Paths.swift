@@ -109,6 +109,15 @@ enum Paths {
             }
         }
 
+        #if NT_TEST_CLI
+        // A test tool has no application extension. Keep its temporary library
+        // separate from machine-local setup, just as in portable app mode.
+        if appBundleURL.lastPathComponent == "BuildTool.noindex" {
+            let folder = appBundleURL.deletingLastPathComponent().standardizedFileURL
+            return .portable(folder.appendingPathComponent(portableFolderName, isDirectory: true))
+        }
+        #endif
+
         // Auto-detected Portable Mode next to Native Tactics.app:
         // triggers if `NativeTactics.portable` exists next to the .app, OR if `NativeTacticsData/` exists next to
         // an .app placed outside /Applications and ~/Applications (e.g. on an external SSD).

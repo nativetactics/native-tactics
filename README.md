@@ -86,6 +86,14 @@ The app appears at `dist/Native Tactics.app`. Or build the binary only:
 swift build -c release
 ```
 
+For a local CLI test without another launcher icon, use a new directory under `.noindex`. The tool keeps its test library in the adjacent `NativeTacticsData` folder unless a data directory is set explicitly. Reuse the tool for later checks. When finished, remove only `BuildTool.noindex` and keep any library data you need.
+
+```sh
+mkdir -p .build/tests.noindex
+./scripts/package_app.sh --test-cli "$PWD/.build/tests.noindex/run"
+.build/tests.noindex/run/BuildTool.noindex/Contents/MacOS/NativeTactics --cli --self-test
+```
+
 ### Fast Cloud Uploads (optional `rclone`)
 
 For the first backup of a game, use a local sync folder. Leave the rclone remote field empty until that backup appears in the library. You can then use direct transfers to download it or confirm a replacement. Bulk uploads skip direct transfers.

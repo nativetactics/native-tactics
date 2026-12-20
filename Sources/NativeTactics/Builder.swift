@@ -434,6 +434,10 @@ final class Builder {
             return 15
         }
         staged.engineOut = staging
+        let workPath = Builder.workDir(staged)
+        let stagingFolder = URL(fileURLWithPath: staging, isDirectory: false).deletingLastPathComponent().path
+        let destination = URL(fileURLWithPath: r.outApp, isDirectory: false).deletingLastPathComponent().path
+        onLine(BuildVolumeLog.line(work: workPath, staging: stagingFolder, destination: destination), nil)
         let profileDir = ProfileStore.shared.dir(r.titleID)
         let engineID = r.compat.engine?.id
         let lease: EngineKitStore.Lease?
@@ -453,7 +457,6 @@ final class Builder {
             do { staged.enginePath = try ProfileOverlay.derivedEngine(e, checkout: checkout, profile: prof, profileDir: dir, onLine: { onLine($0, nil) }) }
             catch { onLine("ERROR: \(error)", nil); return 2 }
         }
-        let workPath = Builder.workDir(staged)
         do { try Builder.validateWorkDir(workPath, internalVolume: engineID == "nxnative") }
         catch { onLine("ERROR: \(error)", nil); return 2 }
         do { try PythonEnv.prepareWorkVenv(workPath, engineID: engineID, onLine: { onLine($0, nil) }) }

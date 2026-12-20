@@ -86,6 +86,14 @@ cd native-tactics
 swift build -c release
 ```
 
+Для теста без второго значка лаунчера укажите новую папку внутри `.noindex`. Сборщик использует соседнюю библиотеку `NativeTacticsData`, если путь к данным не задан явно. Для следующих проверок используйте тот же сборщик. По окончании удалите только `BuildTool.noindex` и сохраните нужные данные библиотеки.
+
+```sh
+mkdir -p .build/tests.noindex
+./scripts/package_app.sh --test-cli "$PWD/.build/tests.noindex/run"
+.build/tests.noindex/run/BuildTool.noindex/Contents/MacOS/NativeTactics --cli --self-test
+```
+
 ### Быстрая выгрузка игр в облако (опциональный `rclone`)
 
 Для первой резервной копии игры используйте локальную папку синхронизации. Оставьте поле адреса rclone пустым, пока архив не появится в библиотеке. После этого через rclone можно скачать архив или подтвердить его замену. Пакетная выгрузка пропускает прямую передачу через rclone.

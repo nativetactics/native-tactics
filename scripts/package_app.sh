@@ -3,6 +3,23 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 OUT=${1:-dist}
+test_cli=0
+if [ "$OUT" = "--test-cli" ]; then
+  # A non-application bundle for private CLI testing. Require a fresh output
+  # under a physical .noindex directory. Never replace a previous test library.
+  [ "$#" = 2 ] || { echo "Usage: package_app.sh --test-cli NEW_DIRECTORY" >&2; exit 64; }
+  OUT=$2
+  python3 -IB - "$OUT" <<'PY'
+import os, sys
+from pathlib import Path
+p = Path(sys.argv[1])
+if (not p.is_absolute() or p != p.resolve() or not p.parent.is_dir() or
+    not any(q.name.endswith(".noindex") for q in p.parents) or os.path.lexists(p) or
+    any(q.suffix.lower() == ".app" for q in [p, *p.parents])):
+    raise SystemExit("Expected a new absolute test directory below .noindex")
+PY
+  test_cli=1
+fi
 release_ref=""
 validate_release_tree() {
   local current status
@@ -31,6 +48,9 @@ if [ -f scripts/l10n.py ] && [ -f Resources/Localizable.xcstrings ]; then
 fi
 python3 -IB scripts/engine_kit.py check-bundled
 build_flags=(--disable-sandbox --build-system native -debug-info-format none -c release)
+if [ "$test_cli" = 1 ]; then
+  build_flags+=(-Xswiftc -DNT_TEST_CLI)
+fi
 if [ -n "${NT_BUILD_SCRATCH:-}" ]; then build_flags+=(--scratch-path "$NT_BUILD_SCRATCH"); fi
 # Stable builds must keep the published feed and trust root.
 if [ "${NATIVETACTICS_RELEASE_BUILD:-0}" = 1 ] && [ -f scripts/sparkle-release.env ]; then
@@ -53,6 +73,11 @@ swift build "${build_flags[@]}"
 BIN=$(swift build "${build_flags[@]}" --show-bin-path)/NativeTactics
 if [ -n "$release_ref" ]; then validate_release_tree; fi
 FINAL_APP="$OUT/Native Tactics.app"
+if [ "$test_cli" = 1 ]; then
+  mkdir -m 700 "$OUT"
+  mkdir -m 700 "$OUT/NativeTacticsData"
+  FINAL_APP="$OUT/BuildTool.noindex"
+fi
 APP="$OUT/.Native Tactics.app.staging.$$"
 BACKUP_APP="$OUT/.Native Tactics.app.prev.$$"
 cleanup_stage() { rm -rf "$APP"; }
@@ -175,6 +200,13 @@ if [ -f scripts/build_receipt.py ]; then
   python3 -B scripts/build_receipt.py verify "$APP" --strict
 fi
 # Atomically replace any previous app only after signing and receipt verification pass.
+if [ "$test_cli" = 1 ]; then
+  [ ! -e "$FINAL_APP" ] && [ ! -L "$FINAL_APP" ] || exit 1
+  mv "$APP" "$FINAL_APP"
+  trap - EXIT
+  echo "$FINAL_APP"
+  exit 0
+fi
 rm -rf "$BACKUP_APP"
 HAD_PREV=0
 if [ -e "$FINAL_APP" ]; then

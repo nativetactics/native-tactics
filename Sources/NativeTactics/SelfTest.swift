@@ -4888,6 +4888,19 @@ enum SelfTest {
         )
         check("sibling NativeTacticsData next to .app auto-enables portable mode", portableMode == .portable(ssdData))
 
+        let tool = ssdDir.appendingPathComponent("BuildTool.noindex", isDirectory: true)
+        let ordinary = base.appendingPathComponent("Normal", isDirectory: true)
+        let isolated = Paths.resolveMode(env: [:], appBundleURL: tool, customPath: ordinary.path,
+                                         appSupport: fakeAppSupport)
+        #if NT_TEST_CLI
+        check("test tool keeps a separate portable library", isolated == .portable(ssdData))
+        #else
+        check("regular launcher does not use a test-only location", isolated == .custom(ordinary))
+        #endif
+        check("explicit test location takes priority for the tool",
+              Paths.resolveMode(env: ["NT_DATA_DIR": ordinary.path], appBundleURL: tool,
+                                customPath: nil, appSupport: fakeAppSupport) == .envOverride(ordinary))
+
         let markerOnlyDir = base.appendingPathComponent("MarkerOnly", isDirectory: true)
         let markerApp = markerOnlyDir.appendingPathComponent("Native Tactics.app", isDirectory: true)
         try fm.createDirectory(at: markerApp, withIntermediateDirectories: true)

@@ -33,6 +33,24 @@ let isSelfTest = args.contains("--self-test")
 let isSecureMigrate = args.contains("--secure-migrate")
 let isCLI = args.contains("--cli") || args.contains("--list-engines") || args.contains("--detect-keys") || isRemote
 let isSnapshots = args.contains("--snapshots")
+#if NT_TEST_CLI
+// Never fall back to the installed library if a test directory was moved.
+guard args.contains("--cli"), !isRemote, !isSnapshots else { exit(64) }
+if Paths.envSupport == nil {
+    let tool = Bundle.main.bundleURL.standardizedFileURL
+    let folder = tool.deletingLastPathComponent()
+    let expected = folder.appendingPathComponent(Paths.portableFolderName, isDirectory: true)
+    var directory: ObjCBool = false
+    guard tool.lastPathComponent == "BuildTool.noindex",
+          folder.pathComponents.contains(where: { $0.hasSuffix(".noindex") }),
+          FileManager.default.fileExists(atPath: expected.path, isDirectory: &directory), directory.boolValue,
+          expected.resolvingSymlinksInPath().path == expected.path,
+          Paths.resolveMode(customPath: nil) == .portable(expected) else {
+        fputs("Missing or invalid temporary CLI library.\n", stderr)
+        exit(65)
+    }
+}
+#endif
 // CLI / secure-migrate / snapshots: synchronous SecureStore.launch.
 // GUI: schedule migration on Setup.queue BEFORE WizardModel.revalidate (same serial queue).
 if !isRemote && !isSelfTest && !isSecureMigrate && args != ["--cli", "--install-build-modules"] {
