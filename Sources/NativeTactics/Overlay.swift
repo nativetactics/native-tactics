@@ -222,9 +222,13 @@ enum PythonEnv {
             let file = directory.appendingPathComponent("pyvenv.cfg")
             guard try kind(directory) == S_IFDIR, try kind(file) == S_IFREG,
                   let config = try? String(contentsOf: file, encoding: .utf8) else { return false }
-            return config.split(separator: "\n").contains {
-                $0.hasPrefix("command = ") && $0.hasSuffix(" -m venv --clear \(destination)")
-            }
+            // Stale logs and links can outlive a replaced environment. Python
+            // 3.14 records one creation command including the absolute target.
+            let commands = config.split(whereSeparator: \.isNewline).filter { $0.hasPrefix("command = ") }
+            guard commands.count == 1, let command = commands.first, command.hasPrefix("command = /") else { return false }
+            // Builds predating --clear used the plain venv command and wrote venv.log.
+            return command.hasSuffix(" -m venv --clear \(destination)")
+                || (hasLog && command.hasSuffix(" -m venv \(destination)"))
         }
         var relocated = false
         if hasLink {
@@ -238,9 +242,6 @@ enum PythonEnv {
                     // A retry can see the old absolute link after the move and
                     // before the builder has created or linked the replacement.
                     guard try created(previous, for: target) else { throw refuse }
-                    if try kind(v) != nil {
-                        guard try created(v, for: v.path) else { throw refuse }
-                    }
                 }
             }
         } else if populated || hasConfig {
@@ -248,10 +249,14 @@ enum PythonEnv {
         }
         guard let t = try kind(v) else { return }
         guard t == S_IFDIR, hasConfig else { throw refuse }
+        if !relocated {
+            let resolved = v.resolvingSymlinksInPath().path
+            guard try created(v, for: resolved) || (resolved != v.path && created(v, for: v.path)) else { throw refuse }
+        }
         if let bin = try kind(v.appendingPathComponent("bin")), bin != S_IFDIR { throw refuse }
         let py = v.appendingPathComponent("bin/python")
         if !relocated && Sh.ok([py.path, "-c", "import sys"]) { return }
-        // Only a workspace with the engine's own matching link can be moved.
+        // Only a workspace with matching creation and build evidence can be moved.
         // Never replace an earlier recovery copy, even a dangling symlink.
         guard (hasLink || hasLog), try kind(previous) == nil else { throw refuse }
         try fm.moveItem(at: v, to: previous)
