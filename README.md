@@ -16,9 +16,9 @@ This repository does **not** include games, encryption keys, firmware, or save d
 
 Support / Поддержать: [Boosty](https://boosty.to/nativetactics)
 
-### Current build: [v0.4.35](https://github.com/nativetactics/native-tactics/releases/latest)
+### Current build: [v0.4.36](https://github.com/nativetactics/native-tactics/releases/latest)
 
-**What changed in 0.4.35.** The library checks which build is in your backup before reporting a match. If it cannot verify an older backup, keep both copies until you choose which one to use. The launcher also preserves local saves when cloud storage is unavailable or a folder is empty.
+**What changed in 0.4.36.** Full nxnative builds can now reuse compatible Metal shaders and pipelines. Enable this in the working folder settings when using the default location. Native Tactics checks that an external drive is still mounted before replacing a game. The bundled engine is [nxnative bd596f296](https://github.com/seedds/nxnative/commit/bd596f296d0e14f0d049ca520ad1ff7d3961464e) with 258 patches.
 
 **Engine updates.** Open **Settings → Engines** to check for [signed engine kits](docs/engine-kits.md). A kit includes nxnative, our patches and the matching shader translator. You can switch back to the previous engine. Installed games keep their current runtime until you update each game in the library.
 

@@ -187,10 +187,39 @@ enum BuildHints {
         (try? url.resourceValues(forKeys: [.volumeIdentifierKey]))?.volumeIdentifier as? NSObject
     }
 
+    private struct DirectoryID: Equatable {
+        let device: dev_t
+        let inode: ino_t
+
+        init(_ parent: Int32, _ name: String) throws {
+            var info = stat()
+            guard fstatat(parent, name, &info, AT_SYMLINK_NOFOLLOW) == 0,
+                  info.st_mode & S_IFMT == S_IFDIR else {
+                throw BuildError.message(L.t("Expected an app directory.", "Ожидалась папка приложения."))
+            }
+            device = info.st_dev
+            inode = info.st_ino
+        }
+
+        func removeIfUnchanged(_ parent: Int32, _ name: String) -> Bool {
+            let item = openat(parent, name, O_DIRECTORY | O_NOFOLLOW | O_RDONLY | O_CLOEXEC)
+            guard item >= 0 else { return false }
+            defer { close(item) }
+            // Pin the verified root while deleting its contents. A replacement at the
+            // original name must never become the root of a recursive deletion.
+            guard (try? DirectoryID(item, ".")) == self,
+                  (try? DirectoryID(parent, name)) == self,
+                  removefileat(item, ".", nil, UInt32(REMOVEFILE_RECURSIVE | REMOVEFILE_KEEP_PARENT)) == 0
+            else { return false }
+            return (try? DirectoryID(parent, name)) == self && unlinkat(parent, name, AT_REMOVEDIR) == 0
+        }
+    }
+
     /// Keep the direct move/replace only when both volumes are known to be the same.
     static func publish(staging: String, final outApp: String,
                         mount: BuildMount? = nil,
                         volume: (URL) -> NSObject? = volumeID,
+                        warning: (String) -> Void = { fputs($0 + "\n", stderr) },
                         verifyCopy: (String) throws -> Void) -> String? {
         let fm = FileManager.default
         guard fm.fileExists(atPath: staging) else {
@@ -203,6 +232,7 @@ enum BuildHints {
         let stageVol = volume(stagingURL)
         let sameVolume = stageVol != nil && stageVol == volume(outParent)
         let replacing = fm.fileExists(atPath: outApp)
+        let sourceID = sameVolume ? nil : try? DirectoryID(AT_FDCWD, staging)
         do {
             let destination = try mount ?? BuildMount.capture(outParent)
             try destination?.recheck()
@@ -212,32 +242,67 @@ enum BuildHints {
                 } else {
                     try fm.moveItem(at: stagingURL, to: outURL)
                 }
+                removeStaging(staging)
             } else {
-                func identity(_ url: URL) throws -> [NSNumber] {
-                    let info = try fm.attributesOfItem(atPath: url.path)
-                    guard info[.type] as? FileAttributeType == .typeDirectory,
-                          let device = info[.systemNumber] as? NSNumber,
-                          let inode = info[.systemFileNumber] as? NSNumber else {
-                        throw BuildError.message(L.t("Expected an app directory.", "Ожидалась папка приложения."))
-                    }
-                    return [device, inode]
+                guard let original = sourceID else {
+                    throw BuildError.message(L.t("Expected an app directory.", "Ожидалась папка приложения."))
                 }
-                let previous = replacing ? try identity(outURL) : nil
+                let partial = staging + ".partial"
+                let partialID = try? DirectoryID(AT_FDCWD, partial)
+                let parent = open(outParent.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+                guard parent >= 0 else { throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
+                defer { close(parent) }
+                let name = outURL.lastPathComponent
+                let previous = replacing ? try DirectoryID(parent, name) : nil
                 let temp = outParent.appendingPathComponent(".nt-copy-\(UUID().uuidString).noindex", isDirectory: true)
-                try fm.createDirectory(at: temp, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
-                defer { try? fm.removeItem(at: temp) }
-                let copy = temp.appendingPathComponent(outURL.lastPathComponent, isDirectory: true)
+                let leaf = temp.lastPathComponent
+                guard mkdirat(parent, leaf, 0o700) == 0 else {
+                    throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+                }
+                let folder = openat(parent, leaf, O_DIRECTORY | O_NOFOLLOW | O_RDONLY | O_CLOEXEC)
+                let owner = folder >= 0 ? try? DirectoryID(folder, ".") : nil
+                func ownsFolder() -> Bool {
+                    guard let owner else { return false }
+                    return (try? DirectoryID(parent, leaf)) == owner && (try? DirectoryID(AT_FDCWD, temp.path)) == owner
+                }
+
+                // A failed copy may leave an unverified child. Only remove a known directory.
+                // After a swap only the former destination may be removed. Leave any other entries alone.
+                var cleanupID: DirectoryID?
+                var installed = false
+                func cleanup() -> Bool {
+                    guard ownsFolder() else { return false }
+                    if let cleanupID, !cleanupID.removeIfUnchanged(folder, name) { return false }
+                    return ownsFolder() && unlinkat(parent, leaf, AT_REMOVEDIR) == 0
+                }
+                func warnAbout(_ path: String) {
+                    let message = installed
+                        ? L.t("The app was installed. Could not safely clean up the temporary folder.",
+                              "Приложение установлено. Безопасно очистить временную папку не удалось.")
+                        : L.t("Could not safely clean up the temporary folder.",
+                              "Безопасно очистить временную папку не удалось.")
+                    warning("[app-copy] " + message + " " + path)
+                }
+                defer {
+                    if !cleanup() { warnAbout(temp.path) }
+                    if folder >= 0 { close(folder) }
+                }
+                let changed = BuildError.message(L.t("The app or its folder changed during copying. Installation stopped.",
+                                                     "Во время копирования приложение или его папка изменились. Установка остановлена."))
+                guard ownsFolder() else { throw changed }
+                let copy = temp.appendingPathComponent(name, isDirectory: true)
                 try fm.copyItem(at: stagingURL, to: copy)
-                let candidate = try identity(copy)
+                guard ownsFolder() else { throw changed }
+                let candidate = try DirectoryID(folder, name)
+                cleanupID = candidate
                 try verifyCopy(copy.path)
                 try destination?.recheck()
-                guard try identity(copy) == candidate, try previous == nil || identity(outURL) == previous else {
-                    throw BuildError.message(L.t("The app changed during copying. Installation stopped.",
-                                                 "Во время копирования приложение изменилось. Установка остановлена."))
-                }
+                guard ownsFolder(), (try? DirectoryID(AT_FDCWD, staging)) == original,
+                      try DirectoryID(folder, name) == candidate,
+                      try previous == nil || DirectoryID(parent, name) == previous else { throw changed }
                 // No remove-then-move fallback. On failure the previous app stays in place.
                 let flags = UInt32(replacing ? RENAME_SWAP : RENAME_EXCL)
-                guard renameatx_np(AT_FDCWD, copy.path, AT_FDCWD, outApp, flags) == 0 else {
+                guard renameatx_np(folder, name, parent, name, flags) == 0 else {
                     let code = errno
                     if code == ENOTSUP || code == EINVAL {
                         throw BuildError.message(L.t("This volume cannot safely install the app. Choose a local APFS folder.",
@@ -245,13 +310,19 @@ enum BuildHints {
                     }
                     throw NSError(domain: NSPOSIXErrorDomain, code: Int(code))
                 }
+                installed = true
+                cleanupID = previous
+                if !original.removeIfUnchanged(AT_FDCWD, staging) { warnAbout(staging) }
+                if fm.fileExists(atPath: partial), partialID?.removeIfUnchanged(AT_FDCWD, partial) != true {
+                    warnAbout(partial)
+                }
             }
-            removeStaging(staging)
             return nil
         } catch {
             if !sameVolume {
-                return "[app-copy] " + FriendlyError.describe(error) + "\n" +
-                    L.t("The original build is in \(staging)", "Собранное приложение осталось в \(staging)")
+                let reason = "[app-copy] " + FriendlyError.describe(error)
+                guard let sourceID, (try? DirectoryID(AT_FDCWD, staging)) == sourceID else { return reason }
+                return reason + "\n" + L.t("The original build is in \(staging)", "Собранное приложение осталось в \(staging)")
             }
             return L.t("Could not publish app (\(error.localizedDescription)). Staging left at \(staging)",
                        "Не удалось опубликовать приложение (\(error.localizedDescription)). Staging: \(staging)")

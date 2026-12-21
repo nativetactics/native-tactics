@@ -230,6 +230,11 @@ enum PythonEnv {
             return command.hasSuffix(" -m venv --clear \(destination)")
                 || (hasLog && command.hasSuffix(" -m venv \(destination)"))
         }
+        func createdForWork(_ directory: URL) throws -> Bool {
+            // Resolve the parent because venv may already have moved to venv.previous.
+            let resolved = root.resolvingSymlinksInPath().appendingPathComponent("venv").path
+            return try created(directory, for: resolved) || (resolved != v.path && created(directory, for: v.path))
+        }
         var relocated = false
         if hasLink {
             guard let target = try? fm.destinationOfSymbolicLink(atPath: link.path) else { throw refuse }
@@ -245,14 +250,17 @@ enum PythonEnv {
                 }
             }
         } else if populated || hasConfig {
-            guard hasLog, hasConfig, try kind(tree.appendingPathComponent("requirements.txt")) == S_IFREG else { throw refuse }
+            guard hasLog, try kind(tree.appendingPathComponent("requirements.txt")) == S_IFREG else { throw refuse }
+            if !hasConfig {
+                // A legacy build can stop after saving venv but before creating its replacement.
+                guard try kind(v) == nil, try createdForWork(previous) else { throw refuse }
+                if let bin = try kind(previous.appendingPathComponent("bin")), bin != S_IFDIR { throw refuse }
+                return
+            }
         }
         guard let t = try kind(v) else { return }
         guard t == S_IFDIR, hasConfig else { throw refuse }
-        if !relocated {
-            let resolved = v.resolvingSymlinksInPath().path
-            guard try created(v, for: resolved) || (resolved != v.path && created(v, for: v.path)) else { throw refuse }
-        }
+        if !relocated, try !createdForWork(v) { throw refuse }
         if let bin = try kind(v.appendingPathComponent("bin")), bin != S_IFDIR { throw refuse }
         let py = v.appendingPathComponent("bin/python")
         if !relocated && Sh.ok([py.path, "-c", "import sys"]) { return }

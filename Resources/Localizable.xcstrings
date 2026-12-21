@@ -2908,6 +2908,23 @@
         }
       }
     },
+    "Could not safely clean up the temporary folder.": {
+      "comment": "BuildHints.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not safely clean up the temporary folder."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Безопасно очистить временную папку не удалось."
+          }
+        }
+      }
+    },
     "Could not write settings.json.": {
       "comment": "Setup.swift",
       "localizations": {
@@ -9130,23 +9147,6 @@
         }
       }
     },
-    "The app changed during copying. Installation stopped.": {
-      "comment": "BuildHints.swift",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The app changed during copying. Installation stopped."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Во время копирования приложение изменилось. Установка остановлена."
-          }
-        }
-      }
-    },
     "The app changed or is no longer available. Refresh the library and try again.": {
       "comment": "Library.swift",
       "localizations": {
@@ -9160,6 +9160,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Приложение изменилось или недоступно. Обновите библиотеку и повторите попытку."
+          }
+        }
+      }
+    },
+    "The app or its folder changed during copying. Installation stopped.": {
+      "comment": "BuildHints.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The app or its folder changed during copying. Installation stopped."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Во время копирования приложение или его папка изменились. Установка остановлена."
+          }
+        }
+      }
+    },
+    "The app was installed. Could not safely clean up the temporary folder.": {
+      "comment": "BuildHints.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The app was installed. Could not safely clean up the temporary folder."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Приложение установлено. Безопасно очистить временную папку не удалось."
           }
         }
       }
