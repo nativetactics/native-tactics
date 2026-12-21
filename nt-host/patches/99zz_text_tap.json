@@ -23,8 +23,8 @@
       "new": "            if (g.controller.extendedGamepad != g || !g.valueChangedHandler ||\n                ![GCController.controllers containsObject:g.controller]) return;\n            if (generation != atomic_load(&nt_text_generation)) {\n                // A late release may clear a latch but must never answer another dialog.\n                if (!nt_text_window && nt_text_held.count && !g.buttonA.isPressed && !g.buttonB.isPressed)\n                    [nt_text_held removeObject:g.controller];\n                return;\n            }\n            if (modal) { nt_text_pad_sample(g, YES, ok, cancel); return; }\n            pad_read(g);"
     },
     {
-      "old": "            r = [a runModal] == NSAlertFirstButtonReturn;\n            nt_text_window = nil;",
-      "new": "            atomic_fetch_add(&nt_text_generation, 1);\n            r = [a runModal] == NSAlertFirstButtonReturn;\n            atomic_fetch_add(&nt_text_generation, 1);\n            // Handle a release already pending when the nested loop stopped, or\n            // another controller still held when the keyboard closed the panel.\n            for (GCController *c in GCController.controllers)\n                if (c.extendedGamepad && !pad_gc_unread(c)) nt_text_pad_event(c.extendedGamepad, NO);\n            nt_text_window = nil;"
+      "old": "            r = modal_alert_run(a, g_win) == NSAlertFirstButtonReturn;\n            nt_text_window = nil;",
+      "new": "            atomic_fetch_add(&nt_text_generation, 1);\n            r = modal_alert_run(a, g_win) == NSAlertFirstButtonReturn;\n            atomic_fetch_add(&nt_text_generation, 1);\n            // Handle a release already pending when the nested loop stopped, or\n            // another controller still held when the keyboard closed the panel.\n            for (GCController *c in GCController.controllers)\n                if (c.extendedGamepad && !pad_gc_unread(c)) nt_text_pad_event(c.extendedGamepad, NO);\n            nt_text_window = nil;"
     }
   ]
 }

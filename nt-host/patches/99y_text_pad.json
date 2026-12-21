@@ -11,8 +11,8 @@
       "new": "        NSWindow *previousWindow = NSApp.keyWindow;\n        NSResponder *previousResponder = previousWindow.firstResponder;\n        input_modal_begin();\n        dm_touch_set(NULL, 0);\n        int min_chars = g_swkbd_min_chars > 0 ? g_swkbd_min_chars : 0;"
     },
     {
-      "old": "            r = [a runModal] == NSAlertFirstButtonReturn;",
-      "new": "            nt_text_window = a.window;\n            nt_text_done = NO;\n            for (GCController *c in GCController.controllers)\n                if (c.extendedGamepad && !pad_gc_unread(c)) nt_text_pad_event(c.extendedGamepad, NO);\n            r = [a runModal] == NSAlertFirstButtonReturn;\n            nt_text_window = nil;"
+      "old": "            r = modal_alert_run(a, g_win) == NSAlertFirstButtonReturn;",
+      "new": "            nt_text_window = a.window;\n            nt_text_done = NO;\n            for (GCController *c in GCController.controllers)\n                if (c.extendedGamepad && !pad_gc_unread(c)) nt_text_pad_event(c.extendedGamepad, NO);\n            r = modal_alert_run(a, g_win) == NSAlertFirstButtonReturn;\n            nt_text_window = nil;"
     },
     {
       "old": "        input_modal_end();\n    });\n    if (!r) return 0;",

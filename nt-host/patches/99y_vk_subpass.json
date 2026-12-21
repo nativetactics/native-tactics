@@ -46,8 +46,12 @@
       "new": "    VkFramebuffer fb = c->fb;"
     },
     {
-      "old": "            case C_BRP: begin_rp(s, c); break;\n            case C_ERP: end_rp(s, 1);",
-      "new": "            case C_BRP: {\n                const c_brp *x = c;\n                s->pair_begin = x->rp->next ? x : NULL;\n                begin_rp(s, x, x->rp); break;\n            }\n            case C_NEXT_SP: {\n                const c_brp *x = s->pair_begin;\n                if (x) { s->pair_begin = NULL; begin_rp(s, x, x->rp->next); }\n                else RED1(\"vkCmdNextSubpass: unsupported subpass layout\");\n                break;\n            }\n            case C_ERP: s->pair_begin = NULL; end_rp(s, 1);"
+      "old": "            case C_BRP: begin_rp(s, c); break;\n            case C_BREND: begin_rend(s, c); break;\n            case C_ERP: end_rp(s, 1);",
+      "new": "            case C_BRP: {\n                const c_brp *x = c;\n                s->pair_begin = x->rp->next ? x : NULL;\n                begin_rp(s, x, x->rp); break;\n            }\n            case C_NEXT_SP: {\n                const c_brp *x = s->pair_begin;\n                if (x) { s->pair_begin = NULL; begin_rp(s, x, x->rp->next); }\n                else RED1(\"vkCmdNextSubpass: unsupported subpass layout\");\n                break;\n            }\n            case C_BREND: s->pair_begin = NULL; begin_rend(s, c); break;\n            case C_ERP: s->pair_begin = NULL; end_rp(s, 1);"
+    },
+    {
+      "old": "        *nsplit += op == C_BRP || op == C_BREND || op == C_COPYB ||",
+      "new": "        *nsplit += op == C_BRP || op == C_BREND || op == C_NEXT_SP || op == C_COPYB ||"
     }
   ],
   "description": "Replay two single-sample color subpasses when pass 2 reads pass 1 through a distinct attachment. Collect runtime SPIR-V input descriptors as Metal texture bindings.",

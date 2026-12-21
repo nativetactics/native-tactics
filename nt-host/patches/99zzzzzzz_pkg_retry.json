@@ -11,8 +11,8 @@
       "new": "    if (g_pkg_retry_pending) { g_pkg_retry_pending = 0; own_epoch(); }\n    treg_sampled_pkg_notes(pkg_kept_full);\n    movie_kept_flush();"
     },
     {
-      "old": "int sparse, vbase, part; uint8_t sp_untracked; uint8_t *edge[2];",
-      "new": "int sparse, vbase, part, upload_retry; uint8_t sp_untracked; uint8_t *edge[2];"
+      "old": "int sparse, vbase, part; uint8_t sp_untracked, retired; uint8_t *edge[2];",
+      "new": "int sparse, vbase, part, upload_retry; uint8_t sp_untracked, retired; uint8_t *edge[2];"
     },
     {
       "old": "            int written = !tracked || (now != pk->seen && nvn_dirty_since_span(pk->span, t->mem, t->L.size, pk->stamp));",
