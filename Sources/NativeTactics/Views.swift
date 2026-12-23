@@ -1238,6 +1238,9 @@ final class SettingsModel: ObservableObject {
 
     func refreshDataRoot() {
         dataRootMode = Paths.mode
+        if case .custom(let url) = dataRootMode {
+            try? Paths.writePortableMarker(in: url)
+        }
     }
 }
 
@@ -1476,10 +1479,20 @@ struct SettingsView: View {
     }
 
     private func applyCustomDataDir(_ path: String?) {
+        let previousDefaultGames = Paths.support.appendingPathComponent("Games", isDirectory: true).path
+        let previousOutput = Prefs.outputDir
+        let previousWizard = wizard?.outDir
         Prefs.customDataDir = path
+        if let path, !path.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            try? Paths.writePortableMarker(in: URL(fileURLWithPath: path, isDirectory: true))
+        }
         s.refreshDataRoot()
-        if let wizard, Prefs.outputDir == nil {
-            wizard.outDir = Paths.defaultGamesDir.path
+        let newGames = Paths.defaultGamesDir.path
+        if Paths.shouldRetargetGamesDir(previousOutput, previousDefault: previousDefaultGames) {
+            Prefs.outputDir = newGames
+        }
+        if let wizard, Paths.shouldRetargetGamesDir(previousWizard, previousDefault: previousDefaultGames) {
+            wizard.outDir = newGames
         }
         NotificationCenter.default.post(name: .stmLibraryChanged, object: nil)
     }

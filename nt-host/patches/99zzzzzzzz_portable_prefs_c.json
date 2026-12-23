@@ -23,8 +23,8 @@
       "new": "    CFStringRef domain = CFBundleGetIdentifier(CFBundleGetMainBundle());\n    if (getenv(\"DM_MIC_DEVICE\") || (ignore && !strcmp(ignore, \"0\")) || (!domain && !nt_portable_prefs_active())) return;\n    CFPropertyListRef value = nt_pref_copy_value(CFSTR(\"launcher.DM_MIC_DEVICE\"), domain);\n"
     },
     {
-      "old": "    mkdirs(save); mkdirs(temp); mkdirs(logs);\n    rename(log, prev);\n",
-      "new": "    mkdirs(save); mkdirs(temp); mkdirs(logs);\n    if (use_portable) {\n        snprintf(p, sizeof p, \"%s/launcher-prefs.plist\", sup);\n        setenv(\"DM_PORTABLE_PREFS\", p, 0);\n    }\n    rename(log, prev);\n"
+      "old": "    if (!portable_offline) { mkdirs(save); mkdirs(temp); }\n    mkdirs(logs);\n    rename(log, prev);\n",
+      "new": "    if (!portable_offline) { mkdirs(save); mkdirs(temp); }\n    mkdirs(logs);\n    if (use_portable) {\n        snprintf(p, sizeof p, \"%s/launcher-prefs.plist\", sup);\n        setenv(\"DM_PORTABLE_PREFS\", p, 0);\n    }\n    rename(log, prev);\n"
     }
   ],
   "additional_files": [

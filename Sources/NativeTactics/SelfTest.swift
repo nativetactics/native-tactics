@@ -4995,7 +4995,22 @@ enum SelfTest {
               nxEnv["DM_SUPPORT_ROOT"] == ssdData.appendingPathComponent("nxnative").path &&
               nxEnv["DM_SAVE"] == ssdData.appendingPathComponent("nxnative/\(tid)/save").path &&
               nxEnv["DM_CHEATS"] == ssdData.appendingPathComponent("nxnative/\(tid)/cheats").path &&
-              nxEnv["DM_PORTABLE_PREFS"] == ssdData.appendingPathComponent("nxnative/\(tid)/launcher-prefs.plist").path)
+              nxEnv["DM_PORTABLE_PREFS"] == ssdData.appendingPathComponent("nxnative/\(tid)/launcher-prefs.plist").path &&
+              nxEnv["DM_ALBUM_DIR"] == ssdData.appendingPathComponent("Pictures/\(tid)").path)
+        let markerRoot = base.appendingPathComponent("ChosenRoot", isDirectory: true)
+        try Paths.writePortableMarker(in: markerRoot)
+        check("writePortableMarker creates NativeTactics.portable in the chosen library root",
+              fm.fileExists(atPath: markerRoot.appendingPathComponent(Paths.portableMarkerName).path))
+        let previousDefault = "/Library/Application Support/NativeTactics/Games"
+        check("shouldRetargetGamesDir updates an unset or previous default games folder",
+              Paths.shouldRetargetGamesDir(nil, previousDefault: previousDefault) &&
+              Paths.shouldRetargetGamesDir(previousDefault, previousDefault: previousDefault) &&
+              Paths.shouldRetargetGamesDir(
+                FileManager.default.homeDirectoryForCurrentUser
+                    .appendingPathComponent("Library/Application Support/NativeTactics/Games").path,
+                previousDefault: previousDefault))
+        check("shouldRetargetGamesDir keeps a folder the player chose separately",
+              !Paths.shouldRetargetGamesDir("/Volumes/SSD/OtherGames", previousDefault: previousDefault))
         let stdEnv = LibraryStore.portableLaunchEnvironment(
             titleID: tid, engine: "nxnative", appPath: "/tmp/Mario.app", mode: .standard(fakeAppSupport)
         )

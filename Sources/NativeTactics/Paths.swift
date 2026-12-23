@@ -242,6 +242,30 @@ enum Paths {
         }
         return dataDir
     }
+
+    /// Writes `NativeTactics.portable` into a chosen library root so a Finder launch of
+    /// `<root>/Games/<Game>.app` can find the same data folder without Native Tactics.
+    static func writePortableMarker(in root: URL) throws {
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+        let marker = root.appendingPathComponent(portableMarkerName)
+        if !fm.fileExists(atPath: marker.path) {
+            try Data("portable=1\n".utf8).write(to: marker, options: .atomic)
+        }
+    }
+
+    /// True when the games output folder is unset or still the previous default (`<old support>/Games`).
+    static func shouldRetargetGamesDir(_ current: String?, previousDefault: String) -> Bool {
+        guard let current = current?.trimmingCharacters(in: .whitespacesAndNewlines), !current.isEmpty else {
+            return true
+        }
+        if current == previousDefault { return true }
+        let home = fm.homeDirectoryForCurrentUser
+        let defaults = [
+            home.appendingPathComponent("Library/Application Support/NativeTactics/Games").path,
+            home.appendingPathComponent("Library/Application Support/SwitchToMac/Games").path
+        ]
+        return defaults.contains(current)
+    }
     /// Bundled resources (engines/, tools/): the app's Contents/Resources, or the source checkout when run with `swift run`.
     static var resources: URL {
         let env = ProcessInfo.processInfo.environment
