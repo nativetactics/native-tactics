@@ -85,8 +85,8 @@ final class AppUpdater: ObservableObject {
                 color: .blue,
                 titleEN: "Updated nxnative engine and faster rebuilds",
                 titleRU: "Обновлённый движок nxnative и быстрые пересборки",
-                detailEN: "Bundled nxnative 39a9369e0 (267 patches) with async compute queue, Metal 4 whole-pipeline archiving, 64 KiB texture alignment, intermediate shader translation cache with shared SSD quota, and prepared-tree reuse.",
-                detailRU: "Встроен движок nxnative 39a9369e0 (267 патчей): вторая очередь Metal 4 для async compute, цельная архивация PSO, выравнивание сжимаемых текстур 64 KiB, промежуточный кэш трансляции шейдеров с общим лимитом SSD и повторное использование распакованных файлов."
+                detailEN: "Bundled nxnative 39a9369e0 (268 patches) with async compute queue, Metal 4 whole-pipeline archiving, 64 KiB texture alignment, intermediate shader translation cache with shared SSD quota, and prepared-tree reuse.",
+                detailRU: "Встроен движок nxnative 39a9369e0 (268 патчей): вторая очередь Metal 4 для async compute, цельная архивация PSO, выравнивание сжимаемых текстур 64 KiB, промежуточный кэш трансляции шейдеров с общим лимитом SSD и повторное использование распакованных файлов."
             ),
             ChangeItem(
                 icon: "externaldrive.badge.checkmark",

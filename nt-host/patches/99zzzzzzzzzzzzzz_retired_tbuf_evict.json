@@ -1,0 +1,29 @@
+{
+  "file": "dm/gfx/nvn/nvn_mtl.m",
+  "description": "Do not drop ghost-evicted retired NVN_TEXTURE_TARGET_BUFFER registrations from type-9 texture and image pools: retired buffer textures resolve through own_alias_take_retired / own_alias_publish_retired without touching g_ghost and have no pool_seen stand-in fallback.",
+  "replacements": [
+    {
+      "old": "        if (r->evicted && !pool_seen(id_) && !has_ser && (r->retired || !has_shared)) return tex_from_storage(&r->t) ? pool_stand(id_, dtt) : 0;   // freed idle or at memory pressure: made again when a shader reads it (or a pass writes it for GPU-only targets), not up front; retired IDs stay deferred even while their backing still lives in g_pkg_share (in-flight deferred release or another view) or g_alias, otherwise pool_walk immediately resurrects ghost-trimmed serials into g_ghost",
+      "new": "        if (!is_buf && r->evicted && !pool_seen(id_) && !has_ser && (r->retired || !has_shared)) return tex_from_storage(&r->t) ? pool_stand(id_, dtt) : 0;   // freed idle or at memory pressure: made again when a shader reads it (or a pass writes it for GPU-only targets), not up front; retired non-buffer IDs stay deferred even while their backing still lives in g_pkg_share or g_alias (otherwise pool_walk resurrects ghost-trimmed serials into g_ghost), while retired BUFFER textures stay in g_alias via own_alias_take_retired without crowding g_ghost and have no pool_seen stand-in fallback"
+    },
+    {
+      "old": "    if (!r->view && r->evicted && !own_peek_ref(r->t.serial) && (r->retired || !alias_shared(&r->t))) return 0;",
+      "new": "    if (!r->view && r->t.d.target != NVN_TEXTURE_TARGET_BUFFER && r->evicted && !own_peek_ref(r->t.serial) && (r->retired || !alias_shared(&r->t))) return 0;"
+    },
+    {
+      "old": "    if (!t || !tr) {\n        if (!r->view) *flags |= (r->t.pool && nvn_sparse_pool(r->t.pool)) ? IMG_POOL_SPARSE_FB : IMG_POOL_PKG;\n        return 0;\n    }\n    if (!treg_fam_pool_ok(tid, t, r->t.serial)) return 0;",
+      "new": "    if (!t || !tr) {\n        if (!r->view) *flags |= (r->t.pool && nvn_sparse_pool(r->t.pool)) ? IMG_POOL_SPARSE_FB : IMG_POOL_PKG;\n        return 0;\n    }\n    if (r->evicted) r->evicted = 0;\n    if (!treg_fam_pool_ok(tid, t, r->t.serial)) return 0;"
+    }
+  ],
+  "additional_files": [
+    {
+      "file": "dm/gfx/tests/t_pool_notes.m",
+      "replacements": [
+        {
+          "old": "        CHECK(igot == 0 && gputs_after == gputs_before && own_peek_ref(aser) == NULL && g_treg[aid].evicted,\n              \"pool_walk and img_pool_elem do not resurrect ghost-evicted retired g_alias texture\");\n        mtl_reg_tex(aid, NULL, NULL);",
+          "new": "        CHECK(igot == 0 && gputs_after == gputs_before && own_peek_ref(aser) == NULL && g_treg[aid].evicted,\n              \"pool_walk and img_pool_elem do not resurrect ghost-evicted retired g_alias texture\");\n        mtl_reg_tex(aid, NULL, NULL);\n        // Retired NVN_TEXTURE_TARGET_BUFFER textures resolve via own_alias_take_retired without crowding g_ghost,\n        // so ghost eviction of their initial serial must NOT drop them from type-9 texture or image pools.\n        NVNtexture tbuf_ret = {0};\n        NVNtextureBuilder tbtb = {0}; h_nvnTextureBuilderSetDefaults(&tbtb);\n        h_nvnTextureBuilderSetTarget(&tbtb, NVN_TEXTURE_TARGET_BUFFER);\n        h_nvnTextureBuilderSetFormat(&tbtb, NVN_FORMAT_R32F);\n        h_nvnTextureBuilderSetWidth(&tbtb, 256);\n        h_nvnTextureBuilderSetFlags(&tbtb, NVN_TEXTURE_FLAGS_IMAGE);\n        h_nvnTextureBuilderSetStorage(&tbtb, (NVNmemoryPool *)&gpool, 4096);\n        CHECK(h_nvnTextureInitialize(&tbuf_ret, &tbtb), \"retired buffer texture initialized\");\n        uint64_t tbser = ((const tex_t *)&tbuf_ret)->serial;\n        mtl_reg_tex(aid, (const tex_t *)&tbuf_ret, NULL);\n        CHECK(tex_mtl_((const tex_t *)&tbuf_ret, NULL) != nil, \"retired buffer texture materialized in g_alias\");\n        h_nvnTextureFinalize(&tbuf_ret);\n        os_unfair_lock_lock(&g_rmu);\n        g_treg[aid].evicted = 1;\n        treg_drop_views(&g_treg[aid]);\n        pool_seen_clear(aid);\n        os_unfair_lock_unlock(&g_rmu);\n        os_unfair_lock_lock(&g_smu); gputs_before = own_stats_locked().ghost_puts; os_unfair_lock_unlock(&g_smu);\n        id<MTLBuffer> tb_pool = tbuf_table();\n        uint32_t tb_lead = tbuf_lead_of(tb_pool, aid);\n        os_unfair_lock_lock(&g_smu); gputs_after = own_stats_locked().ghost_puts; os_unfair_lock_unlock(&g_smu);\n        CHECK(tb_lead != DMSH_POOL_BUFFER_ABSENT && gputs_after == gputs_before && own_peek_ref(tbser) == NULL && !g_treg[aid].evicted,\n              \"tbuf_table resolves ghost-evicted retired NVN_TEXTURE_TARGET_BUFFER without crowding g_ghost\");\n        os_unfair_lock_lock(&g_rmu);\n        g_treg[aid].evicted = 1;\n        treg_drop_views(&g_treg[aid]);\n        pool_seen_clear(aid);\n        nvn_rbind tb_img_b = {.dtt = MTLTextureTypeTextureBuffer, .dpf = NVN_DPF_FLOAT, .rw = 1};\n        uint64_t tbirid = 0; int tbiflags = 0, tbidead = 0;\n        os_unfair_lock_lock(&g_smu); gputs_before = own_stats_locked().ghost_puts; os_unfair_lock_unlock(&g_smu);\n        int tbigot = img_pool_elem(aid, &tb_img_b, &tbirid, NULL, &tbiflags, &tbidead);\n        os_unfair_lock_unlock(&g_rmu);\n        os_unfair_lock_lock(&g_smu); gputs_after = own_stats_locked().ghost_puts; os_unfair_lock_unlock(&g_smu);\n        CHECK(tbigot == 1 && tbirid != 0 && gputs_after == gputs_before && own_peek_ref(tbser) == NULL && !g_treg[aid].evicted,\n              \"img_pool_elem resolves ghost-evicted retired NVN_TEXTURE_TARGET_BUFFER without crowding g_ghost\");\n        mtl_reg_tex(aid, NULL, NULL);"
+        }
+      ]
+    }
+  ]
+}
