@@ -27,8 +27,8 @@
       "new": "            pk->upload_retry = !nt;\n            if (!nt) {\n                atomic_store_explicit(&pk->wt_ok, 0, memory_order_release);\n                // Other serials may share this package. Invalidate their cached views at\n                // the next submission, even when no guest page or mapping was written.\n                g_pkg_retry_pending = 1;\n                if (!atomic_load_explicit(&g_sub_open, memory_order_relaxed)) own_epoch();\n            } else if (retry) own_epoch();\n            if (nt && !pk->sparse) { bcp_up_follow(t, nt); ua_note_cpu_write(t, nt); }"
     },
     {
-      "old": "    if (g_blit || g_tf_enc || g_b2b_n || g_pass_swrite || g_nua_bdirty || g_pkg_kept || g_nmovie_kept) return 0;",
-      "new": "    if (g_blit || g_tf_enc || g_b2b_n || g_pass_swrite || g_nua_bdirty || g_pkg_kept || g_pkg_retry_pending || g_nmovie_kept) return 0;"
+      "old": "    if (g_blit || g_tf_enc || g_b2b_n || g_b2b_notes_pend || g_pass_swrite || g_nua_bdirty || g_pkg_kept || g_nmovie_kept) return 0;",
+      "new": "    if (g_blit || g_tf_enc || g_b2b_n || g_b2b_notes_pend || g_pass_swrite || g_nua_bdirty || g_pkg_kept || g_pkg_retry_pending || g_nmovie_kept) return 0;"
     }
   ]
 }

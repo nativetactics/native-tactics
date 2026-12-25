@@ -1226,9 +1226,22 @@ enum SelfTest {
             let completeInWindow = fromFile + (fromFile.hasSuffix("\n") ? "" : "\n") + "final failure"
             check("incomplete file does not duplicate a complete visible log",
                   WizardModel.buildLogText(at: logFile, incomplete: true, visible: completeInWindow) == completeInWindow)
-            // Best-effort pasteboard exercise when the environment allows it.
-            m.logURL = logFile; m.copyLog()
-            m.logURL = nil; m.copyLog()
+            // Use an in-memory writer even on an interactive Mac.
+            var feedback = LogCopyFeedback(), writes: [String] = []
+            let old = feedback.begin(), current = feedback.begin()
+            feedback.finish(old, text: fromFile) { writes.append($0); return true }
+            check("stale log copy leaves clipboard alone", writes.isEmpty && feedback.status == .copying)
+            feedback.finish(current, text: fromMem) { writes.append($0); return false }
+            check("log copy reports a rejected write", writes == [fromMem] && feedback.status == .failed)
+            let retry = feedback.begin()
+            feedback.finish(retry, text: fromFile) { writes.append($0); return true }
+            feedback.dismiss(current)
+            check("log copy retry survives prior dismissal", writes == [fromMem, fromFile] && feedback.status == .copied)
+            feedback.dismiss(retry)
+            check("log copy clears feedback", feedback.request == nil && feedback.status == .idle)
+            let empty = feedback.begin()
+            feedback.finish(empty, text: "") { writes.append($0); return true }
+            check("empty log leaves clipboard alone", writes.count == 2 && feedback.status == .failed)
             try? FileManager.default.removeItem(at: dir)
         } catch { check("Task 44 log helpers", false) }
         check("Builder exposes lastLogURL", Builder().lastLogURL == nil)
@@ -4252,6 +4265,101 @@ enum SelfTest {
                 if case .failure(CloudError.injected) = failedCommit { return workWasStaged && originalSaveAndWorkIntact() }
                 return false
             }())
+            for change in ["same-size", "missing", "renamed", "symlink", "empty-dir", "extra", "hardlink", "backups-moved"] {
+                let root = stDir.appendingPathComponent("backup-check-" + change)
+                let save = root.appendingPathComponent("save")
+                let work = root.appendingPathComponent("save.work")
+                let name = ".hidden/second.sav"
+                try fm.createDirectory(at: save.appendingPathComponent(".hidden"), withIntermediateDirectories: true)
+                try fm.createDirectory(at: work, withIntermediateDirectories: false)
+                let original = Data(repeating: 7, count: 65537)
+                try original.write(to: save.appendingPathComponent(name))
+                try oldData.write(to: save.appendingPathComponent("slot0.sav"))
+                try newData.write(to: work.appendingPathComponent("work.sav"))
+                var changed = false
+                let result = Result {
+                    try SaveTransfer.importSave(from: importSrc, into: save, beforeBackupCheck: {
+                        let stages = try fm.contentsOfDirectory(at: root.appendingPathComponent("save-backups"), includingPropertiesForKeys: nil)
+                            .filter { $0.lastPathComponent.hasPrefix(".nt-save-copy-") }
+                        guard stages.count == 1, !fm.fileExists(atPath: work.path),
+                              try SaveTransfer.backupDates(for: save).isEmpty else { throw CloudError.injected }
+                        let prior = stages[0].appendingPathComponent("prior")
+                        let file = prior.appendingPathComponent(name)
+                        switch change {
+                        case "same-size":
+                            var damaged = original
+                            damaged[damaged.count - 1] ^= 1
+                            try damaged.write(to: file)
+                        case "missing": try fm.removeItem(at: file)
+                        case "renamed": try fm.moveItem(at: file, to: file.appendingPathExtension("other"))
+                        case "empty-dir": try fm.createDirectory(at: prior.appendingPathComponent("other"), withIntermediateDirectories: false)
+                        case "extra": try oldData.write(to: prior.appendingPathComponent(".extra"))
+                        case "hardlink":
+                            try fm.removeItem(at: file)
+                            try fm.linkItem(at: save.appendingPathComponent(name), to: file)
+                        case "backups-moved":
+                            let dir = root.appendingPathComponent("save-backups")
+                            try fm.moveItem(at: dir, to: root.appendingPathComponent("old-backups"))
+                            try fm.createDirectory(at: dir, withIntermediateDirectories: false)
+                        default:
+                            try fm.removeItem(at: file)
+                            try fm.createSymbolicLink(at: file, withDestinationURL: save.appendingPathComponent(name))
+                        }
+                        changed = true
+                    })
+                }
+                check("SaveTransfer rejects changed backup and restores save.work (" + change + ")", {
+                    guard changed, case .failure(SaveTransfer.TransferError.backupUnverified) = result,
+                          (try? SaveTransfer.backupDates(for: save).isEmpty) == true else { return false }
+                    for subdir in ["", "save-backups", "old-backups"] where subdir != "old-backups" || change == "backups-moved" {
+                        let dir = subdir.isEmpty ? root : root.appendingPathComponent(subdir)
+                        guard let entries = try? fm.contentsOfDirectory(atPath: dir.path),
+                              !entries.contains(where: { $0.hasPrefix(".nt-save-") }) else { return false }
+                    }
+                    return (try? Data(contentsOf: save.appendingPathComponent(name))) == original &&
+                           (try? Data(contentsOf: save.appendingPathComponent("slot0.sav"))) == oldData &&
+                           (try? Data(contentsOf: work.appendingPathComponent("work.sav"))) == newData
+                }())
+            }
+            do {
+                let root = stDir.appendingPathComponent("empty-slot-race")
+                let save = root.appendingPathComponent("save")
+                try fm.createDirectory(at: save, withIntermediateDirectories: true)
+                let late = save.appendingPathComponent(".late")
+                let result = Result {
+                    try SaveTransfer.importSave(from: importSrc, into: save, beforeBackupCheck: { try oldData.write(to: late) })
+                }
+                check("SaveTransfer preserves data added to an initially empty slot", {
+                    guard case .failure(SaveTransfer.TransferError.backupUnverified) = result else { return false }
+                    return (try? Data(contentsOf: late)) == oldData
+                }())
+            }
+            do {
+                let root = stDir.appendingPathComponent("backup-valid")
+                let save = root.appendingPathComponent("save")
+                let empty = save.appendingPathComponent("empty")
+                try fm.createDirectory(at: empty, withIntermediateDirectories: true)
+                let data = Data(repeating: 5, count: 131073)
+                try data.write(to: save.appendingPathComponent(".large"))
+                try Data().write(to: save.appendingPathComponent("zero"))
+                var visible = true
+                var confirmedAtPublish = false
+                let result = try SaveTransfer.importSave(from: importSrc, into: save, beforeBackupCheck: {
+                    visible = try !SaveTransfer.backupDates(for: save).isEmpty
+                }, beforePublish: {
+                    confirmedAtPublish = try SaveTransfer.backupDates(for: save).count == 1
+                })
+                check("SaveTransfer publishes only a validated recovery point", {
+                    guard !visible, confirmedAtPublish, let prior = result.backupURL,
+                          (try? SaveTransfer.backupDates(for: save).count) == 1,
+                          (try? fm.contentsOfDirectory(atPath: root.appendingPathComponent("save-backups").path).count) == 1
+                    else { return false }
+                    return (try? Data(contentsOf: prior.appendingPathComponent(".large"))) == data &&
+                           (try? Data(contentsOf: prior.appendingPathComponent("zero"))) == Data() &&
+                           fm.fileExists(atPath: prior.appendingPathComponent("empty").path) &&
+                           (try? Data(contentsOf: save.appendingPathComponent("slot0.sav"))) == newData
+                }())
+            }
             let customSave = stDir.appendingPathComponent("custom-save")
             let customWork = stDir.appendingPathComponent("custom-save.work")
             try fm.createDirectory(at: customWork, withIntermediateDirectories: false)
@@ -5268,5 +5376,87 @@ extension SelfTest {
               env(request, true, [Policy.pipelineOptIn: "1", Policy.pipelineUserLimit: "0", Policy.optIn: "1"]) == allowed)
         check("A bad shader quota leaves the pipeline request intact",
               env(request, true, [Policy.pipelineOptIn: "1", Policy.userLimit: "001", Policy.optIn: "1"]) == archives)
+        let forgedXlate = [Policy.rawXlateCache: "/tmp/leaked.db", Policy.rawXlateMaxMB: "9999",
+                           Policy.rawXlateMinFreeMB: "1", Policy.xlateOptIn: "1",
+                           Policy.xlateRoot: "/tmp/forged", Policy.xlateTitle: "BAD",
+                           Policy.xlateLimit: "999", "KEEP": "1"]
+        check("External DMSH_XLATE_CACHE variables are never inherited",
+              Policy.unscoped(forgedXlate) == marker &&
+              env(request, true, [:], source: forgedXlate) == marker)
+        if let realTmp = realpath(FileManager.default.temporaryDirectory.path, nil) {
+            let engineDir = URL(fileURLWithPath: String(cString: realTmp), isDirectory: true)
+                .appendingPathComponent("nt-xlate-eng-\(UUID().uuidString)", isDirectory: true)
+            defer { free(realTmp); try? FileManager.default.removeItem(at: engineDir) }
+            try? FileManager.default.createDirectory(at: engineDir.appendingPathComponent("dm/gfx/tools"), withIntermediateDirectories: true)
+            try? FileManager.default.createDirectory(at: engineDir.appendingPathComponent("dm/tools"), withIntermediateDirectories: true)
+            let xlateOpt = [Policy.xlateOptIn: "1"]
+            let standardMode = DataRootMode.standard(URL(fileURLWithPath: root, isDirectory: true))
+            check("Incompatible engine checkout keeps shared xlate disabled",
+                  Policy.buildEnvironment(forgedXlate, original: request, managed: true, options: xlateOpt,
+                                          engineRoot: engineDir.path, dataRootMode: standardMode) == marker)
+            try? Data("# xlate\n".utf8).write(to: engineDir.appendingPathComponent("dm/gfx/tools/dmsh_xlate_cache.py"))
+            try? Data("# quota\n".utf8).write(to: engineDir.appendingPathComponent("dm/tools/nt_xlate_quota.py"))
+            let injected = [Policy.prepOptIn: "auto", Policy.prepValue: "1", Policy.prepSpace: "1", "KEEP": "1"]
+            func prepared(_ mode: String?, owner: Bool = true, request req: BuildRequest? = nil,
+                          storage: DataRootMode? = nil) -> [String: String] {
+                var options = [String: String]()
+                options[Policy.prepOptIn] = mode
+                return Policy.buildEnvironment(injected, original: req ?? request, managed: owner, options: options,
+                                               engineRoot: engineDir.path, dataRootMode: storage ?? standardMode)
+            }
+            check("Prep switches are scrubbed from probes", Policy.unscoped(injected) == marker)
+            check("Old engine cannot opt in to prepare reuse", prepared("auto") == marker)
+            let scripts = engineDir.appendingPathComponent("scripts")
+            try? FileManager.default.createDirectory(at: scripts, withIntermediateDirectories: false)
+            let cap = scripts.appendingPathComponent("nt-prep-reuse-v2")
+            let tool = scripts.appendingPathComponent("build_ipa_from_nsp.py")
+            try? Data("# fixture".utf8).write(to: tool)
+            try? FileManager.default.createSymbolicLink(at: cap, withDestinationURL: tool)
+            check("Prep marker cannot be a symbolic link", prepared("auto") == marker)
+            try? FileManager.default.removeItem(at: cap)
+            try? Data("v2".utf8).write(to: cap)
+            check("Prep reuse is off by default and ignores malformed values",
+                  prepared(nil) == marker && ["0", "yes", "1 ", "AUTO", "auto ", ""].allSatisfy { prepared($0) == marker })
+            check("Prep explicit modes only reach the compatible build",
+                  ["1", "auto"].allSatisfy { prepared($0) == ["KEEP": "1", Policy.prepValue: $0] })
+            var custom = request
+            custom.work = root
+            check("Manual roots cannot inherit prep reuse",
+                  prepared("auto", owner: false) == marker && prepared("auto", request: custom) == marker &&
+                  prepared("auto", storage: .portable(engineDir)) == marker)
+            check("The existing cache toggle does not opt users into preparation",
+                  Policy.options([:], enabled: true, xlateEnabled: true)[Policy.prepOptIn] == nil)
+            let xlateEnv = Policy.buildEnvironment(forgedXlate, original: request, managed: true, options: xlateOpt,
+                                                   engineRoot: engineDir.path, dataRootMode: standardMode)
+            check("Shared xlate activates only on explicit opt-in with local compatible engine",
+                  xlateEnv[Policy.xlateRoot] == Paths.defaultWorkDirRoot.appendingPathComponent("nxnative/xlate-cache-v1").path &&
+                  xlateEnv[Policy.xlateTitle] == tid.uppercased() &&
+                  xlateEnv[Policy.xlateLimit] == String(Policy.defaultXlateTotalBytes) &&
+                  xlateEnv[Policy.xlatePerGameLimit] == String(Policy.defaultXlatePerGameBytes) &&
+                  xlateEnv[Policy.xlateMinFreeLimit] == String(Policy.defaultXlateMinFreeBytes) &&
+                  xlateEnv[Policy.rawXlateCache] == nil)
+            let portableA = DataRootMode.portable(URL(fileURLWithPath: "/tmp/lib-a/NativeTacticsData", isDirectory: true))
+            let portableB = DataRootMode.portable(URL(fileURLWithPath: "/tmp/lib-b/NativeTacticsData", isDirectory: true))
+            let customMode = DataRootMode.custom(URL(fileURLWithPath: "/tmp/custom-lib", isDirectory: true))
+            let pEnvA = Policy.buildEnvironment(marker, original: request, managed: true, options: xlateOpt,
+                                                engineRoot: engineDir.path, dataRootMode: portableA)
+            let pEnvB = Policy.buildEnvironment(marker, original: request, managed: true, options: xlateOpt,
+                                                engineRoot: engineDir.path, dataRootMode: portableB)
+            let cEnv = Policy.buildEnvironment(marker, original: request, managed: true, options: xlateOpt,
+                                               engineRoot: engineDir.path, dataRootMode: customMode)
+            check("Local, portable, and custom modes stay strictly isolated for shared xlate",
+                  pEnvA[Policy.xlateRoot] != nil && pEnvB[Policy.xlateRoot] != nil &&
+                  pEnvA[Policy.xlateRoot] != xlateEnv[Policy.xlateRoot] &&
+                  pEnvA[Policy.xlateRoot] != pEnvB[Policy.xlateRoot] &&
+                  cEnv == marker)
+            check("Invalid xlate byte limits disable shared xlate cleanly",
+                  Policy.buildEnvironment(marker, original: request, managed: true,
+                                          options: [Policy.xlateOptIn: "1", Policy.xlateUserLimit: "0"],
+                                          engineRoot: engineDir.path, dataRootMode: standardMode) == marker &&
+                  Policy.buildEnvironment(marker, original: request, managed: true,
+                                          options: [Policy.xlateOptIn: "1", Policy.xlateUserLimit: "4194304",
+                                                    Policy.xlatePerGameUserLimit: "8388608"],
+                                          engineRoot: engineDir.path, dataRootMode: standardMode) == marker)
+        }
     }
 }

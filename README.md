@@ -16,9 +16,9 @@ This repository does **not** include games, encryption keys, firmware, or save d
 
 Support / Поддержать: [Boosty](https://boosty.to/nativetactics)
 
-### Current build: [v0.4.37](https://github.com/nativetactics/native-tactics/releases/latest)
+### Current build: [v0.4.38](https://github.com/nativetactics/native-tactics/releases/latest)
 
-**What changed in 0.4.37.** A game opened from Finder now uses the same library data folder as a launch from Native Tactics. Choosing a folder in Library & Portable Mode writes a portable marker, and a rebuilt game can keep saves, cheats and album screenshots on that folder. The pre-launch window can also pick a data folder. If that folder is on a disconnected external drive, the launcher shows a warning instead of writing to Application Support. Rebuild existing games after updating the engine. The bundled engine is [nxnative bd596f296](https://github.com/seedds/nxnative/commit/bd596f296d0e14f0d049ca520ad1ff7d3961464e) with 259 patches.
+**What changed in 0.4.38.** Updated the bundled engine to [nxnative 39a9369e0](https://github.com/seedds/nxnative/commit/39a9369e004a684dd31ed1a4c92b9d228c224e8e) with 267 patches and a rebuilt universal `dmsh_xlate` shader translator. Added intermediate shader translation caching with a shared SSD quota, prepared-tree reuse across engine updates, pre-build storage capacity checks, clearer managed-storage and diagnostic reports, hardened `rclone` transfers, and GPU pool annotations for faulting addresses in crash logs. Rebuild existing games after updating the engine to apply runtime and shader-chain improvements.
 
 **Engine updates.** Open **Settings → Engines** to check for [signed engine kits](docs/engine-kits.md). A kit includes nxnative, our patches and the matching shader translator. You can switch back to the previous engine. Installed games keep their current runtime until you update each game in the library.
 

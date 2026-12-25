@@ -202,6 +202,12 @@ enum CloudGate {
     /// `dirFD` never share a directory stream offset or observe premature EOF.
     /// Rejects symlinks, FIFOs, sockets, and devices immediately so only regular files and directories exist in the tree.
     static func listDirFD(_ dirFD: Int32) throws -> [(name: String, type: mode_t, st: stat)] {
+        try enumerateEntries(dirFD, forDiscard: false)
+    }
+
+    // Only the owner of an abandoned, identity-pinned import scratch may unlink
+    // a symlink as a leaf. Normal validation and cloud paths still reject it.
+    private static func enumerateEntries(_ dirFD: Int32, forDiscard: Bool) throws -> [(name: String, type: mode_t, st: stat)] {
         var origSt = stat()
         guard fstat(dirFD, &origSt) == 0, origSt.st_mode & S_IFMT == S_IFDIR else { throw CloudError.unavailable }
         let scanFD = openat(dirFD, ".", O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
@@ -228,7 +234,7 @@ enum CloudGate {
                 throw (errno == ENOENT ? CloudError.changed : CloudError.unavailable)
             }
             let ftype = st.st_mode & S_IFMT
-            guard ftype == S_IFDIR || ftype == S_IFREG else { throw CloudError.invalid }
+            guard ftype == S_IFDIR || ftype == S_IFREG || (forDiscard && ftype == S_IFLNK) else { throw CloudError.invalid }
             out.append((name, ftype, st))
         }
         return out.sorted { $0.0 < $1.0 }
@@ -452,6 +458,16 @@ enum CloudGate {
     /// through that pinned FD and re-checking `fstatat` while `dirFD` is still pinned before `AT_REMOVEDIR`.
     /// Returns `false` without deleting anything if `name` no longer refers to `expectedIdentity`.
     static func removeTreeMatchingIdentity(parentFD: Int32, name: String, expectedIdentity: RootIdentity) throws -> Bool {
+        try removePinnedTree(parentFD: parentFD, name: name, expectedIdentity: expectedIdentity, discard: false)
+    }
+
+    static func discardBackupScratch(parentFD: Int32, name: String, identity: RootIdentity) throws {
+        guard name.hasPrefix(".nt-save-copy-"), name.hasSuffix(".work") else { throw CloudError.invalid }
+        guard try removePinnedTree(parentFD: parentFD, name: name, expectedIdentity: identity, discard: true)
+        else { throw CloudError.changed }
+    }
+
+    private static func removePinnedTree(parentFD: Int32, name: String, expectedIdentity: RootIdentity, discard: Bool) throws -> Bool {
         guard !name.isEmpty, name != ".", name != "..", !name.contains("/") else { throw CloudError.invalid }
         let dirFD = openat(parentFD, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
         if dirFD < 0 {
@@ -464,7 +480,21 @@ enum CloudGate {
               st.st_dev == expectedIdentity.dev, st.st_ino == expectedIdentity.ino else {
             return false
         }
-        try removeChildrenFD(dirFD)
+        if discard {
+            for item in try enumerateEntries(dirFD, forDiscard: true) {
+                guard item.st.st_dev == st.st_dev else { throw CloudError.changed }
+                if item.type == S_IFDIR {
+                    let child = RootIdentity(dev: item.st.st_dev, ino: item.st.st_ino)
+                    guard try removePinnedTree(parentFD: dirFD, name: item.name, expectedIdentity: child, discard: true)
+                    else { throw CloudError.changed }
+                } else {
+                    // unlinkat with zero flags removes the link itself, never its target.
+                    guard unlinkat(dirFD, item.name, 0) == 0 || errno == ENOENT else { throw CloudError.invalid }
+                }
+            }
+        } else {
+            try removeChildrenFD(dirFD)
+        }
         var checkSt = stat()
         guard fstatat(parentFD, name, &checkSt, AT_SYMLINK_NOFOLLOW) == 0,
               checkSt.st_mode & S_IFMT == S_IFDIR,

@@ -6,8 +6,8 @@
       "new": "host / 'romfs_image.h', host / 'romfs_identity.h', host / 'input_map.h'"
     },
     {
-      "old": "    info = info_plist(a, minos, icon)",
-      "new": "    info = info_plist(a, minos, icon)\n    if romfs.is_file():\n        import romfs_image\n        info['DMRomfsIdentity'] = romfs_image.identity(romfs, a.title_id.upper(), a.version or '')"
+      "old": "        info = info_plist(a, minos, icon)",
+      "new": "        info = info_plist(a, minos, icon)\n        if romfs.is_file():\n            import romfs_image\n            info['DMRomfsIdentity'] = romfs_image.identity(romfs, a.title_id.upper(), a.version or '')"
     }
   ],
   "description": "Mac packed image diagnostics: validate the structure before comparing the packaged version and size/index fingerprint. Legacy builds without an identity keep their previous checks.",

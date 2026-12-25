@@ -32,6 +32,7 @@ loose = out/'b-TEST'
 assert not image.exists() and not loose.exists()
 out.mkdir(parents=True, exist_ok=True)
 XLATE, w, NJ = os.environ['XLATE'], os.environ['WORK'], 1
+XLATE_CACHE = None
 cache_hits = set()
 jobs, c1s, xerr, loc = {}, {}, {}, {'a':[0]}
 def job_for(*args): return {}, 0

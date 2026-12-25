@@ -891,8 +891,8 @@ static void nt_lego_camera_post_load(void) {
     const char *route = getenv("DM_LEGO_ROUTE_PROBE");
     const bool mouse = opt && !strcmp(opt, "1");
     const bool keyboard = nt_lego_pc_keys_enabled(DM_GAME_ID, getenv("DM_LEGO_PC_KEYS"));
-    if ((!mouse && !keyboard) || strcmp(DM_GAME_ID, NT_LEGO_PS_TITLE) ||
-        strcmp(dm_main_build(), NT_LEGO_PS_BUILD)) return;
+    if ((!mouse && !keyboard)) return;
+    if (strcmp(DM_GAME_ID, NT_LEGO_PS_TITLE) || strcmp(dm_main_build(), NT_LEGO_PS_BUILD)) return;
     for (int i = 0; i < g_nmod; ++i) {
         const module_t *module = &g_mod[i];
         if (strcmp(module->name, "main")) continue;

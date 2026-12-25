@@ -57,6 +57,26 @@
     {
       "old": "- (void)rightMouseUp:(NSEvent *)e {",
       "new": "- (void)rightMouseUp:(NSEvent *)e {\n    if (g_mouse_down == 2) { g_mouse_down = 0; dm_touch_set(NULL, 0); return; }"
+    },
+    {
+      "old": "- (BOOL)touchPoint:(NSEvent *)e into:(dm_touch *)t {\n    NSPoint p = [self convertPoint:e.locationInWindow fromView:nil]; NSSize b = self.bounds.size;\n    double w = b.width, h = b.height;\n    if (w <= 0 || h <= 0) return NO;\n    double a = g_picture_aspect;   // the centered picture the present fits into the view (16:9, or a sized vi::CreateLayer's shape)\n    if (w / h > a) w = h * a; else h = w / a;\n    double x0 = (b.width - w) / 2, y0 = (b.height - h) / 2;\n    *t = (dm_touch){0, (float)fmin(fmax((p.x - x0) / w, 0), 0.999), (float)fmin(fmax(1 - (p.y - y0) / h, 0), 0.999)};   // The AppKit view origin is at bottom left, the touchscreen origin is at top left\n    return YES;\n}",
+      "new": "- (BOOL)touchPoint:(NSEvent *)e into:(dm_touch *)t {\n    double u, v;\n    if (!nt_front_pointer_uv(self, e, g_picture_aspect, &u, &v) ||\n        u < 0 || u > 1 || v < 0 || v > 1) return NO;\n    *t = (dm_touch){0, (float)fmin(u, 0.999), (float)fmin(v, 0.999)};\n    return YES;\n}"
+    },
+    {
+      "old": "- (void)magnifyWithEvent:(NSEvent *)e {\n    if (!g_in.kbd_on) return;\n    if (e.phase == NSEventPhaseBegan) {\n        if (g_mouse_down || ![self touchPoint:e into:&g_pinch_centre]) return;\n        g_pinch_scale = 1; g_mouse_down = 3;\n    }\n    if (g_mouse_down != 3) return;\n    if (e.phase == NSEventPhaseEnded || e.phase == NSEventPhaseCancelled) { g_mouse_down = 0; dm_touch_set(NULL, 0); return; }\n",
+      "new": "- (void)magnifyWithEvent:(NSEvent *)e {\n    // The local game adapters own their own pointer events. In particular\n    // LEGO PDA interprets a second finger as release of a single tap.\n    if (g_mouse_down && g_mouse_down != 3) return;\n    if (e.phase == NSEventPhaseEnded || e.phase == NSEventPhaseCancelled ||\n        ![self nt_touch_allowed:e] || !isfinite(e.magnification) ||\n        nt_lego_pda_enabled() || nt_lego_camera_mouse_enabled() ||\n        nt_xcom_mouse_enabled() || nt_mario_mouse_mode() || nt_sb_kbm_active() ||\n        nt_sw2_jmouse_active() || g_mouse_look_enabled || nt_rdr_mouse_active() ||\n        nt_rdr_ui_mouse_active() || nt_rdr_wheel_map_active() || nt_rdr_pc_keys_active()) {\n        if (g_mouse_down == 3) { g_mouse_down = 0; dm_touch_set(NULL, 0); }\n        return;\n    }\n    if (e.phase == NSEventPhaseBegan) {\n        if (g_mouse_down || ![self touchPoint:e into:&g_pinch_centre]) return;\n        g_pinch_scale = 1; g_mouse_down = 3;\n    }\n    if (g_mouse_down != 3) return;\n"
+    },
+    {
+      "old": "if (!nt_lego_pda_enabled()) return NO;\n    const NSEventType type = e.type;",
+      "new": "if (!nt_lego_pda_enabled()) return NO;\n    if (g_mouse_down && g_mouse_down != 1) return YES;\n    const NSEventType type = e.type;"
+    },
+    {
+      "old": "if (nt_lego_pda_enabled() && e.type == NSEventTypeLeftMouseUp && g_mouse_down) {",
+      "new": "if (nt_lego_pda_enabled() && e.type == NSEventTypeLeftMouseUp && g_mouse_down == 1) {"
+    },
+    {
+      "old": "if (g_mouse_down && nt_lego_pda_enabled()) {",
+      "new": "if (g_mouse_down == 1 && nt_lego_pda_enabled()) {"
     }
   ]
 }

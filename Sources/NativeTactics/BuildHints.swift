@@ -219,6 +219,7 @@ enum BuildHints {
     static func publish(staging: String, final outApp: String,
                         mount: BuildMount? = nil,
                         volume: (URL) -> NSObject? = volumeID,
+                        space: (URL) -> UInt64? = { BuildCapacity.available($0) },
                         warning: (String) -> Void = { fputs($0 + "\n", stderr) },
                         verifyCopy: (String) throws -> Void) -> String? {
         let fm = FileManager.default
@@ -226,6 +227,8 @@ enum BuildHints {
             return L.t("Staging app missing after a successful engine exit: \(staging)",
                        "После успешного выхода движка нет staging-приложения: \(staging)")
         }
+        do { try BuildFilePlan.requirePublish(staging: staging, final: outApp) }
+        catch { return error.localizedDescription }
         let stagingURL = URL(fileURLWithPath: staging)
         let outURL = URL(fileURLWithPath: outApp)
         let outParent = outURL.deletingLastPathComponent()
@@ -254,6 +257,8 @@ enum BuildHints {
                 defer { close(parent) }
                 let name = outURL.lastPathComponent
                 let previous = replacing ? try DirectoryID(parent, name) : nil
+                try BuildCapacity.checkCopy(stagingURL, target: outParent, space: space, warning: warning)
+                try destination?.recheck()
                 let temp = outParent.appendingPathComponent(".nt-copy-\(UUID().uuidString).noindex", isDirectory: true)
                 let leaf = temp.lastPathComponent
                 guard mkdirat(parent, leaf, 0o700) == 0 else {
@@ -269,6 +274,7 @@ enum BuildHints {
                 // A failed copy may leave an unverified child. Only remove a known directory.
                 // After a swap only the former destination may be removed. Leave any other entries alone.
                 var cleanupID: DirectoryID?
+                var rootFD: Int32 = -1
                 var installed = false
                 func cleanup() -> Bool {
                     guard ownsFolder() else { return false }
@@ -285,17 +291,38 @@ enum BuildHints {
                 }
                 defer {
                     if !cleanup() { warnAbout(temp.path) }
+                    if rootFD >= 0 { close(rootFD) }
                     if folder >= 0 { close(folder) }
                 }
                 let changed = BuildError.message(L.t("The app or its folder changed during copying. Installation stopped.",
                                                      "Во время копирования приложение или его папка изменились. Установка остановлена."))
                 guard ownsFolder() else { throw changed }
                 let copy = temp.appendingPathComponent(name, isDirectory: true)
-                try fm.copyItem(at: stagingURL, to: copy)
-                guard ownsFolder() else { throw changed }
-                let candidate = try DirectoryID(folder, name)
+                // Pin an empty, private root before the first byte is copied.
+                // A failed copy can leave gigabytes even when verifyCopy never ran.
+                guard mkdirat(folder, name, 0o700) == 0 else {
+                    throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+                }
+                rootFD = openat(folder, name, O_DIRECTORY | O_NOFOLLOW | O_RDONLY | O_CLOEXEC)
+                guard rootFD >= 0 else { throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
+                let candidate = try DirectoryID(rootFD, ".")
+                func copyStillOwned() -> Bool {
+                    ownsFolder() && (try? DirectoryID(folder, name)) == candidate &&
+                    (try? DirectoryID(AT_FDCWD, copy.path)) == candidate
+                }
+                guard copyStillOwned() else { throw changed }
                 cleanupID = candidate
+                guard (try? DirectoryID(AT_FDCWD, staging)) == original else { throw changed }
+                // With a trailing slash copyfile(3) fills our existing directory.
+                // Copy extended attributes, links and sparse data without following links.
+                let options = copyfile_flags_t(COPYFILE_ALL | COPYFILE_RECURSIVE | COPYFILE_NOFOLLOW | COPYFILE_DATA_SPARSE)
+                guard copyfile(staging + "/", copy.path, nil, options) == 0 else {
+                    let code = errno
+                    throw NSError(domain: NSPOSIXErrorDomain, code: Int(code))
+                }
+                guard copyStillOwned() else { throw changed }
                 try verifyCopy(copy.path)
+                try BuildFilePlan.requirePublish(staging: staging, final: outApp)
                 try destination?.recheck()
                 guard ownsFolder(), (try? DirectoryID(AT_FDCWD, staging)) == original,
                       try DirectoryID(folder, name) == candidate,

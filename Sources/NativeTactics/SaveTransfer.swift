@@ -51,6 +51,7 @@ enum SaveTransfer {
         case tooLarge
         case archiveFailed
         case gameRunning
+        case backupUnverified
         case rollbackFailed(String)
 
         var errorDescription: String? {
@@ -69,6 +70,9 @@ enum SaveTransfer {
                 return L.t("Could not pack or unpack the save archive.", "Не удалось упаковать или распаковать архив сохранения.")
             case .gameRunning:
                 return L.t("Close the game before importing a save.", "Закройте игру перед импортом сохранения.")
+            case .backupUnverified:
+                return L.t("Could not verify the backup of the current save. Import stopped.",
+                           "Не удалось проверить резервную копию текущего сохранения. Импорт остановлен.")
             case .rollbackFailed(let path):
                 return L.t("Could not roll back save import. Recovery files are in \(path).",
                            "Не удалось откатить импорт сохранения. Файлы для восстановления находятся в \(path).")
@@ -149,6 +153,7 @@ enum SaveTransfer {
 
     static func importSave(from sourceURL: URL, into saveDir: URL, entry: LibraryEntry? = nil,
                            byteLimit: Int64 = maxBytes, validatePaths: (([String]) throws -> Void)? = nil,
+                           beforeBackupCheck: (() throws -> Void)? = nil,
                            beforePublish: (() throws -> Void)? = nil) throws -> (importedFiles: Int, backupURL: URL?) {
         func checkGameStopped() throws {
             if CloudSync.running { throw TransferError.gameRunning }
@@ -211,13 +216,13 @@ enum SaveTransfer {
             let hasWorkDirectory = saveName == "save" || entry.map(GameDataPaths.engine(of:)) == .nxnative
             let workName = hasWorkDirectory ? saveName + ".work" : nil
             return try replaceSave(at: saveDir, with: cleanDir, workName: workName, checkGameStopped: checkGameStopped,
-                                   beforePublish: beforePublish)
+                                   beforeBackupCheck: beforeBackupCheck, beforePublish: beforePublish)
         }
         return (collected.count, backupURL)
     }
 
     private static func replaceSave(at saveDir: URL, with cleanDir: URL, workName: String?, checkGameStopped: () throws -> Void,
-                                    beforePublish: (() throws -> Void)?) throws -> URL? {
+                                    beforeBackupCheck: (() throws -> Void)?, beforePublish: (() throws -> Void)?) throws -> URL? {
         let parent = saveDir.deletingLastPathComponent()
         try CloudGate.noLinks(parent)
         try fm.createDirectory(at: parent, withIntermediateDirectories: true)
@@ -239,23 +244,6 @@ enum SaveTransfer {
         let saveName = saveDir.lastPathComponent
         let saveIdentity = try directoryIdentity(saveName)
         let workIdentity = try workName.flatMap(directoryIdentity)
-        var backupURL: URL? = nil
-        if saveIdentity != nil, try !collectRegularFiles(in: saveDir, forBackup: true).isEmpty {
-            let df = backupDateFormatter()
-            let backupsParent = parent.appendingPathComponent("save-backups", isDirectory: true)
-            try CloudGate.noLinks(backupsParent)
-            try fm.createDirectory(at: backupsParent, withIntermediateDirectories: true)
-            let suffix = UUID().uuidString.prefix(6).lowercased()
-            let dstBackup = backupsParent.appendingPathComponent("before-import-\(df.string(from: Date()))-\(suffix)-\(backupTag(saveDir))", isDirectory: true)
-            do {
-                try fm.copyItem(at: saveDir, to: dstBackup)
-            } catch {
-                try? fm.removeItem(at: dstBackup)
-                throw error
-            }
-            backupURL = dstBackup
-        }
-
         // Stage on the save volume so all publication and rollback operations are renames.
         let stageName = ".nt-save-import-\(UUID().uuidString).work"
         let stage = parent.appendingPathComponent(stageName, isDirectory: true)
@@ -264,6 +252,43 @@ enum SaveTransfer {
         defer { if !retainStage { try? CloudGate.removeTreeRelative(parentFD: parentFD, name: stageName) } }
         let stageFD = try CloudGate.openDirRelative(rootFD: parentFD, components: [stageName])
         defer { close(stageFD) }
+        var backupURL: URL? = nil
+        // A recovery volume can differ from the live slot. Only rename *within*
+        // each volume and expose the final backup name after byte verification.
+        let backupsParent = parent.appendingPathComponent("save-backups", isDirectory: true)
+        let scratchName = ".nt-save-copy-\(UUID().uuidString).work"
+        let scratch = backupsParent.appendingPathComponent(scratchName, isDirectory: true)
+        let stagedBackup = scratch.appendingPathComponent("prior", isDirectory: true)
+        var backups: Int32 = -1
+        var scratchFD: Int32 = -1
+        var scratchIdentity: RootIdentity?
+        var backupParentIdentity: RootIdentity?
+        var backupIdentity: RootIdentity?
+        defer {
+            if let scratchIdentity {
+                try? CloudGate.discardBackupScratch(parentFD: backups, name: scratchName, identity: scratchIdentity)
+            }
+            if scratchFD >= 0 { close(scratchFD) }
+            if backups >= 0 { close(backups) }
+        }
+        if saveIdentity != nil, try !collectRegularFiles(in: saveDir, forBackup: true).isEmpty {
+            try CloudGate.noLinks(backupsParent)
+            backups = try CloudGate.openDirRelative(rootFD: parentFD, components: ["save-backups"], create: true)
+            let rootID = try RootIdentity.ofFD(backups)
+            try CloudGate.verifyRootFD(backups, url: backupsParent, expected: rootID)
+            backupParentIdentity = rootID
+            guard mkdirat(backups, scratchName, 0o700) == 0 else { throw posixError() }
+            scratchFD = try CloudGate.openDirRelative(rootFD: backups, components: [scratchName])
+            let owned = try RootIdentity.ofFD(scratchFD)
+            scratchIdentity = owned
+            try CloudGate.verifyRootFD(scratchFD, url: scratch, expected: owned)
+            try fm.copyItem(at: saveDir, to: stagedBackup)
+            backupIdentity = try RootIdentity.of(stagedBackup)
+            let df = backupDateFormatter()
+            let suffix = UUID().uuidString.prefix(6).lowercased()
+            backupURL = backupsParent.appendingPathComponent("before-import-\(df.string(from: Date()))-\(suffix)-\(backupTag(saveDir))", isDirectory: true)
+        }
+
         try fm.copyItem(at: cleanDir, to: stage.appendingPathComponent("clean"))
 
         try checkGameStopped()
@@ -275,9 +300,38 @@ enum SaveTransfer {
             }
         }
         do {
+            try beforeBackupCheck?()   // fault injection only, never the final account check
+            try checkGameStopped()
+            if let saveIdentity {
+                do {
+                    if let backupURL, let backupIdentity, let backupParentIdentity, let scratchIdentity {
+                        let source = try CloudGate.openDirRelative(rootFD: parentFD, components: [saveName])
+                        defer { close(source) }
+                        let backup = try CloudGate.openDirRelative(rootFD: scratchFD, components: ["prior"])
+                        defer { close(backup) }
+                        guard try RootIdentity.ofFD(source) == saveIdentity,
+                              try RootIdentity.ofFD(backup) == backupIdentity else { throw CloudError.changed }
+                        try verifyBackupTree(source, backup)
+                        try CloudGate.verifyRootFD(backup, url: stagedBackup, expected: backupIdentity)
+                        try CloudGate.verifyRootFD(backups, url: backupsParent, expected: backupParentIdentity)
+                        try CloudGate.verifyRootFD(scratchFD, url: scratch, expected: scratchIdentity)
+                        guard renameatx_np(scratchFD, "prior", backups, backupURL.lastPathComponent, UInt32(RENAME_EXCL)) == 0
+                        else { throw posixError() }
+                        try CloudGate.noLinks(backupURL)
+                        try CloudGate.verifyRootFD(backup, url: backupURL, expected: backupIdentity)
+                    } else {
+                        // An initially empty slot must not gain unprotected files before the swap.
+                        guard backupURL == nil, backupIdentity == nil, backupParentIdentity == nil, scratchIdentity == nil,
+                              try collectRegularFiles(in: saveDir, forBackup: true).isEmpty else { throw CloudError.changed }
+                    }
+                } catch { throw TransferError.backupUnverified }
+            }
+            // Validate the active user after the (potentially long) byte comparison.
+            // A valid backup remains available even when the caller rejects the new slot.
             try beforePublish?()
             try checkGameStopped()
-            guard try directoryIdentity(saveName) == saveIdentity,
+            guard try RootIdentity.of(parent) == parentIdentity,
+                  try directoryIdentity(saveName) == saveIdentity,
                   try workName.flatMap(directoryIdentity) == nil else { throw CloudError.changed }
             let flags = UInt32(saveIdentity == nil ? RENAME_EXCL : RENAME_SWAP)
             guard renameatx_np(stageFD, "clean", parentFD, saveName, flags) == 0 else { throw posixError() }
@@ -290,6 +344,71 @@ enum SaveTransfer {
             throw error
         }
         return backupURL
+    }
+
+    // Both roots are pinned. Check every entry, including hidden files and empty directories.
+    // Use the size of the existing save, independent of the importer's size budget.
+    private static func verifyBackupTree(_ source: Int32, _ backup: Int32) throws {
+        func check(_ fd: Int32, _ expected: stat) throws {
+            var actual = stat()
+            guard fstat(fd, &actual) == 0, actual.st_dev == expected.st_dev, actual.st_ino == expected.st_ino,
+                  actual.st_mode == expected.st_mode, actual.st_size == expected.st_size,
+                  actual.st_mtimespec.tv_sec == expected.st_mtimespec.tv_sec,
+                  actual.st_mtimespec.tv_nsec == expected.st_mtimespec.tv_nsec,
+                  actual.st_ctimespec.tv_sec == expected.st_ctimespec.tv_sec,
+                  actual.st_ctimespec.tv_nsec == expected.st_ctimespec.tv_nsec else { throw CloudError.changed }
+        }
+        func fill(_ fd: Int32, _ bytes: inout [UInt8], _ count: Int) throws {
+            try bytes.withUnsafeMutableBytes { raw in
+                var offset = 0
+                while offset < count {
+                    let n = Darwin.read(fd, raw.baseAddress!.advanced(by: offset), count - offset)
+                    if n < 0 && errno == EINTR { continue }
+                    guard n > 0 else { throw CloudError.changed }
+                    offset += n
+                }
+            }
+        }
+        var left = [UInt8](repeating: 0, count: ioChunk)
+        var right = left
+        func compare(_ original: Int32, _ copy: Int32) throws {
+            var old = stat(), saved = stat()
+            guard fstat(original, &old) == 0, fstat(copy, &saved) == 0 else { throw CloudError.changed }
+            let files = try CloudGate.listDirFD(original)
+            let copies = try CloudGate.listDirFD(copy)
+            guard files.count == copies.count else { throw CloudError.changed }
+            for (a, b) in zip(files, copies) {
+                guard a.name.utf8.elementsEqual(b.name.utf8), a.type == b.type else { throw CloudError.changed }
+                let flags = O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW | (a.type == S_IFDIR ? O_DIRECTORY : 0)
+                let l = openat(original, a.name, flags)
+                guard l >= 0 else { throw CloudError.changed }
+                defer { close(l) }
+                let r = openat(copy, b.name, flags)
+                guard r >= 0 else { throw CloudError.changed }
+                defer { close(r) }
+                try check(l, a.st)
+                try check(r, b.st)
+                if a.type == S_IFDIR {
+                    try compare(l, r)
+                } else {
+                    guard a.type == S_IFREG, a.st.st_size >= 0, a.st.st_size == b.st.st_size,
+                          b.st.st_nlink == 1 else { throw CloudError.changed }
+                    var remaining = a.st.st_size
+                    while remaining > 0 {
+                        let n = Int(min(off_t(ioChunk), remaining))
+                        try fill(l, &left, n)
+                        try fill(r, &right, n)
+                        guard left.prefix(n).elementsEqual(right.prefix(n)) else { throw CloudError.changed }
+                        remaining -= off_t(n)
+                    }
+                }
+                try check(l, a.st)
+                try check(r, b.st)
+            }
+            try check(original, old)
+            try check(copy, saved)
+        }
+        try compare(source, backup)
     }
 
     private static func posixError() -> NSError {

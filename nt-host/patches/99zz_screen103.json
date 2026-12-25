@@ -59,8 +59,8 @@
           "new": "    g_snap[k].gen_ok = 0; g_snap[k].surface = atomic_load(&g_fg_surface);"
         },
         {
-          "old": "? g_fence : 0, 0, NULL, flags};",
-          "new": "? g_fence : 0, 0, NULL, flags, ss ? g_snap[slot].surface : 0};"
+          "old": "? g_fence : 0, !ss && !ev_val && on_sub_thread() ? g_q2_wait_seq : 0, 0, NULL, flags};",
+          "new": "? g_fence : 0, !ss && !ev_val && on_sub_thread() ? g_q2_wait_seq : 0, 0, NULL, flags, ss ? g_snap[slot].surface : 0};"
         }
       ]
     },

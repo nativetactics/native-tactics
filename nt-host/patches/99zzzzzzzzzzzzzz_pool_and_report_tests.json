@@ -1,0 +1,33 @@
+{
+  "file": "dm/gfx/tests/t_pool_chunks.m",
+  "replacements": [
+    {
+      "old": "        rt = rd; rt.has_layout = 0; rt.serial = 99803; rt.mem = mem + 120 * MB; rt.off = 120 * MB; rt.d.flags = NVN_TEXTURE_FLAGS_COMPRESSIBLE;\n        mtl_reg_tex(301, &rd, NULL); mtl_reg_tex(302, &un, NULL); mtl_reg_tex(303, &rt, NULL);\n        // Past the budget, so the walk makes none of them\n",
+      "new": "        rt = rd; rt.has_layout = 0; rt.serial = 99803; rt.mem = mem + 120 * MB; rt.off = 120 * MB; rt.d.flags = NVN_TEXTURE_FLAGS_COMPRESSIBLE;\n        // A render target with no contents. Unlike rd, there is no supplied texture layout.\n        rt.has_layout = 0;\n        tex_t supplied = rt; supplied.serial = 99805; supplied.mem = mem + 160 * MB;\n        supplied.off = 160 * MB; supplied.has_layout = 1;\n        memset(mem + supplied.off, 0x6d, 16 * MB);\n        CHECK(\"one uninitialized target and one with storage\", !tex_from_storage(&rt) && tex_from_storage(&supplied));\n        mtl_reg_tex(301, &rd, NULL); mtl_reg_tex(302, &un, NULL); mtl_reg_tex(303, &rt, NULL);\n        mtl_reg_tex(305, &supplied, NULL);\n        // Past the budget, so the walk makes none of them\n"
+    },
+    {
+      "old": "        CHECK(\"unread textures are not made: a stand-in, and the dummy for a render target no pass has written\", UNREAD(e, 301) && UNREAD(e, 302) && e[303] == dummy && !g_treg[303].stand);\n        uint64_t was = e[301];   // its stand-in, or the dummy\n        os_unfair_lock_unlock(&g_rmu); finish();\n        ((uint32_t *)g_seen_buf.contents)[301 / 32] |= 1u << (301 % 32) | 1u << (303 % 32);\n        mtl_sub_begin(); os_unfair_lock_lock(&g_rmu);\n",
+      "new": "        CHECK(\"unread textures are not made: a stand-in, and the dummy for a render target no pass has written\", UNREAD(e, 301) && UNREAD(e, 302) && e[303] == dummy && !g_treg[303].stand);\n        CHECK(\"the supplied compressible texture is pending until requested\", UNREAD(e, 305));\n        uint64_t prior305 = e[305];\n        uint64_t was = e[301];   // its stand-in, or the dummy\n        os_unfair_lock_unlock(&g_rmu); finish();\n        ((uint32_t *)g_seen_buf.contents)[301 / 32] |= 1u << (301 % 32) | 1u << (303 % 32) | 1u << (305 % 32);\n        mtl_sub_begin(); os_unfair_lock_lock(&g_rmu);\n"
+    },
+    {
+      "old": "        CHECK(\"a read render target no pass wrote stays the dummy\", e2[303] == dummy);\n        os_unfair_lock_unlock(&g_rmu); finish();\n        // Another texture in a read ID keeps the ID's mark, so the next walk makes the replacement; an emptied ID is cleared, and an ID given its first texture has not been read\n",
+      "new": "        CHECK(\"a read render target no pass wrote stays the dummy\", e2[303] == dummy);\n        CHECK(\"the supplied target materializes without a draw pass\", g_treg[305].view && e2[305] == g_treg[305].view_rid && e2[305] != dummy);\n        CHECK(\"the original table is immutable for both targets\", e[303] == dummy && e[305] == prior305);\n        id<MTLTexture> suppliedView = (__bridge id<MTLTexture>)g_treg[305].view;\n        os_unfair_lock_unlock(&g_rmu); finish();\n        if (suppliedView) {\n            id<MTLBuffer> dst = [g_dev newBufferWithLength:256 options:MTLResourceStorageModeShared];\n            id<MTLCommandBuffer> copy = q_cb();\n            id<MTLBlitCommandEncoder> blit = [copy blitCommandEncoder];\n            [blit copyFromTexture:suppliedView sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(16, 23, 0)\n                   sourceSize:MTLSizeMake(1, 1, 1) toBuffer:dst destinationOffset:0 destinationBytesPerRow:256 destinationBytesPerImage:256];\n            [blit endEncoding]; [copy commit]; [copy waitUntilCompleted];\n            CHECK(\"known RGBA texel in the supplied texture\", copy.status == MTLCommandBufferStatusCompleted && *(uint32_t *)dst.contents == 0x6d6d6d6dU);\n        }\n        mtl_reg_tex(305, NULL, NULL); mtl_tex_release(&supplied);\n        // Another texture in a read ID keeps the ID's mark, so the next walk makes the replacement; an emptied ID is cleared, and an ID given its first texture has not been read\n"
+    }
+  ],
+  "description": "Keep a missing render target distinct from a texture supplied with a layout. Check deferred inline reports alongside the saturated uniform page filter.",
+  "additional_files": [
+    {
+      "file": "dm/gfx/tests/t_ubd_pf.m",
+      "replacements": [
+        {
+          "old": "\n    uint64_t f1 = mtl_sub_commit();\n",
+          "new": "\n    // A report must still be ordered between two normal updates when the page filter is full.\n    const uint64_t report = base + SIZE + 4096;\n    const uint64_t report2 = report + 32;\n    CHECK(g_ubd_pf_full, \"NT report starts with a saturated filter\");\n    const uint64_t prior = 0xeeeeeeeeeeeeeeeeull, last=0x456789ab;\n    int seen=0;\n    mtl_sub_update(&prior,report,8);\n    mtl_sub_report_value(report,0x76543210u);\n    mtl_sub_report_value(report2,0x11111111u);\n    for (int e=0;e<g_npend;++e)\n        if (g_pend_kind[e]==PEND_REPORT && (g_pend_lo[e]==report || g_pend_lo[e]==report2)) ++seen;\n    CHECK(seen==2, \"NT both deferred counter payloads recorded\");\n    CHECK(ubd_hits(report,report+8) && ubd_hits(report2,report2+8), \"NT filter sees both reports\");\n    mtl_sub_update(&last,report2,8);\n    uint64_t f1 = mtl_sub_commit();\n"
+        },
+        {
+          "old": "\n    // Verify landed bytes in pool memory\n",
+          "new": "\n    uint64_t got1,got2;\n    memcpy(&got1,(void *)(uintptr_t)report,8);\n    memcpy(&got2,(void *)(uintptr_t)report2,8);\n    CHECK(got1==0x76543210u, \"NT report overwrites earlier update\");\n    CHECK(got2==last, \"NT update overwrites earlier report\");\n    CHECK(mem[SIZE+4095]==0xa5 && mem[SIZE+4096+16]==0xa5 && mem[SIZE+4096+48]==0xa5, \"NT neighbors intact\");\n    // Verify landed bytes in pool memory\n"
+        }
+      ]
+    }
+  ]
+}

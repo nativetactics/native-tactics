@@ -1430,7 +1430,7 @@
       }
     },
     "Checking build Python…": {
-      "comment": "EngineInstallerView.swift",
+      "comment": "BuildProgressDetails.swift, EngineInstallerView.swift",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -1442,6 +1442,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Проверяем Python для сборки…"
+          }
+        }
+      }
+    },
+    "Checking build folders": {
+      "comment": "BuildProgressDetails.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking build folders"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверка папок сборки"
           }
         }
       }
@@ -2755,6 +2772,23 @@
         }
       }
     },
+    "Copy failed. Retry": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy failed. Retry"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Журнал не скопирован. Повторить"
+          }
+        }
+      }
+    },
     "Copy log": {
       "comment": "Views.swift",
       "localizations": {
@@ -2768,6 +2802,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Копировать журнал"
+          }
+        }
+      }
+    },
+    "Copying log…": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copying log…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Копирование журнала…"
           }
         }
       }
@@ -2921,6 +2972,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Безопасно очистить временную папку не удалось."
+          }
+        }
+      }
+    },
+    "Could not stop rclone. Wait for it to exit before retrying.": {
+      "comment": "RcloneCloudBackend.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not stop rclone. Wait for it to exit before retrying."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось остановить rclone. Дождитесь его завершения перед повторной передачей."
+          }
+        }
+      }
+    },
+    "Could not verify the backup of the current save. Import stopped.": {
+      "comment": "SaveTransfer.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not verify the backup of the current save. Import stopped."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось проверить резервную копию текущего сохранения. Импорт остановлен."
           }
         }
       }
@@ -3657,7 +3742,7 @@
       }
     },
     "Engine": {
-      "comment": "Views.swift",
+      "comment": "BuildProgressDetails.swift, Views.swift",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -5611,6 +5696,23 @@
         }
       }
     },
+    "Log copied": {
+      "comment": "Views.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Log copied"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Журнал скопирован"
+          }
+        }
+      }
+    },
     "Log file will appear after the first game launch.": {
       "comment": "LibraryView.swift",
       "localizations": {
@@ -6802,7 +6904,7 @@
       }
     },
     "Not enough free disk space. Free up a few gigabytes and try again.": {
-      "comment": "FriendlyError.swift",
+      "comment": "BuildCapacity.swift, FriendlyError.swift",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -7311,6 +7413,23 @@
         }
       }
     },
+    "Preparing build command": {
+      "comment": "BuildProgressDetails.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preparing build command"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подготовка команды сборки"
+          }
+        }
+      }
+    },
     "Preparing engine folder…": {
       "comment": "EngineInstaller.swift",
       "localizations": {
@@ -7341,6 +7460,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Подготовка кода игры"
+          }
+        }
+      }
+    },
+    "Preparing game profile": {
+      "comment": "BuildProgressDetails.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preparing game profile"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подготовка профиля игры"
           }
         }
       }
@@ -8854,6 +8990,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Сортировка игр на полке"
+          }
+        }
+      }
+    },
+    "Starting build process": {
+      "comment": "BuildProgressDetails.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Starting build process"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Запуск процесса сборки"
           }
         }
       }

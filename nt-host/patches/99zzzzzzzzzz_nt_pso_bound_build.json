@@ -18,12 +18,8 @@
       "new": "part_pipelines=0, scratch=None, sparse_fallbacks=None, nt_unknown=None):\n    \"\"\"Limit compiler input size"
     },
     {
-      "old": "        piece, reused = compile_batch(lib_dir, group, bdir, arch, ",
-      "new": "        nt_state = ntbind.begin_group(bdir, arch)\n        piece, reused = compile_batch(lib_dir, group, bdir, arch, "
-    },
-    {
-      "old": "        print(f'pso_offline: {arch}: batch {index}/{total}: ready (",
-      "new": "        if not ntbind.end_group(piece, arch, nt_state, reused) and nt_unknown is not None:\n            nt_unknown.append(name)\n        print(f'pso_offline: {arch}: batch {index}/{total}: ready ("
+      "old": "        piece, reused = compile_batch(lib_dir, group, bdir, arch, platform, osmin, toolchain, cgroup, scratch=scratch, known_bad=kb, ever_clean=ec, sparse_bad_fns=sbf)",
+      "new": "        piece, reused = compile_batch(lib_dir, group, bdir, arch, platform, osmin, toolchain, cgroup, scratch=scratch, known_bad=kb, ever_clean=ec, sparse_bad_fns=sbf, nt_unknown=nt_unknown)"
     },
     {
       "old": "a.jobs, part_pipelines=a.part_pipelines, scratch=scratch, sparse_fallbacks=sparse_fb)",
@@ -56,10 +52,6 @@
     {
       "old": "            ext_pso_put('base', arch, nt_key, dst, nt_failed)\n    finally:\n        if run_work is not None: shutil.rmtree(run_work, ignore_errors=True)\n    return dst, False\n\n\ndef groups_of(bases, computes, batch_size, compute_size=COMPUTE_BATCH):\n",
       "new": "            ext_pso_put('base', arch, nt_key, dst, nt_failed)\n    finally:\n        if run_work is not None: shutil.rmtree(run_work, ignore_errors=True)\n    return finish(False)\n\n\ndef groups_of(bases, computes, batch_size, compute_size=COMPUTE_BATCH):\n"
-    },
-    {
-      "old": "        print(f'pso_offline: {arch}: batch {index}/{total}: {f\"{len(group)} bases\" if group else f\"{len(cgroup)} compute pipelines\"}, compiling or checking cache', flush=True)\n        kb, ec, sbf = (known_bad, ever_clean, sparse_bad_fns) if group else (None, None, None)\n        bdir = work / f'batches.{arch}' / name\n        nt_state = ntbind.begin_group(bdir, arch)\n        piece, reused = compile_batch(lib_dir, group, bdir, arch, platform, osmin, toolchain, cgroup, scratch=scratch, known_bad=kb, ever_clean=ec, sparse_bad_fns=sbf)\n        if not ntbind.end_group(piece, arch, nt_state, reused) and nt_unknown is not None:\n            nt_unknown.append(name)\n        print(f'pso_offline: {arch}: batch {index}/{total}: ready ({\"reused\" if reused else \"compiled\"})', flush=True)\n        fb, fc = read_failed(bdir, arch)\n        sfb = read_sparse_fallback(bdir, arch)\n",
-      "new": "        print(f'pso_offline: {arch}: batch {index}/{total}: {f\"{len(group)} bases\" if group else f\"{len(cgroup)} compute pipelines\"}, compiling or checking cache', flush=True)\n        kb, ec, sbf = (known_bad, ever_clean, sparse_bad_fns) if group else (None, None, None)\n        bdir = work / f'batches.{arch}' / name\n        piece, reused = compile_batch(lib_dir, group, bdir, arch, platform, osmin, toolchain, cgroup, scratch=scratch, known_bad=kb, ever_clean=ec, sparse_bad_fns=sbf, nt_unknown=nt_unknown)\n        print(f'pso_offline: {arch}: batch {index}/{total}: ready ({\"reused\" if reused else \"compiled\"})', flush=True)\n        fb, fc = read_failed(bdir, arch)\n        sfb = read_sparse_fallback(bdir, arch)\n"
     },
     {
       "old": "        if (files and kf.is_file() and kf.read_text().strip() == key and not failed_needs_sparse_retry(work, arch)\n                and _ntp_accept(kf, nt_final, _ntp_published_files(files), nt_failed)):\n            fb, fc = read_failed(work, arch)\n            sparse_fb = read_sparse_fallback(work, arch)\n            def nt_single_keys():\n                fb_set, fc_set = set(fb), set(fc)\n                return bundle_keys3(lib_dir, [b for b in bases if b not in fb_set], [c for c in computes if c not in fc_set], cmap, lib_tags, declared_cache, sparse_off_false=sparse_fb or None)\n            if ntbind.can_reuse(work, arch, key, files, repair=True, single_keys=nt_single_keys):\n",

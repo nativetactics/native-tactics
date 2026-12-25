@@ -1,0 +1,43 @@
+{
+  "file": "dm/host/loader.c",
+  "replacements": [
+    {
+      "old": "// Cross-module symbol resolution: first look for a definition in the loaded modules, and only if not found hand over to HLE / stubs\nstatic uint64_t resolve_sym(module_t *m, const char *name) {\n    void *p = loaded_sym(name); if (p) return (uint64_t)p;\n    return resolve_import(m, name);\n",
+      "new": "// Cross-module symbol resolution: first look for a definition in the loaded modules, and only if not found hand over to HLE / stubs\n// Only exported definitions take part in inter-module ELF64 relocation.\n// Keep module_sym and loaded_sym unchanged for explicit lookups and aliases.\nstatic void *relocation_export(const char *name) {\n    for (int i = 0; i < g_nloaded; i++) {\n        module_t *m = g_loaded[i];\n        if (m->is_arm32) continue;\n        const Elf64_Sym *s = module_find_export(m, name);\n        if (s) return m->base + s->st_value;\n    }\n    return NULL;\n}\nstatic uint64_t resolve_sym(module_t *m, const char *name) {\n    void *p = relocation_export(name); if (p) return (uint64_t)p;\n    return resolve_import(m, name);\n"
+    },
+    {
+      "old": "    const char *nm = m->strtab + s->st_name;\n    *weak0 = !v && !s->st_shndx && ELF64_ST_BIND(s->st_info) == STB_WEAK && !loaded_sym(nm) && !hle_implements(nm);\n    if (!v && !*weak0) v = resolve_sym(m, nm);\n",
+      "new": "    const char *nm = m->strtab + s->st_name;\n    // An own-module lookup with an unspecified binding (e.g. the language SDK probe)\n    // may use a private definition. Never give it to a weak or global import.\n    if (!v && !s->st_shndx && ELF64_ST_BIND(s->st_info) == STB_LOCAL)\n        v = (uint64_t)module_sym(m, nm);\n    *weak0 = !v && !s->st_shndx && ELF64_ST_BIND(s->st_info) == STB_WEAK && !relocation_export(nm) && !hle_implements(nm);\n    if (!v && !*weak0) v = resolve_sym(m, nm);\n"
+    },
+    {
+      "old": "            uint64_t *where = (uint64_t *)(k->base + r->r_offset), add = type == R_AARCH64_JUMP_SLOT ? 0 : (uint64_t)r->r_addend, cur = *where - add;\n            if (load ? s->st_shndx || !module_sym(nm, k->strtab + s->st_name) : !(cur >= lo && cur < hi)) continue;\n            int other, weak0; uint64_t v = bind_sym(k, s, &other, &weak0);\n",
+      "new": "            uint64_t *where = (uint64_t *)(k->base + r->r_offset), add = type == R_AARCH64_JUMP_SLOT ? 0 : (uint64_t)r->r_addend, cur = *where - add;\n            if (load ? s->st_shndx || !module_find_export(nm, k->strtab + s->st_name) : !(cur >= lo && cur < hi)) continue;\n            int other, weak0; uint64_t v = bind_sym(k, s, &other, &weak0);\n"
+    }
+  ],
+  "description": "Use exported definitions only when resolving ELF64 symbols across modules. Keep own private lookups for local references. Exercise a weak import across an NRO load and unload.",
+  "additional_files": [
+    {
+      "file": "dm/host/tests/Makefile",
+      "replacements": [
+        {
+          "old": "$(B)/t_symbols: t_symbols.c ../hle.c ../loader.c ../hle.h ../dm.h $(GAME_H) | $(B)\n\t$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -Wno-deprecated-declarations -I.. $(GINC) -o $@ t_symbols.c\n.PHONY: symbols\n",
+          "new": "$(B)/t_symbols: t_symbols.c ../hle.c ../loader.c ../hle.h ../dm.h $(GAME_H) | $(B)\n\t$(CLANG) -Wl,-dead_strip -O1 -g -Wall -Werror -Wno-unused-function -Wno-deprecated-declarations -I.. $(GINC) -o $@ t_symbols.c\n$(B)/t_nt_reloc_weak: t_nt_reloc_weak.c t_symbols.c ../hle.c ../loader.c ../hle.h ../dm.h $(GAME_H) | $(B)\n\t$(CLANG) -Wl,-dead_strip -O1 -Wall -Werror -Wno-unused-function -Wno-deprecated-declarations -I.. $(GINC) -o $@ t_nt_reloc_weak.c\n.PHONY: nt-reloc-weak\nnt-reloc-weak: $(B)/t_nt_reloc_weak\n\t$(B)/t_nt_reloc_weak\n.PHONY: symbols\n"
+        },
+        {
+          "old": "$(B)/t_nro: t_nro.c ../loader.c ../hle_ro.c ../hle.h ../dm.h $(GAME_H) | $(B)\n\t$(CLANG) -O1 -g -Wall -Wno-unused-function -Wno-deprecated-declarations -I.. $(GINC) -o $@ t_nro.c\n",
+          "new": "$(B)/t_nro: t_nro.c ../loader.c ../hle_ro.c ../hle.h ../dm.h $(GAME_H) | $(B)\n\t$(CLANG) -Wl,-dead_strip -O1 -g -Wall -Wno-unused-function -Wno-deprecated-declarations -I.. $(GINC) -o $@ t_nro.c\n"
+        }
+      ]
+    },
+    {
+      "file": "dm/host/tests/t_nt_reloc_weak.c",
+      "create": true,
+      "replacements": [
+        {
+          "old": "",
+          "new": "/* Synthetic MOD0. This object has one private definition and an unrelated weak\n   import of the same name. The import must change as another module arrives\n   and leaves. The local definition must never change. */\n// Feed MOD0 tables to the unmodified host parser, symbol hash and real relocation machinery.\n#define main engine_symbols_main\n#include \"t_symbols.c\"\n#undef main\n#include <stddef.h>\n\nstruct sheet {\n    uint32_t zero, mod0pos;\n    char magic[4];\n    int32_t dynamic_off, reserved, bss_end;\n    Elf64_Dyn dyn[5];\n    Elf64_Sym symbol[3];\n    char names[32];\n    Elf64_Rela reloc[2];\n    uint64_t value[2], slot[2];\n};\n\nstatic void fixture(module_t *m, struct sheet *im, int id, int local, int add_weak, int undefined) {\n    memset(m,0,sizeof *m);\n    memset(im,0,sizeof *im);\n    snprintf(m->name,sizeof m->name,\"unit%d\",id);\n    m->base=(uint8_t*)im; m->size=sizeof *im;\n    im->mod0pos=offsetof(struct sheet,magic); memcpy(im->magic,\"MOD0\",4);\n    im->dynamic_off=offsetof(struct sheet,dyn)-im->mod0pos;\n    im->bss_end=sizeof *im-im->mod0pos;\n    strcpy(im->names+1,\"unit_shared\");\n    im->dyn[0]=(Elf64_Dyn){.d_tag=DT_SYMTAB,.d_un.d_ptr=offsetof(struct sheet,symbol)};\n    im->dyn[1]=(Elf64_Dyn){.d_tag=DT_STRTAB,.d_un.d_ptr=offsetof(struct sheet,names)};\n    im->dyn[2]=(Elf64_Dyn){.d_tag=DT_RELA,.d_un.d_ptr=offsetof(struct sheet,reloc)};\n    im->dyn[3]=(Elf64_Dyn){.d_tag=DT_RELASZ,.d_un.d_val=(add_weak+1)*sizeof(Elf64_Rela)};\n    for(int k=0;k<=add_weak;k++) {\n        im->symbol[k+1]=(Elf64_Sym){.st_name=1,.st_shndx=!undefined,\n            .st_value=offsetof(struct sheet,value)+8*k,.st_info=(k==0 && local?STB_LOCAL:STB_WEAK)<<4};\n        im->reloc[k]=(Elf64_Rela){.r_offset=offsetof(struct sheet,slot)+8*k,\n            .r_info=((uint64_t)(k+1)<<32)|R_AARCH64_ABS64,.r_addend=0};\n    }\n    parse_dynamic(m); assert(m->nsym==3);\n}\nint main(void) {\n    module_t mods[2], *order[2];\n    struct sheet im[2];\n    int ok=0,all=0;\n    for (int i=0;i<2;++i) {\n        int j=1-i;\n        fixture(&mods[i],&im[i],i,1,1,0);\n        im[i].symbol[2].st_shndx=0;\n        im[i].symbol[2].st_value=0;\n        free(mods[i].symh);mods[i].symh=NULL;\n        build_symhash(&mods[i]);\n        fixture(&mods[j],&im[j],j,0,0,0);\n        order[0]=&mods[i]; order[1]=&mods[j];\n        uint64_t local=(uintptr_t)&im[i].value[0], peer=(uintptr_t)&im[j].value[0];\n        g_loaded=order;g_nloaded=1;\n        relocate(&mods[i]);\n        ++all;ok+=im[i].slot[0]==local && im[i].slot[1]==0;\n        g_nloaded=2;\n        unsigned loaded=rebind(&mods[i],&mods[j],1);\n        ++all;ok+=loaded==1 && im[i].slot[0]==local && im[i].slot[1]==peer;\n        g_nloaded=1;\n        unsigned gone=rebind(&mods[i],&mods[j],0);\n        ++all;ok+=gone==1 && im[i].slot[0]==local && im[i].slot[1]==0;\n        free(mods[i].symh);free(mods[j].symh);\n    }\n    printf(\"private_weak=%d/%d\\n\",ok,all);\n    return ok!=all;\n}\n"
+        }
+      ]
+    }
+  ]
+}

@@ -34,12 +34,12 @@
           "new": "sers = unityfs.iter_bundle_files(d, serialized_only=True) if"
         },
         {
-          "old": "    if head[:4] == ZSTD_MAGIC: d = unzs(path)",
-          "new": "    if head[:8] == b'UnityFS\\0' and sys.version_info >= (3, 12):\n        # The RomFS adapter bounds the mapping to the selected member.\n        from romfs import mmap\n        with open(path, 'rb') as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as asset:\n            return _scan_unity_asset(asset, args, rel, found, trees)\n    if head[:4] == ZSTD_MAGIC: d = unzs(path)"
+          "old": "    with ExitStack() as stack:\n        f = None\n        if head[:4] == ZSTD_MAGIC: d = unzs(path)",
+          "new": "    if head[:8] == b'UnityFS\\0' and sys.version_info >= (3, 12):\n        # The RomFS adapter bounds the mapping to the selected member.\n        from romfs import mmap\n        with open(path, 'rb') as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as asset:\n            return _scan_unity_asset(asset, args, rel, found, trees)\n    with ExitStack() as stack:\n        f = None\n        if head[:4] == ZSTD_MAGIC: d = unzs(path)"
         },
         {
-          "old": "    if (asset := unity_asset(d)) is not None:\n        import unityfs\n        try: pairs = unity_shaders(asset, '/' + rel, found, trees if not TREES else dict(TREES))\n        except unityfs.NoTree as err: return rel, {}, set(), DeferredUnity(args, trees, str(err))\n        return rel, uniq_keys(found), var_pairs(found) | {(a, b, 'cover') for a, b in pairs}, trees",
-          "new": "    if (asset := unity_asset(d)) is not None:\n        return _scan_unity_asset(asset, args, rel, found, trees)"
+          "old": "        if (asset := unity_asset(d)) is not None:\n            import unityfs\n            try: pairs = unity_shaders(whole(asset), '/' + rel, found, trees if not TREES else dict(TREES))\n            except unityfs.NoTree as err: return rel, {}, set(), DeferredUnity(args, trees, str(err))\n            return rel, uniq_keys(found), var_pairs(found) | {(a, b, 'cover') for a, b in pairs}, trees",
+          "new": "        if (asset := unity_asset(d)) is not None:\n            return _scan_unity_asset(whole(asset), args, rel, found, trees)"
         },
         {
           "old": "def unity_asset(d):",

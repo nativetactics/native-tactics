@@ -1,0 +1,10 @@
+{
+  "file": "dm/gfx/tests/t_sparse_tiles.m",
+  "description": "Finish deferred sparse tile releases before the next live-tile snapshot.",
+  "replacements": [
+    {
+      "old": "    test_sparse_dirty_index(phys);",
+      "new": "    test_sparse_dirty_index(phys);\n    // Let the A/B textures retire before the next test snapshots the live-tile count.\n    mtl_sub_begin(); finish(); defer_drain_wait();"
+    }
+  ]
+}

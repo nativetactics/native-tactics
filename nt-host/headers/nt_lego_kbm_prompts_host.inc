@@ -271,8 +271,8 @@ static void nt_lego_scanner_prompts(void *hud, float dt) {
 
 static void nt_lego_kbm_prompts_post_load(void) {
     const char *mode = getenv("DM_LEGO_KBM_PROMPTS");
-    if (!mode || strcmp(mode, "1") || strcmp(DM_GAME_ID, NT_LEGO_PS_TITLE) ||
-        strcmp(dm_main_build(), NT_LEGO_PS_BUILD)) return;
+    if (!mode || strcmp(mode, "1")) return;
+    if (strcmp(DM_GAME_ID, NT_LEGO_PS_TITLE) || strcmp(dm_main_build(), NT_LEGO_PS_BUILD)) return;
     for (int i = 0; i < g_nmod; ++i) {
         module_t *module = &g_mod[i];
         if (strcmp(module->name, "main")) continue;

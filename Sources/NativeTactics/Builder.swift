@@ -22,6 +22,8 @@ struct BuildRequest {
     var updateVersion: String? = nil
     /// A CLI checkout for this build, independent of the saved engine selection.
     var checkoutOverride: String? = nil
+    /// Imported sources in this session. Keep them out of the log, defaults and build command.
+    var originalInputs: [String] = []
     var profile: GameProfile? { ProfileStore.shared.profile(titleID) }
     /// Runtime settings written into the app (profile system.game_env + the data folder).
     var gameEnv: [String: String]? {
@@ -383,7 +385,11 @@ final class Builder {
 
     /// Blocking; call off the main thread. Returns the exit status.
     /// Builds into a staging .app; on success publishes into outApp (failed builds never replace a working app).
-    func run(_ r: BuildRequest, onLine: @escaping (String, Double?) -> Void) -> Int32 {
+    func run(_ r: BuildRequest, onPreparation: (BuildProgress.Preparation?) -> Void = { _ in },
+             onLine: @escaping (String, Double?) -> Void) -> Int32 {
+        onPreparation(.inputs)
+        do { try BuildFilePlan.requireDestination(r) }
+        catch { onLine(error.localizedDescription, nil); return 2 }
         let logURL = Paths.sub("logs").appendingPathComponent("build-\(Int(Date().timeIntervalSince1970))-\(UUID().uuidString).log")
         let created = FileManager.default.createFile(atPath: logURL.path, contents: nil, attributes: [.posixPermissions: 0o600])
         var log = created ? (try? FileHandle(forWritingTo: logURL)) : nil
@@ -414,7 +420,7 @@ final class Builder {
                 report(L.t("ERROR: prod.keys are required", "ОШИБКА: нужны prod.keys"), nil)
                 return 2
             }
-            return runPlain(r, onLine: report)
+            return runPlain(r, original: r, onPreparation: onPreparation, onLine: report)
         }
         do {
             let inputs = [r.keys] + (r.titleKeys.map { [$0] } ?? []) + (r.firmware.map { [$0] } ?? [])
@@ -422,11 +428,12 @@ final class Builder {
                 var request = r; request.keys = plain[0]; var i = 1
                 if r.titleKeys != nil { request.titleKeys = plain[i]; i += 1 }
                 if r.firmware != nil { request.firmware = plain[i] }
-                return runPlain(request, onLine: report)
+                return runPlain(request, original: r, onPreparation: onPreparation, onLine: report)
             }
         } catch { report("[stm-secure] " + error.localizedDescription, nil); return 2 }
     }
-    private func runPlain(_ r: BuildRequest, onLine: @escaping (String, Double?) -> Void) -> Int32 {
+    private func runPlain(_ r: BuildRequest, original: BuildRequest, onPreparation: (BuildProgress.Preparation?) -> Void,
+                          onLine: @escaping (String, Double?) -> Void) -> Int32 {
         var staged = r
         let staging = r.stagingApp
         func cancelStaging() -> Int32 {
@@ -436,8 +443,15 @@ final class Builder {
         }
         staged.engineOut = staging
         let workPath = Builder.workDir(staged)
+        func checkPlan() throws {
+            try BuildFilePlan.requireDestination(original)
+            try BuildFilePlan.requireSeparate(output: r.outApp, inputs: [staging, staging + ".partial", workPath])
+        }
+        do { try checkPlan() }
+        catch { onLine(error.localizedDescription, nil); return 2 }
         let stagingFolder = URL(fileURLWithPath: staging, isDirectory: false).deletingLastPathComponent().path
         let destination = URL(fileURLWithPath: r.outApp, isDirectory: false).deletingLastPathComponent().path
+        onPreparation(.folders)
         let destinationMount: BuildMount?
         do {
             destinationMount = try BuildMount.capture(URL(fileURLWithPath: destination, isDirectory: true))
@@ -447,6 +461,7 @@ final class Builder {
         let engineID = r.compat.engine?.id
         let lease: EngineKitStore.Lease?
         if engineID == "nxnative", let engine = r.compat.engine {
+            onPreparation(.engine)
             let path = r.enginePath ?? r.checkoutOverride.map { ($0 as NSString).expandingTildeInPath } ?? engine.path
             do {
                 lease = try EngineKitStore.application.buildLease(for: URL(fileURLWithPath: path, isDirectory: true))
@@ -459,15 +474,19 @@ final class Builder {
         // Skip old games/totk engine-overlay for nxnative (uses nt-host / DM_* instead).
         if engineID != "nxnative", let prof = r.profile, let dir = profileDir, let e = r.compat.engine, e.available(at: r.checkoutOverride), prof.app_overlay?.engine_overlay != nil {
             let checkout = r.checkoutOverride.map { ($0 as NSString).expandingTildeInPath } ?? e.path
+            onPreparation(.profile)
             do { staged.enginePath = try ProfileOverlay.derivedEngine(e, checkout: checkout, profile: prof, profileDir: dir, onLine: { onLine($0, nil) }) }
             catch { onLine("ERROR: \(error)", nil); return 2 }
         }
+        onPreparation(.folders)
         do { try Builder.validateWorkDir(workPath, internalVolume: engineID == "nxnative") }
         catch { onLine("ERROR: \(error)", nil); return 2 }
+        onPreparation(.python)
         do { try PythonEnv.prepareWorkVenv(workPath, engineID: engineID, onLine: { onLine($0, nil) }) }
         catch { onLine("ERROR: \(error)", nil); return 2 }
         staged.work = workPath
         let cmd: (exe: String, args: [String], env: [String: String], cwd: String)
+        onPreparation(.command)
         do { cmd = try Builder.command(staged, scratch: scratch) } catch { onLine("ERROR: \(error)", nil); return 2 }
         // command() resolves the actual patched tree and Xcode selection for both input paths.
         if engineID == "nxnative" {
@@ -482,6 +501,7 @@ final class Builder {
         }
         if cancelled { return cancelStaging() }
         let engineSource = engineID == "nxnative" ? EngineBuildSource.capture(at: URL(fileURLWithPath: cmd.cwd)) : nil
+        onPreparation(.folders)
         do {
             try destinationMount?.recheck()
             try FileManager.default.createDirectory(atPath: r.outDir, withIntermediateDirectories: true)
@@ -491,11 +511,14 @@ final class Builder {
         let rules = (r.compat.engine?.progress ?? []).compactMap { rule -> (NSRegularExpression, Double)? in
             (try? NSRegularExpression(pattern: rule.regex)).map { ($0, rule.value) }
         }
+        onPreparation(.launch)
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/env"); p.arguments = [cmd.exe] + cmd.args
         let reuse = ShaderSnapshotPolicy.options(ProcessInfo.processInfo.environment,
-            enabled: Prefs.d.bool(forKey: ShaderSnapshotPolicy.preferenceKey))
-        p.environment = ShaderSnapshotPolicy.buildEnvironment(cmd.env, original: r, managed: lease != nil, options: reuse)
+            enabled: Prefs.d.bool(forKey: ShaderSnapshotPolicy.preferenceKey),
+            xlateEnabled: Prefs.d.bool(forKey: ShaderSnapshotPolicy.xlatePreferenceKey))
+        p.environment = ShaderSnapshotPolicy.buildEnvironment(cmd.env, original: r, managed: lease != nil,
+            options: reuse, engineRoot: cmd.cwd, dataRootMode: Paths.mode)
         p.currentDirectoryURL = URL(fileURLWithPath: cmd.cwd)
         let pipe = Pipe(); p.standardOutput = pipe; p.standardError = pipe
         onLine("$ " + Self.commandForLog([cmd.exe] + cmd.args), 0)
@@ -574,6 +597,9 @@ final class Builder {
                      "Сборка завершилась. Вспомогательный процесс оставил журнал открытым. Последние сообщения могли не сохраниться."))
         }
         var status = p.terminationStatus
+        // Output is drained. A later packaging error or a running legacy
+        // (plain-text) build must not be attributed to process startup.
+        if status == 0 || !useJSON { onPreparation(nil) }
         if status == 0, engineID == "nxnative" {
             if let err = NxNativeVerify.check(app: staging, expectedTitleID: r.titleID, onLine: { emit($0) }) {
                 onLine("ERROR: \(err)", nil); BuildHints.removeStaging(staging); status = 4
@@ -649,6 +675,8 @@ final class Builder {
         if cancelled { return cancelStaging() }
         if status == 0 {
             let result = publishIfActive {
+                do { try checkPlan() }
+                catch { return error.localizedDescription }
                 do {
                     try recheckMenus?()
                 } catch {
@@ -660,6 +688,7 @@ final class Builder {
                     onLine(L.t("Verifying the copied app", "Проверка копии приложения"), nil)
                     try BuildHints.verifyCopiedApp(copy, engineID: engineID, expectedTitleID: r.titleID)
                     // The copy can take minutes. Recheck preserved local changes before the swap.
+                    try checkPlan()
                     try recheckMenus?()
                 }
             }

@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 
 /// Optional direct cloud transfer backend via `rclone` (bypasses macOS FileProvider).
 /// Uses fixed trusted binary paths, strict remote validation (no shell invocation),
@@ -355,6 +356,91 @@ enum RcloneCloudBackend {
         return "\(s)s"
     }
 
+    // A cancelled copy may still be exiting after the caller has returned.
+    private static let copyGate = DispatchSemaphore(value: 1)
+
+    /// One waiter owns this child. A Process termination handler could reap it between
+    /// checking isRunning and signalling its PID. Never signal after waitpid collected it.
+    private static func copyStatus(_ binary: String, _ args: [String], stderr: FileHandle) throws -> Int32 {
+        guard copyGate.wait(timeout: .now()) == .success else { throw CloudAppStore.StoreError.busy }
+        var pendingChild: pid_t?
+        defer {
+            if let child = pendingChild {
+                // Keep the gate until our own child exits, even when signalling failed.
+                DispatchQueue.global(qos: .utility).async {
+                    while waitpid(child, nil, 0) < 0 && errno == EINTR {}
+                    copyGate.signal()
+                }
+            } else {
+                copyGate.signal()
+            }
+        }
+        func check(_ code: Int32) throws {
+            if code != 0 { throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO) }
+        }
+        // Native Tactics has no SIGCHLD handler or other waiter for this child.
+        var disposition = sigaction()
+        guard sigaction(SIGCHLD, nil, &disposition) == 0,
+              disposition.__sigaction_u.__sa_handler == nil, disposition.sa_flags & SA_NOCLDWAIT == 0
+        else { throw POSIXError(.ECHILD) }
+
+        var actions: posix_spawn_file_actions_t?
+        try check(posix_spawn_file_actions_init(&actions))
+        defer { posix_spawn_file_actions_destroy(&actions) }
+        var attrs: posix_spawnattr_t?
+        try check(posix_spawnattr_init(&attrs))
+        defer { posix_spawnattr_destroy(&attrs) }
+        try check(posix_spawnattr_setflags(&attrs, Int16(POSIX_SPAWN_CLOEXEC_DEFAULT)))
+        try check(posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0))
+        try check(posix_spawn_file_actions_adddup2(&actions, stderr.fileDescriptor, STDERR_FILENO))
+        try check(posix_spawn_file_actions_addopen(&actions, STDOUT_FILENO, "/dev/null", O_WRONLY, 0))
+
+        var argv = ([binary] + args).map { strdup($0) }
+        defer { argv.forEach { free($0) } }
+        guard !argv.contains(where: { $0 == nil }) else { throw POSIXError(.ENOMEM) }
+        argv.append(nil)
+        var pid: pid_t = -1
+        guard !CloudAppStore.isUploadCancelled() else { throw CloudAppStore.StoreError.cancelled }
+        try check(posix_spawn(&pid, binary, &actions, &attrs, argv, environ))
+        try? stderr.close()
+        guard pid > 0 else { throw POSIXError(.ECHILD) }
+        pendingChild = pid
+
+        var status: Int32 = 0
+        var deadline: ContinuousClock.Instant?
+        var forced = false
+        while true {
+            let result = waitpid(pid, &status, WNOHANG)
+            if result == pid {
+                pendingChild = nil
+                guard deadline == nil, !CloudAppStore.isUploadCancelled() else { throw CloudAppStore.StoreError.cancelled }
+                let signal = status & 0x7f
+                return signal == 0 ? (status >> 8) & 0xff : (128 + signal)
+            }
+            if result < 0 {
+                if errno == EINTR { continue }
+                if errno == ECHILD { pendingChild = nil }
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .ECHILD)
+            }
+            if let until = deadline {
+                if ContinuousClock.now >= until {
+                    if forced { throw CloudAppStore.StoreError.cancelled }
+                    if kill(pid, SIGKILL) < 0 && errno != ESRCH {
+                        throw CloudAppStore.StoreError.io(L.t(
+                            "Could not stop rclone. Wait for it to exit before retrying.",
+                            "Не удалось остановить rclone. Дождитесь его завершения перед повторной передачей."))
+                    }
+                    forced = true
+                    deadline = .now + .seconds(2)
+                }
+            } else if CloudAppStore.isUploadCancelled() {
+                let sent = kill(pid, SIGTERM) == 0
+                deadline = .now + .seconds(sent ? 2 : 0)
+            }
+            Thread.sleep(forTimeInterval: deadline == nil ? 0.2 : 0.05)
+        }
+    }
+
     private static func runCopy(
         binaryPath: String,
         source: String,
@@ -379,12 +465,10 @@ enum RcloneCloudBackend {
             chunkSizeOverride: chunkOverride
         )
 
-        let proc = Process()
-        proc.executableURL = URL(fileURLWithPath: binaryPath)
-        proc.arguments = args
         let errPipe = Pipe()
-        proc.standardError = errPipe
-        proc.standardOutput = FileHandle.nullDevice
+        let eofSem = DispatchSemaphore(value: 0)
+        var eofSignaled = false
+        defer { errPipe.fileHandleForReading.readabilityHandler = nil }
 
         var lastErrorLine = ""
         let lock = NSLock()
@@ -393,7 +477,21 @@ enum RcloneCloudBackend {
         let backendLabel = backendType
         errPipe.fileHandleForReading.readabilityHandler = { handle in
             let data = handle.availableData
-            guard !data.isEmpty, let chunk = String(data: data, encoding: .utf8) else { return }
+            if data.isEmpty {
+                lock.lock()
+                let tail = pendingBuffer.trimmingCharacters(in: .whitespacesAndNewlines)
+                pendingBuffer = ""
+                if !tail.isEmpty && (tail.contains("ERROR") || tail.contains("Failed")) {
+                    lastErrorLine = tail
+                }
+                let shouldSignal = !eofSignaled
+                eofSignaled = true
+                lock.unlock()
+                handle.readabilityHandler = nil
+                if shouldSignal { eofSem.signal() }
+                return
+            }
+            guard let chunk = String(data: data, encoding: .utf8) else { return }
             lock.lock()
             pendingBuffer += chunk
             let parts = pendingBuffer.components(separatedBy: CharacterSet.newlines)
@@ -416,24 +514,13 @@ enum RcloneCloudBackend {
             }
         }
 
-        try proc.run()
-        while proc.isRunning {
-            if CloudAppStore.isUploadCancelled() {
-                proc.terminate()
-                proc.waitUntilExit()
-                errPipe.fileHandleForReading.readabilityHandler = nil
-                throw CloudAppStore.StoreError.cancelled
-            }
-            Thread.sleep(forTimeInterval: 0.2)
-        }
-        proc.waitUntilExit()
-        errPipe.fileHandleForReading.readabilityHandler = nil
-
-        guard proc.terminationStatus == 0 else {
+        let status = try copyStatus(binaryPath, args, stderr: errPipe.fileHandleForWriting)
+        _ = eofSem.wait(timeout: .now() + .seconds(2))
+        guard status == 0 else {
             lock.lock(); let rawError = lastErrorLine; lock.unlock()
             let err = DiagnosticReport.scrub(rawError)
             throw CloudAppStore.StoreError.io(
-                err.isEmpty ? "rclone exited with status \(proc.terminationStatus)" : "rclone: \(err)"
+                err.isEmpty ? "rclone exited with status \(status)" : "rclone: \(err)"
             )
         }
     }

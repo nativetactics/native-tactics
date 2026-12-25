@@ -27,6 +27,35 @@ struct SetupSnapshot {
     )
 }
 
+struct LogCopyFeedback {
+    enum Status { case idle, copying, copied, failed }
+    private(set) var status = Status.idle
+    private(set) var request: UUID?
+
+    @discardableResult
+    mutating func begin() -> UUID {
+        let id = UUID()
+        request = id
+        status = .copying
+        return id
+    }
+
+    mutating func finish(_ id: UUID, text: String, write: (String) -> Bool) {
+        // A superseded read must not even clear the pasteboard.
+        guard request == id, status == .copying else { return }
+        status = !text.isEmpty && write(text) ? .copied : .failed
+    }
+
+    mutating func dismiss(_ id: UUID) {
+        if request == id { self = Self() }
+    }
+
+    @MainActor static func waitForDisplay() async throws {
+        // A stalled main thread should consume at most one interval.
+        for _ in 0..<20 { try await Task.sleep(for: .milliseconds(100)) }
+    }
+}
+
 final class WizardModel: ObservableObject {
     let library = LibraryStore()
     @Published var showingBuild = false
@@ -34,6 +63,8 @@ final class WizardModel: ObservableObject {
     @Published var step: Step = .notice
     @Published var accepted = Prefs.d.bool(forKey: "legalAccepted")
 
+    // Path references exist only in this wizard. Never store them in preferences.
+    private var importedSources = [String: String]()
     @Published var keysPath: String = ""
     @Published var titleKeysPath: String = ""
     @Published var keys: KeysReport?
@@ -302,6 +333,7 @@ final class WizardModel: ObservableObject {
             Setup.reset()
             DispatchQueue.main.async {
                 guard let self else { return }
+                self.importedSources.removeAll()
                 self.keys = nil; self.keysPath = ""; self.titleKeysPath = ""
                 self.firmware = nil; self.firmwarePath = ""
                 self.metalSkipped = false; self.recheckResult = nil
@@ -417,7 +449,8 @@ final class WizardModel: ObservableObject {
                             firmware: keyless || firmwarePath.isEmpty ? nil : firmwarePath,
                             base: b.path, update: update?.path, dlc: dlc.map(\.path), outDir: outDir, appName: appName.isEmpty ? b.applicationID : appName,
                             workDirRoot: workDirRoot, compat: compat, titleID: tid,
-                            updateVersion: update?.versionNumber.map(String.init))
+                            updateVersion: update?.versionNumber.map(String.init),
+                            originalInputs: Array(importedSources.values))
     }
 
     var request: BuildRequest? { cachedRequest }
@@ -436,6 +469,8 @@ final class WizardModel: ObservableObject {
                 let snap = WizardModel.computeSetupSnapshot(accepted: true)
                 DispatchQueue.main.async {
                     guard let self else { return }
+                    self.importedSources["keys"] = path
+                    if let title { self.importedSources["title"] = title }
                     self.keys = r; self.keysPath = r.path; self.keysError = nil
                     if title != nil { self.titleKeysPath = Setup.titleKeysPath }
                     self.applySetupSnapshot(snap, completeSetup: !midWizard)
@@ -461,6 +496,7 @@ final class WizardModel: ObservableObject {
             DispatchQueue.main.async {
                 guard let self else { return }
                 if ok {
+                    self.importedSources["title"] = path
                     self.titleKeysPath = Setup.titleKeysPath
                     self.rebuildCachedRequest()
                 } else {
@@ -484,6 +520,7 @@ final class WizardModel: ObservableObject {
                     guard let self else { return }
                     // Keep previous good state if keys vanished mid-install.
                     if keysAtStart != nil {
+                        self.importedSources["firmware"] = path
                         self.firmware = f; self.firmwarePath = Setup.firmwareDir.path; self.firmwareError = nil
                         // Mid-wizard: stay on Metal / Finish — do not auto-open the library.
                         self.applySetupSnapshot(snap, completeSetup: !midWizard)
@@ -988,7 +1025,6 @@ final class WizardModel: ObservableObject {
 
     func build() {
         guard let r = cachedRequest ?? computeRequest(), activeInspectTokens.isEmpty, !inspectPending else { return }
-        Prefs.outputDir = outDir
         log = []; logURL = nil; progress = 0; result = nil; buildHint = nil; building = true
         progressDetails = BuildProgress()
         versionWarning = nil
@@ -1003,7 +1039,7 @@ final class WizardModel: ObservableObject {
             var detail = BuildProgress()
             // Profile messages can arrive well before the last 5,000 visible log lines.
             var warning: BuildHints.VersionWarning?
-            let status = b.run(r) { line, p in
+            let status = b.run(r, onPreparation: { detail.preparation = $0 }) { line, p in
                 if let found = BuildHints.versionWarning(in: line) { warning = found }
                 pending.append(line)
                 lastP = BuildProgress.advancing(lastP, with: p)
@@ -1034,8 +1070,9 @@ final class WizardModel: ObservableObject {
                 self.incompleteLogFile = file.incomplete
                 self.logURL = file.url
                 self.progress = status == 0 ? 1 : lastP
-                self.progressDetails = finalDetails
+                self.progressDetails = b.cancelled ? BuildProgress() : finalDetails
                 self.versionWarning = completedWarning
+                if status == 0 { Prefs.outputDir = r.outDir }
                 self.result = status
                 self.building = false
                 if status == 0 { self.lastBuiltAppURL = builtURL }
@@ -1059,18 +1096,13 @@ final class WizardModel: ObservableObject {
         return prefix + separator + boundary + visible
     }
 
-    func copyLog() {
+    @MainActor func logTextForCopy() async -> String {
         let url = logURL
         let incomplete = incompleteLogFile
-        let fallback = log.joined(separator: "\n")
-        DispatchQueue.global(qos: .utility).async {
-            let text = Self.buildLogText(at: url, incomplete: incomplete, visible: fallback)
-            guard !text.isEmpty else { return }
-            DispatchQueue.main.async {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(text, forType: .string)
-            }
-        }
+        let lines = log
+        return await Task.detached(priority: .utility) {
+            Self.buildLogText(at: url, incomplete: incomplete, visible: lines.joined(separator: "\n"))
+        }.value
     }
     func saveLog() {
         let url = logURL

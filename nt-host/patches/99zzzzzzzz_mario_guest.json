@@ -14,7 +14,7 @@
       "replacements": [
         {
           "old": "    pack_lego_pc = g.id == '010085500130A000' and env.get('DM_PLATFORM') == 'mac-app'\n",
-          "new": "    if g.id == '010067300059A000':\n        # The macOS host expects the Kingdom Battle audio and input callbacks. iOS does not.\n        nt_mario_mac = env.get('DM_PLATFORM') in ('mac', 'mac-app')\n        key = fingerprint(key, 'nt-kingdom-battle-bindings-v1', nt_mario_mac,\n                          ('files', [repo / 'dm/games/010067300059A000/patches.py']))\n    pack_lego_pc = g.id == '010085500130A000' and env.get('DM_PLATFORM') == 'mac-app'\n"
+          "new": "    nt_profile_id = getattr(g, 'id', None)  # Generic rewrite jobs need no game-specific extras.\n    if nt_profile_id == '010067300059A000':\n        # The macOS host expects the Kingdom Battle audio and input callbacks. iOS does not.\n        nt_mario_mac = env.get('DM_PLATFORM') in ('mac', 'mac-app')\n        key = fingerprint(key, 'nt-kingdom-battle-bindings-v1', nt_mario_mac,\n                          ('files', [repo / 'dm/games/010067300059A000/patches.py']))\n    pack_lego_pc = nt_profile_id == '010085500130A000' and env.get('DM_PLATFORM') == 'mac-app'\n"
         }
       ]
     }

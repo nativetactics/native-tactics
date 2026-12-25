@@ -1,0 +1,30 @@
+{
+  "file": "dm/gfx/gl/hle_gl.m",
+  "replacements": [
+    {
+      "old": "// Environment: DM_GL_LOG=1 logs object creation and the deletion of shaders and programs; DM_GL_CAPTURE=<dir> writes every shader source the game compiles (<key>.vert / <key>.frag, read by gl_shaders.py).\n#include \"../../host/hle.h\"\n",
+      "new": "// Environment: DM_GL_LOG=1 logs object creation and the deletion of shaders and programs; DM_GL_CAPTURE=<dir> writes every shader source the game compiles (<key>.vert / <key>.frag, read by gl_shaders.py).\n#include <limits.h>\n#include \"../../host/hle.h\"\n"
+    },
+    {
+      "old": "GL(glGetUniformLocation, GLint, GLuint pr, const GLchar *name) {\n    prog_t *p = prog_of(pr); if (!p || !p->linked) return -1;\n    char nm[64]; strlcpy(nm, name, sizeof nm); int elem = 0;\n    // Only a trailing index selects a leaf array element. Keep lights[1].color intact.\n    char *br = strrchr(nm, '[');\n    if (br && nm[strlen(nm) - 1] == ']') { elem = atoi(br + 1); *br = 0; }\n    for (int i = 0; i < p->nu; i++) if (!strcmp(p->u[i].name, nm)) return (elem < 0 || elem >= (p->u[i].count ? p->u[i].count : 1)) ? -1 : uni_loc(p, i, elem);\n    return -1;\n",
+      "new": "GL(glGetUniformLocation, GLint, GLuint pr, const GLchar *name) {\n    prog_t *p = prog_of(pr); if (!p || !p->linked || !name) return -1;\n    // The name of a reflected struct-array member includes its indices (lights[1].color).\n    for (int i = 0; i < p->nu; i++) if (!strcmp(p->u[i].name, name)) return uni_loc(p, i, 0);\n    const char *br = strrchr(name, '[');\n    if (!br || br[1] < '0' || br[1] > '9') return -1;\n    char *end; long elem = strtol(br + 1, &end, 10);\n    if (*end != ']' || end[1] || elem > INT_MAX) return -1;\n    size_t len = (size_t)(br - name);\n    for (int i = 0; i < p->nu; i++)\n        if (strlen(p->u[i].name) == len && !strncmp(p->u[i].name, name, len))\n            return elem < (p->u[i].count ? p->u[i].count : 1) ? uni_loc(p, i, (int)elem) : -1;\n    return -1;\n"
+    }
+  ],
+  "description": "Preserve nested names and reject malformed array indices. Own the prompt state in the standalone import test only.",
+  "source": "https://github.com/seedds/nxnative/pull/4136",
+  "additional_files": [
+    {
+      "file": "dm/gfx/tests/t_gl_imports.m",
+      "replacements": [
+        {
+          "old": "// Direct GL imports and eglGetProcAddress must reach the same implementations (issue #228), including big-stack entries.\n#include \"../gl/hle_gl.m\"\n",
+          "new": "// Direct GL imports and eglGetProcAddress must reach the same implementations (issue #228), including big-stack entries.\n// Tests compile GL without the Mac front end that normally owns the prompt state.\n#define NT_NARUTO_PROMPTS_OWNER 1\n#include \"../gl/hle_gl.m\"\n"
+        },
+        {
+          "old": "    assert(h_glGetUniformLocation(pr, \"lights[0].weights\") == -1);\n    h_glUniform1i(lt, 3); assert(u[2].unit == 3);\n",
+          "new": "    assert(h_glGetUniformLocation(pr, \"lights[0].weights\") == -1);\n    // A valid 63-byte prefix must not mask trailing junk.\n    char long_name[65] = \"u_arr[\";\n    memset(long_name + 6, '0', 55);\n    memcpy(long_name + 61, \"1]x\", 4);\n    assert(h_glGetUniformLocation(pr, long_name) == -1);\n    assert(h_glGetUniformLocation(pr, \"lights[1].weights[2]\") == -1);\n    assert(h_glGetUniformLocation(pr, \"lights[1].weights[-1]\") == -1);\n    assert(h_glGetUniformLocation(pr, \"lights[1].weights[1]junk\") == -1);\n    assert(h_glGetUniformLocation(pr, \"lights[1].weights[]\") == -1);\n    assert(h_glGetUniformLocation(pr, \"lights[1].weights[1x]\") == -1);\n    assert(h_glGetUniformLocation(pr, \"lights[1].weights[9223372036854775808]\") == -1);\n    h_glUniform1i(lt, 3); assert(u[2].unit == 3);\n"
+        }
+      ]
+    }
+  ]
+}

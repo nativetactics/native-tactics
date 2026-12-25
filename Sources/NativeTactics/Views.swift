@@ -189,7 +189,7 @@ struct LibraryView: View {
         .sheet(isPresented: $showDiskUsage) {
             VStack(alignment: .leading, spacing: 16) {
                 Text(L.t("Disk usage", "Место на диске")).font(.headline)
-                ManagedStorageView(root: m.workDirRoot, autoScan: true)
+                ManagedStorageView(root: m.workDirRoot, library: m.library.entries, autoScan: true)
                 HStack {
                     Spacer()
                     Button(L.t("Close", "Закрыть")) { showDiskUsage = false }
@@ -820,7 +820,7 @@ struct WorkFolderRow: View {
                 }
             }
             if !m.building {
-                ManagedStorageView(root: m.workDirRoot).id(m.workDirRoot)
+                ManagedStorageView(root: m.workDirRoot, library: m.library.entries).id(m.workDirRoot)
             }
         }
         .disabled(m.building)
@@ -1105,6 +1105,37 @@ struct GameView: View {
     var color: Color { switch m.compat { case .supported: return .green; case .verifiedExperimental: return .blue; case .profileAvailable, .experimental: return .orange; default: return .red } }
 }
 
+private struct CopyLogButton: View {
+    let m: WizardModel
+    @State private var feedback = LogCopyFeedback()
+
+    private var title: String {
+        switch feedback.status {
+        case .idle: return L.t("Copy log", "Копировать журнал")
+        case .copying: return L.t("Copying log…", "Копирование журнала…")
+        case .copied: return L.t("Log copied", "Журнал скопирован")
+        case .failed: return L.t("Copy failed. Retry", "Журнал не скопирован. Повторить")
+        }
+    }
+
+    var body: some View {
+        Button(title) { feedback.begin() }
+            .task(id: feedback.request) { @MainActor [id = feedback.request] in
+                guard let id, !Task.isCancelled else { return }
+                let text = await m.logTextForCopy()
+                guard !Task.isCancelled, feedback.request == id else { return }
+                feedback.finish(id, text: text) { value in
+                    let board = NSPasteboard.general
+                    board.clearContents()
+                    return board.setString(value, forType: .string)
+                }
+                do { try await LogCopyFeedback.waitForDisplay() } catch { return }
+                feedback.dismiss(id)
+            }
+            .onDisappear { feedback = LogCopyFeedback() }
+    }
+}
+
 struct BuildView: View {
     @ObservedObject var m: WizardModel
 
@@ -1177,7 +1208,7 @@ struct BuildView: View {
             }
             if !m.log.isEmpty || m.logURL != nil {
                 HStack {
-                    Button(L.t("Copy log", "Копировать журнал")) { m.copyLog() }
+                    CopyLogButton(m: m)
                     ViewThatFits(in: .horizontal) {
                         HStack { logFileActions }
                         Menu { logFileActions } label: { Image(systemName: "ellipsis.circle") }

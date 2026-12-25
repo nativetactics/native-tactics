@@ -15,6 +15,10 @@ struct BuildProgress: Equatable, Sendable {
     }
 
     enum CacheChange: String, Sendable { case chain, inputs }
+    // Set by the launcher before it can read engine output. The first valid
+    // stage replaces this value even when its plan has no total stage count.
+    enum Preparation: Sendable { case inputs, folders, engine, profile, python, command, launch }
+    var preparation: Preparation?
     private(set) var stage = ""
     private(set) var number: Int?
     private(set) var stages: Int?
@@ -41,7 +45,7 @@ struct BuildProgress: Equatable, Sendable {
     /// Keep the last active stage and its last known count on failure. A driver
     /// can exit without emitting stage_end. Never reuse an earlier completed step.
     func finished(status: Int32, cancelled: Bool) -> Self {
-        guard status != 0, !cancelled, !stage.isEmpty else { return Self() }
+        guard status != 0, !cancelled, !stage.isEmpty || preparation != nil else { return Self() }
         var last = self
         last.stopped = true
         last.eta = nil
@@ -107,6 +111,18 @@ struct BuildProgress: Equatable, Sendable {
 
     static func selfTest() -> Bool {
         var p = BuildProgress()
+        for phase in [Preparation.profile, .launch] {
+            p.preparation = phase
+            p.apply("ERROR: failed before the first stage")
+            let early = p.finished(status: 2, cancelled: false)
+            guard early.stopped, early.preparation == phase, early.number == nil, early.count == nil,
+                  p.finished(status: 0, cancelled: false) == BuildProgress(),
+                  p.finished(status: 15, cancelled: true) == BuildProgress() else { return false }
+        }
+        p.apply(#"{"ev":"stage","k":1,"name":"rewrite"}"#)
+        guard p.preparation == nil else { return false }
+        p.apply(#"{"ev":"stage_end","k":1,"ok":true}"#)
+        guard p.finished(status: 2, cancelled: false) == BuildProgress() else { return false }
         p.apply(#"{"ev":"stage","k":3,"n":5,"name":"Mac shaders","step":"checking the inputs"}"#)
         p.apply(#"{"ev":"shaders_stale","reason":"chain","count":24063}"#)
         // LEGO City build-cc4.log:17, represented as the corresponding JSON event.

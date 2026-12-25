@@ -177,9 +177,12 @@ enum Setup {
         let needed = (j["needed"] as? [[String: Any]]) ?? []
         let fonts = needed.filter { ($0["title"] as? String ?? "") != "0100000000000809" }
         guard fonts.count >= 5 else { throw SetupError.invalid(L.t("the firmware lacks the shared-font packages", "в прошивке нет пакетов системных шрифтов")) }
-        let total = needed.reduce(0) { $0 + ($1["size"] as? Int ?? 0) }
-        let free: Int64 = ((try? Paths.localSupport.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?.volumeAvailableCapacityForImportantUsage).flatMap { $0 } ?? Int64.max
-        guard Int64(total) * 2 < free else { throw SetupError.invalid(L.t("not enough disk space", "мало места на диске")) }
+        guard let peak = BuildCapacity.firmwarePeak(needed) else {
+            throw SetupError.invalid(L.build("Invalid firmware package size.", "Недопустимый размер пакета прошивки."))
+        }
+        if let free = BuildCapacity.available(Paths.localSupport), peak >= free {
+            throw SetupError.invalid(L.t("not enough disk space", "мало места на диске"))
+        }
         // build in firmware.partial, then swap: a failure leaves the previous stored firmware intact
         let partial = Paths.localSupport.appendingPathComponent("firmware.partial")
         try? fm.removeItem(at: partial); try fm.createDirectory(at: partial, withIntermediateDirectories: true)

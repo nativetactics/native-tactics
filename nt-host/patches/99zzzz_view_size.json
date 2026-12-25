@@ -3,12 +3,12 @@
   "file": "dm/gfx/nvn/nvn_mtl.m",
   "replacements": [
     {
-      "old": "static int g_red_once[194];",
-      "new": "static int g_red_once[195];"
+      "old": "static _Atomic int g_red_once[205];",
+      "new": "static _Atomic int g_red_once[206];"
     },
     {
       "old": "// Shared all-zero buffer (for zeroing new textures and scissored zero clears): replaced by a bigger one when too small",
-      "new": "// Metal validation can abort before returning nil. Unknown, block and depth formats\n// have separate rules, so only reject two known color sizes that differ.\nstatic int nt_view_size_mismatch(MTLPixelFormat base, MTLPixelFormat view) {\n    if (base == view) return 0;\n    size_t a = mtl_pf_bytes(base), b = mtl_pf_bytes(view);\n    if (!a || !b || a == b) return 0;\n    RED_ONCE(194, \"incompatible texture view refused: Metal format %lu (%zu bytes) to %lu (%zu bytes)\", (unsigned long)base, a, (unsigned long)view, b);\n    return 1;\n}\n// Shared all-zero buffer (for zeroing new textures and scissored zero clears): replaced by a bigger one when too small"
+      "new": "// Metal validation can abort before returning nil. Unknown, block and depth formats\n// have separate rules, so only reject two known color sizes that differ.\nstatic int nt_view_size_mismatch(MTLPixelFormat base, MTLPixelFormat view) {\n    if (base == view) return 0;\n    size_t a = mtl_pf_bytes(base), b = mtl_pf_bytes(view);\n    if (!a || !b || a == b) return 0;\n    RED_ONCE(205, \"incompatible texture view refused: Metal format %lu (%zu bytes) to %lu (%zu bytes)\", (unsigned long)base, a, (unsigned long)view, b);\n    return 1;\n}\n// Shared all-zero buffer (for zeroing new textures and scissored zero clears): replaced by a bigger one when too small"
     },
     {
       "old": "    if (tex_need_pfv(base.pixelFormat, (MTLPixelFormat)pf) && !(base.usage & MTLTextureUsagePixelFormatView)) return base.pixelFormat;",
@@ -19,8 +19,8 @@
       "new": "            if (nvn_fmt_to_mtl(v->format, &want, swz) && want && want != (uint32_t)base.pixelFormat && !nt_view_size_mismatch(base.pixelFormat, (MTLPixelFormat)want))"
     },
     {
-      "old": "        if (r.v.set_format && tex_need_pfv(base.pixelFormat, (MTLPixelFormat)pf) && !(base.usage & MTLTextureUsagePixelFormatView)) {",
-      "new": "        if (r.v.set_format && nt_view_size_mismatch(base.pixelFormat, (MTLPixelFormat)pf)) return NULL;\n        if (r.v.set_format && tex_need_pfv(base.pixelFormat, (MTLPixelFormat)pf) && !(base.usage & MTLTextureUsagePixelFormatView)) {"
+      "old": "        if (r.v.set_format && tex_need_pfv(base.pixelFormat, (MTLPixelFormat)pf) && !(base.usage & MTLTextureUsagePixelFormatView))\n            base = tex_upgrade_pfv(&rp->t, base, (MTLPixelFormat)pf);",
+      "new": "        if (r.v.set_format && nt_view_size_mismatch(base.pixelFormat, (MTLPixelFormat)pf)) return NULL;\n        if (r.v.set_format && tex_need_pfv(base.pixelFormat, (MTLPixelFormat)pf) && !(base.usage & MTLTextureUsagePixelFormatView))\n            base = tex_upgrade_pfv(&rp->t, base, (MTLPixelFormat)pf);"
     },
     {
       "old": "        if (tex_need_pfv(t.pixelFormat, (MTLPixelFormat)vpf) && !(t.usage & MTLTextureUsagePixelFormatView)) t = tex_upgrade_pfv(c->tex, t, (MTLPixelFormat)vpf);",

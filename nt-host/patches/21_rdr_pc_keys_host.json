@@ -7,7 +7,7 @@
     },
     {
       "old": "    const char *enabled = getenv(\"DM_RDR_UI_MOUSE\");\n    if (!enabled || strcmp(enabled, \"1\") || strcmp(DM_GAME_ID, NT_RDR_UI_TITLE) ||\n        strcmp(dm_main_build(), NT_RDR_UI_BUILD)) return;\n    char version[17] = {0};\n    if (nt_rdr_read_version(dm_module_dir(), version) ||\n        !nt_rdr_ui_mouse_allowed(DM_GAME_ID, dm_main_build(), version, enabled)) {\n        LOG(\"rdr ui mouse: requires Switch control.nacp version 1.0.7\");\n        return;\n    }\n",
-      "new": "    const char *enabled = getenv(\"DM_RDR_UI_MOUSE\");\n    bool track_menu = nt_rdr_pc_keys_active();\n    if ((!track_menu && (!enabled || strcmp(enabled, \"1\"))) ||\n        strcmp(DM_GAME_ID, NT_RDR_UI_TITLE) || strcmp(dm_main_build(), NT_RDR_UI_BUILD)) return;\n    char version[17] = {0};\n    if (nt_rdr_read_version(dm_module_dir(), version)) return;\n    bool pointer = nt_rdr_ui_mouse_allowed(DM_GAME_ID, dm_main_build(), version, enabled);\n    if (!pointer && !track_menu) return;\n"
+      "new": "    const char *enabled = getenv(\"DM_RDR_UI_MOUSE\");\n    bool track_menu = nt_rdr_pc_keys_active();\n    if (!track_menu && (!enabled || strcmp(enabled, \"1\"))) return;\n    if (strcmp(DM_GAME_ID, NT_RDR_UI_TITLE) || strcmp(dm_main_build(), NT_RDR_UI_BUILD)) return;\n    char version[17] = {0};\n    if (nt_rdr_read_version(dm_module_dir(), version)) return;\n    bool pointer = nt_rdr_ui_mouse_allowed(DM_GAME_ID, dm_main_build(), version, enabled);\n    if (!pointer && !track_menu) return;\n"
     },
     {
       "old": "                          getenv(\"DM_RDR_UI_MOUSE_LOG\"));\n",

@@ -1,0 +1,45 @@
+{
+  "file": "dm/gfx/nvn/nvn_mtl.m",
+  "description": "Skip a compressed-alias scan when no registered texture has the opposite storage type.",
+  "replacements": [
+    {
+      "old": "typedef struct { uint32_t n, cap; bcp_ent e[]; } bcp_cell;",
+      "new": "typedef struct { uint32_t n, cap, n_bc; bcp_ent e[]; } bcp_cell;\n// Both the index and this count are protected by g_bcp_lk. Only opposite\n// sides can match. A lookup can come from an unregistered texture.\nstatic inline uint32_t bcp_scan_count(const bcp_cell *c, int kind) {\n    return c && (kind > 0 ? c->n_bc != 0 : c->n_bc != c->n) ? c->n : 0;\n}"
+    },
+    {
+      "old": "                if (!c) nc->n = 0;\n                nc->cap = cap; c = nc; nvn_hm_put(&g_bcp_idx, &k, c);",
+      "new": "                if (!c) nc->n = nc->n_bc = 0;\n                nc->cap = cap; c = nc; nvn_hm_put(&g_bcp_idx, &k, c);"
+    },
+    {
+      "old": "            i = c->n++;\n        }\n        c->e[i] = (bcp_ent){id_, *t};",
+      "new": "            i = c->n++;\n        } else {\n            c->n_bc -= bcp_kind(&c->e[i].t) < 0;\n        }\n        c->n_bc += kt < 0;\n        c->e[i] = (bcp_ent){id_, *t};"
+    },
+    {
+      "old": "for (uint32_t j = 0; j < c->n; j++) if (j != i && bcp_match(t, kt,",
+      "new": "for (uint32_t j = 0, end = bcp_scan_count(c, kt); j < end; j++) if (j != i && bcp_match(t, kt,"
+    },
+    {
+      "old": "        id_pos_set(&g_bcp_pos, id_, NULL, 0);\n        c->e[i] = c->e[--c->n];",
+      "new": "        id_pos_set(&g_bcp_pos, id_, NULL, 0);\n        c->n_bc -= bcp_kind(&c->e[i].t) < 0;\n        c->e[i] = c->e[--c->n];"
+    },
+    {
+      "old": "for (uint32_t i = 0; c && i < c->n && !got; i++) if (bcp_match(t, k,",
+      "new": "for (uint32_t i = 0, end = bcp_scan_count(c, k); i < end && !got; i++) if (bcp_match(t, k,"
+    }
+  ],
+  "additional_files": [
+    {
+      "file": "dm/gfx/tests/t_reg_index.m",
+      "replacements": [
+        {
+          "old": "static void reg(int id_, int m, int add) {",
+          "new": "// Was there a matching pair after additions, in either order? Exercise an\n// in-place update as well as remove/reinsert, as registration may revive an ID.\nstatic int nt_registered(int id_) {\n    for (uint32_t j=0; j<g_nbcp_uncomp; j++) if (g_bcp_uncomp[j].id==id_) return 1;\n    return 0;\n}\nstatic void nt_pair_tests(void) {\n    const void *key=g_store[3];\n    tex_t u=tex_at(3),v=tex_at(3),w=tex_at(3),bc=tex_at(3),small=tex_at(3),lo=tex_at(3),q;\n    u.serial=101; v.serial=102; w.serial=103; bc.serial=104; small.serial=105; lo.serial=106;\n    bc.d.format=NVN_FORMAT_RGBA_DXT5; bc.d.width=bc.d.height=256;\n    small.d.format=NVN_FORMAT_RGBA_DXT1; small.d.width=small.d.height=256; lo.d.format=NVN_FORMAT_RG32UI;\n    #define NT_COUNT(n_,bc_) do { const bcp_cell *c=nvn_hm_get(&g_bcp_idx,&key); \\\n        CHECK((!c && !(n_)) || (c && c->n==(n_) && c->n_bc==(bc_)),\"occupancy\"); } while(0)\n    #define NT_GEN atomic_load_explicit(&g_bcp_pair_gen,memory_order_acquire)\n    CHECK(bcp_kind(&bc)==-16 && bcp_kind(&small)==-8 && bcp_kind(&u)==16 && bcp_kind(&lo)==8,\"fixture formats\");\n    NT_COUNT(0,0);\n    uint64_t gen=NT_GEN;\n    bcp_idx(301,&u,1);bcp_idx(302,&v,1);bcp_idx(303,&w,1);NT_COUNT(3,0);\n    CHECK(!bcp_find(&u,&q) && bcp_find(&bc,&q) && NT_GEN==gen,\"an unregistered BC query still finds plain entries\");\n    bcp_idx(304,&bc,1);NT_COUNT(4,1);\n    CHECK(NT_GEN==++gen && nt_registered(301) && nt_registered(302) && nt_registered(303),\"BC after three plain\");\n    CHECK(bcp_find(&u,&q) && q.serial==bc.serial,\"plain finds BC\");\n    bcp_idx(302,&v,0);NT_COUNT(3,1);\n    CHECK(!nt_registered(302) && id_pos_get(&g_bcp_pos,304,key)==1,\"moved BC index\");\n    bcp_idx(304,&bc,0);NT_COUNT(2,0);\n    CHECK(!bcp_find(&u,&q) && NT_GEN==gen,\"last BC removed\");\n    bcp_idx(304,&bc,1);NT_COUNT(3,1);\n    bcp_idx(304,&bc,1);NT_COUNT(3,1); gen+=2;\n    CHECK(NT_GEN==gen,\"repeated registration retains pairing semantics\");\n    bcp_idx(304,&small,1);NT_COUNT(3,1);\n    CHECK(!bcp_find(&u,&q) && !bcp_find(&small,&q) && NT_GEN==gen,\"8-byte BC does not pair with 16-byte texels\");\n    bcp_idx(304,&v,1);NT_COUNT(3,0);\n    bcp_idx(304,&bc,1);NT_COUNT(3,1);\n    CHECK(NT_GEN==++gen && bcp_find(&u,&q),\"type flip\");\n    bcp_idx(301,&u,0);bcp_idx(303,&w,0);NT_COUNT(1,1);\n    CHECK(!bcp_find(&bc,&q) && bcp_find(&u,&q),\"an unregistered plain query still finds BC\");\n    bcp_idx(305,&small,1);NT_COUNT(2,2);\n    bcp_idx(304,&bc,0);NT_COUNT(1,1);\n    bcp_idx(304,&bc,0);NT_COUNT(1,1);\n    bcp_idx(306,&lo,1);NT_COUNT(2,1);\n    CHECK(NT_GEN==++gen && nt_registered(306) && bcp_find(&lo,&q) && q.serial==small.serial,\"plain after BC\");\n    bcp_idx(306,&lo,0); bcp_idx(305,&small,0);NT_COUNT(0,0);\n    bcp_idx(305,&small,1); bcp_idx(306,&u,1); NT_COUNT(2,1);\n    CHECK(NT_GEN==gen && !bcp_find(&u,&q) && !nt_registered(306),\"recreated address, incompatible kinds\");\n    bcp_idx(305,&small,0); bcp_idx(306,&u,0);NT_COUNT(0,0);\n    #undef NT_COUNT\n    #undef NT_GEN\n}\n\nstatic void reg(int id_, int m, int add) {"
+        },
+        {
+          "old": "    // KTGL's ring: 20,000 IDs, each registration moving the next ID onto one of 3 textures",
+          "new": "    nt_pair_tests();\n    // KTGL's ring: 20,000 IDs, each registration moving the next ID onto one of 3 textures"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "file": "dm/host/crash.c",
+  "description": "Annotate faulting address si->si_addr (FAR) on SIGSEGV/SIGBUS via dm_gfx_addr_note so [xBase, #offset] crashes into live or retired GPU pools report pool history even when no register equals si->si_addr.",
+  "replacements": [
+    {
+      "old": "    // What the graphics layer knows of the addresses in the registers (dm_gfx_addr_note: the memory pool, a texture's storage, a GPU write the host recorded on the page). A game's own\n    // data overwritten with float words (PRAGMATA's render command lists) asks whether the GPU or a host copy wrote there\n    for (int i = 0; i < 29; i++) {",
+      "new": "    // What the graphics layer knows of the faulting address (SIGSEGV/SIGBUS) and the addresses in the registers (dm_gfx_addr_note: the memory pool, a texture's storage, a GPU write the host recorded on the page).\n    // A fault via [xN, #offset] can land in a live or retired GPU pool even when no register equals si->si_addr.\n    if ((sig == SIGSEGV || sig == SIGBUS) && si) {\n        uint64_t fa = (uint64_t)(uintptr_t)si->si_addr; char note[512]; note[0] = 0;\n        if (fa >= 0x100000000ull) {\n            dm_gfx_addr_note(fa, note, sizeof note);\n            if (note[0]) fprintf(stderr, \"[dm] addr %#llx:%s\\n\", (unsigned long long)fa, note);\n        }\n    }\n    for (int i = 0; i < 29; i++) {"
+    }
+  ]
+}

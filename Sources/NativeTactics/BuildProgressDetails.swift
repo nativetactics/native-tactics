@@ -6,6 +6,17 @@ struct BuildProgressDetails: View {
     private var title: String {
         var parts = [String]()
         if progress.stopped { parts.append(L.t("Last reported step", "Последний этап сборки")) }
+        if progress.stopped, let phase = progress.preparation {
+            switch phase {
+            case .inputs: parts.append(L.t("Checking inputs", "Проверка исходных данных"))
+            case .folders: parts.append(L.t("Checking build folders", "Проверка папок сборки"))
+            case .engine: parts.append(L.t("Engine", "Движок"))
+            case .profile: parts.append(L.t("Preparing game profile", "Подготовка профиля игры"))
+            case .python: parts.append(L.t("Checking build Python…", "Проверяем Python для сборки…"))
+            case .command: parts.append(L.t("Preparing build command", "Подготовка команды сборки"))
+            case .launch: parts.append(L.t("Starting build process", "Запуск процесса сборки"))
+            }
+        }
         if let k = progress.number {
             parts.append(progress.stages.map { "\(k)/\($0)" } ?? L.t("Stage \(k)", "Этап \(k)"))
         }

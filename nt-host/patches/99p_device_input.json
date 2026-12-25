@@ -79,16 +79,16 @@
       "file": "dm/host/front_mac.m",
       "replacements": [
         {
-          "old": "    if (d.xAxis.value != 0.f || d.yAxis.value != 0.f) return 1;",
-          "new": "    if (nt_pro_native_live(right, d.xAxis.value, d.yAxis.value)) return 1;"
+          "old": "    nz[0] = d.xAxis.value != 0.f || (u && u.xAxis.value != 0.f);",
+          "new": "    nz[0] = nt_pro_native_live(right, d.xAxis.value, 0.f) || (u && nt_pro_native_live(right, u.xAxis.value, 0.f));"
         },
         {
-          "old": "    return u && (u.xAxis.value != 0.f || u.yAxis.value != 0.f);",
-          "new": "    return u && nt_pro_native_live(right, u.xAxis.value, u.yAxis.value);"
+          "old": "    nz[1] = d.yAxis.value != 0.f || (u && u.yAxis.value != 0.f);",
+          "new": "    nz[1] = nt_pro_native_live(right, 0.f, d.yAxis.value) || (u && nt_pro_native_live(right, 0.f, u.yAxis.value));"
         },
         {
-          "old": "        int nz[2] = {g.leftThumbstick.xAxis.value != 0.f || g.leftThumbstick.yAxis.value != 0.f,\n                     g.rightThumbstick.xAxis.value != 0.f || g.rightThumbstick.yAxis.value != 0.f};",
-          "new": "        int nz[2] = {nt_pro_native_live(0, g.leftThumbstick.xAxis.value, g.leftThumbstick.yAxis.value),\n                     nt_pro_native_live(1, g.rightThumbstick.xAxis.value, g.rightThumbstick.yAxis.value)};"
+          "old": "        int nz[4] = {g.leftThumbstick.xAxis.value != 0.f, g.leftThumbstick.yAxis.value != 0.f,\n                     g.rightThumbstick.xAxis.value != 0.f, g.rightThumbstick.yAxis.value != 0.f};",
+          "new": "        int nz[4] = {nt_pro_native_live(0, g.leftThumbstick.xAxis.value, 0.f), nt_pro_native_live(0, 0.f, g.leftThumbstick.yAxis.value),\n                     nt_pro_native_live(1, g.rightThumbstick.xAxis.value, 0.f), nt_pro_native_live(1, 0.f, g.rightThumbstick.yAxis.value)};"
         },
         {
           "old": "dm_joy_mouse(0, 1, 0, 0, DM_JOYMOUSE_CONNECTED);",

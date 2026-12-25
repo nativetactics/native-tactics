@@ -242,6 +242,62 @@ enum DiagnosticReport {
         return Array(matches.prefix(limit).map(\.0))
     }
 
+    private static func engineName(_ value: String?) -> String {
+        switch value {
+        case "nxnative": return "nxnative"
+        case "macnativegames": return "macnativegames"
+        default: return "unknown"
+        }
+    }
+
+    private static func launcherNumber(_ value: Any?) -> String {
+        guard let s = value as? String, s.utf8.count <= 32,
+              s.range(of: #"^[0-9]+(?:\.[0-9]+){0,3}\z"#, options: .regularExpression) != nil else { return "dev" }
+        return s
+    }
+
+    // The selection describes future builds only. Never infer a game's kit from this record.
+    static func selectedNXNative(store: EngineKitStore, managed: Bool) -> [String: Any] {
+        guard managed else { return ["kind": "custom"] }
+        guard let active = try? store.selection().active else { return ["kind": "unverified"] }
+        if active == EngineKit.bundled { return ["kind": "bundled"] }
+        guard let release = try? store.signedRelease(active) else { return ["kind": "unverified"] }
+        return ["kind": "signed", "kit_id": release.id, "kit_sequence": release.kit.sequence]
+    }
+
+    static func gameSummary(_ entry: LibraryEntry, store: EngineKitStore) -> [String: Any] {
+        let id = (entry.titleID ?? "").lowercased()
+        let title = EngineKit.isHex(id, 16) ? id.uppercased() : "unknown"
+        let engine = engineName(entry.engine)
+        let missing = entry.missing
+        var row: [String: Any] = [
+            "title_id": title, "engine": engine, "cloud_synced": entry.cloudSynced ?? false,
+            "missing": missing, "host_build": ["status": "unknown"]
+        ]
+        guard engine == "nxnative", !missing, title != "unknown", entry.path.hasPrefix("/"),
+              entry.url.pathExtension.lowercased() == "app" else { return row }
+        let result = BuildReceiptStore.readAndVerify(app: entry.url)
+        if case .legacyMissing = result { return row }
+        row["host_build"] = ["status": "unverified"]
+        guard case .valid(let receipt) = result, receipt.titleID == title,
+              let digest = receipt.host.dmhostSHA256, EngineKit.isHex(digest, 64) else { return row }
+        // A fast host update can leave guest/shader stages on another revision.
+        // Only emit the bounded host fields checked by readAndVerify, never a plist or error.
+        let host = receipt.host
+        var build: [String: Any] = [
+            "status": "dmhost_matched", "dmhost_sha256": digest,
+            "kit_status": host.engineKitID == nil ? "unknown" : "unverified",
+            "upstream_sha": host.upstreamSHA ?? "unknown", "receipt_kit_id": host.engineKitID ?? "unknown"
+        ]
+        if let kit = host.engineKitID, let release = try? store.signedRelease(kit) {
+            guard release.kit.upstream == host.upstreamSHA, release.kit.patchRecipe == host.patchRecipe else { return row }
+            build["kit_status"] = "signed_manifest"
+            build["kit_sequence"] = release.kit.sequence
+        }
+        row["host_build"] = build
+        return row
+    }
+
     /// Collects a sanitized offline diagnostic ZIP archive (launcher + recent game logs + crash reports).
     static func collect(
         to destinationURL: URL? = nil,
@@ -279,20 +335,17 @@ enum DiagnosticReport {
 
         let receipt = loadBuildReceipt()
         let info = Bundle.main.infoDictionary ?? [:]
-        let appVer = (info["CFBundleShortVersionString"] as? String) ?? "dev"
-        let buildVer = (info["CFBundleVersion"] as? String) ?? "dev"
+        let appVer = launcherNumber(info["CFBundleShortVersionString"])
+        let buildVer = launcherNumber(info["CFBundleVersion"])
         let gpuName = MTLCreateSystemDefaultDevice()?.name ?? "unavailable"
         let ramGB = Double(ProcessInfo.processInfo.physicalMemory) / 1_073_741_824.0
         let engines: [[String: Any]] = EngineRegistry.shared.engines.map {
-            ["id": $0.id, "available": $0.available, "profiles": $0.titles.count]
+            ["id": engineName($0.id), "available": $0.available, "profiles": $0.titles.count]
         }
+        let store = EngineKitStore.application
+        let selected = selectedNXNative(store: store, managed: EngineKitStore.Context.current.managed)
         let games: [[String: Any]] = ((try? LibraryIndex.load()) ?? []).map {
-            [
-                "title_id": $0.titleID ?? "unknown",
-                "engine": $0.engine ?? "unknown",
-                "cloud_synced": $0.cloudSynced ?? false,
-                "missing": $0.missing,
-            ]
+            gameSummary($0, store: store)
         }
 
         var crashCount = 0
@@ -354,6 +407,8 @@ enum DiagnosticReport {
             "schema": "nativetactics-diagnostic-2",
             "created_at": ISO8601DateFormatter().string(from: Date()),
             "app_version": appVer,
+            "launcher_version": appVer,
+            "selected_nxnative": selected,
             "bundle_version": buildVer,
             "macos": ProcessInfo.processInfo.operatingSystemVersionString,
             "hw_model": sysctlString("hw.model"),
@@ -384,7 +439,12 @@ enum DiagnosticReport {
         Generated locally; never uploaded automatically.
         Personal paths (/Users/<user>), usernames, emails, and auth tokens have been scrubbed.
         Files:
-          - summary.json   App/build receipt, Mac hardware, Metal GPU, engines, game Title IDs
+          - summary.json   Launcher version and build receipt, hardware, engines, game Title IDs
+            selected_nxnative is the current selection for builds.
+            games[].host_build identifies the installed dmhost only. dmhost_matched means
+            its hash matched the local receipt. receipt_kit_id is a receipt claim only.
+            kit_sequence requires a matching signed manifest. When status or kit_status is
+            unknown or unverified, never infer missing fields from the selection.
           - launcher.log   Recent Native Tactics launcher log lines (if available)
           - game-logs/     Recent scrubbed game runtime logs (if available)
           - errors.txt     Extracted FATAL / crash / signal lines (if any)

@@ -1460,8 +1460,8 @@ static void nt_lego_costume_written(const uint8_t *table, const uint8_t *entry, 
 static void nt_lego_pda_post_load(void) {
     const char *opt = getenv("DM_LEGO_PDA_TOUCH");
     const char *trace = getenv("DM_LEGO_PDA_TRACE");
-    if (!opt || strcmp(opt, "1") || strcmp(DM_GAME_ID, NT_LEGO_PS_TITLE) ||
-        strcmp(dm_main_build(), NT_LEGO_PS_BUILD)) return;
+    if (!opt || strcmp(opt, "1")) return;
+    if (strcmp(DM_GAME_ID, NT_LEGO_PS_TITLE) || strcmp(dm_main_build(), NT_LEGO_PS_BUILD)) return;
     for (int i = 0; i < g_nmod; ++i) {
         module_t *module = &g_mod[i];
         if (strcmp(module->name, "main")) continue;

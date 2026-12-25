@@ -65,7 +65,7 @@ final class AppUpdater: ObservableObject {
     private init() {}
 
     static var currentVersion: String {
-        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.4.37"
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.4.38"
     }
 
     static var currentBuild: String? {
@@ -81,28 +81,28 @@ final class AppUpdater: ObservableObject {
     static var changelog: [ChangeItem] {
         [
             ChangeItem(
-                icon: "waveform",
+                icon: "cpu",
                 color: .blue,
-                titleEN: "Audio and graphics fixes",
-                titleRU: "Исправления звука и графики",
-                detailEN: "Short audio buffers return sooner. The Vulkan backend releases temporary Metal objects during play. Rebuild a game to use the updated runtime.",
-                detailRU: "Короткие звуковые буферы возвращаются быстрее. При работе через Vulkan временные объекты Metal освобождаются по ходу игры. Чтобы применить изменения, пересоберите игру."
+                titleEN: "Updated nxnative engine and faster rebuilds",
+                titleRU: "Обновлённый движок nxnative и быстрые пересборки",
+                detailEN: "Bundled nxnative 39a9369e0 (267 patches) with async compute queue, Metal 4 whole-pipeline archiving, 64 KiB texture alignment, intermediate shader translation cache with shared SSD quota, and prepared-tree reuse.",
+                detailRU: "Встроен движок nxnative 39a9369e0 (267 патчей): вторая очередь Metal 4 для async compute, цельная архивация PSO, выравнивание сжимаемых текстур 64 KiB, промежуточный кэш трансляции шейдеров с общим лимитом SSD и повторное использование распакованных файлов."
             ),
             ChangeItem(
-                icon: "keyboard",
-                color: .orange,
-                titleEN: "Keyboard and controller input",
-                titleRU: "Клавиатура и контроллеры",
-                detailEN: "Improved key handling after switching windows and controller selection for games that require a Joy-Con 2 pair.",
-                detailRU: "Исправлена обработка клавиш при смене окна и выбор контроллера в играх, которым нужна пара Joy-Con 2."
-            ),
-            ChangeItem(
-                icon: "externaldrive",
+                icon: "externaldrive.badge.checkmark",
                 color: .green,
-                titleEN: "Game files and saves",
-                titleRU: "Файлы игр и сохранения",
-                detailEN: "Save imports use the active player profile. The library checks the destination before moving a game. The wizard detects incomplete program metadata earlier.",
-                detailRU: "Импорт сохранений учитывает активного игрока. Библиотека проверяет папку перед переносом игры. Мастер раньше распознаёт неполные данные программы."
+                titleEN: "Storage planning and cloud reliability",
+                titleRU: "Контроль места на диске и надёжность облака",
+                detailEN: "Pre-build free-space checks, clearer managed-storage breakdown, safer rclone cloud transfers without terminal stalls, and verified save archive handling.",
+                detailRU: "Проверка свободного места перед сборкой, наглядная сводка по кэшам и хранилищу, безопасная передача через rclone без зависаний на EOF и усиленная проверка архивов сохранений."
+            ),
+            ChangeItem(
+                icon: "wrench.and.screwdriver",
+                color: .orange,
+                titleEN: "Stability and crash diagnostics",
+                titleRU: "Стабильность и диагностика сбоев",
+                detailEN: "Fixed Switch Pro stick recovery, save-sync lock release before restart, heap-alias and BC texture visibility, and added faulting-address GPU pool annotations to crash reports.",
+                detailRU: "Исправлено восстановление стика Switch Pro, снятие блокировок сохранений перед перезапуском, видимость BC-текстур и алиасов пулов, а в отчёты о сбоях добавлена привязка адреса сбоя к пулам GPU."
             )
         ]
     }

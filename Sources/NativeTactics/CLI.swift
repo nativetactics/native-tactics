@@ -246,7 +246,8 @@ enum CLI {
         let req = BuildRequest(keys: keysCopy, titleKeys: titleKeys, firmware: firmware, base: base, update: upd?.path, dlc: dlc,
                                outDir: out, appName: name, work: o["work"], compat: compat,
                                titleID: g.applicationID, bundleID: o["bundle-id"], dataDir: o["data-dir"], macSign: o["mac-sign"],
-                               updateVersion: upd?.versionNumber.map(String.init), checkoutOverride: pendingEnginePath)
+                               updateVersion: upd?.versionNumber.map(String.init), checkoutOverride: pendingEnginePath,
+                               originalInputs: [o["keys"], o["title-keys"], o["firmware"]].compactMap { $0 })
         say("[4/4] " + L.t("build", "сборка") + " → \(req.outApp)")
         if let c = req.shaderCorpus { say("      " + L.t("shader corpus", "записанные шейдеры") + ": \(Corpus.shaders(req.titleID)) → \(c)") }
         var last = -1

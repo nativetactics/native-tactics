@@ -211,8 +211,8 @@ static void nt_lego_shell_update(void *framework) {
 
 static void nt_lego_shell_mouse_post_load(void) {
     const char *mode = getenv("DM_LEGO_SHELL_MOUSE");
-    if (!mode || strcmp(mode, "1") || !nt_lego_pda_enabled() || strcmp(DM_GAME_ID, NT_LEGO_PS_TITLE) ||
-        strcmp(dm_main_build(), NT_LEGO_PS_BUILD)) return;
+    if (!mode || strcmp(mode, "1") || !nt_lego_pda_enabled()) return;
+    if (strcmp(DM_GAME_ID, NT_LEGO_PS_TITLE) || strcmp(dm_main_build(), NT_LEGO_PS_BUILD)) return;
     for (int i = 0; i < g_nmod; ++i) {
         module_t *module = &g_mod[i];
         if (strcmp(module->name, "main")) continue;

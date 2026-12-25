@@ -18,8 +18,8 @@
       "new": "host / 'romfs_image.h', host / 'input_map.h', host / 'dm_input.h', host / 'nt_launcher_check.h', HERE.parent / 'games/game.py', host / 'save_sync.c'"
     },
     {
-      "old": "    info['DMModuleFiles'] = [p.name for p in mods]\n",
-      "new": "    info['DMModuleFiles'] = [p.name for p in mods]\n    if required_modules is not None: info['DMRequiredModules'] = required_modules\n"
+      "old": "        info['DMModuleFiles'] = [p.name for p in mods]\n",
+      "new": "        info['DMModuleFiles'] = [p.name for p in mods]\n        if required_modules is not None: info['DMRequiredModules'] = required_modules\n"
     }
   ],
   "additional_files": [

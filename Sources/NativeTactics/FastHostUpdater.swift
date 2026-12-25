@@ -362,7 +362,9 @@ final class FastHostUpdater: ObservableObject {
             }
 
             var env = ShaderSnapshotPolicy.unscoped(ProcessInfo.processInfo.environment)
-            if fm.fileExists(atPath: "/Applications/Xcode.app/Contents/Developer") {
+            // Keep a deliberate selection local to the build. Do not silently switch SDKs.
+            if (env["DEVELOPER_DIR"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+               fm.fileExists(atPath: "/Applications/Xcode.app/Contents/Developer") {
                 env["DEVELOPER_DIR"] = "/Applications/Xcode.app/Contents/Developer"
             }
             env.removeValue(forKey: "DM_GAMES_DIR")

@@ -5,12 +5,12 @@
       "file": "dm/gfx/nvn/nvn_mtl.m",
       "replacements": [
         {
-          "old": "static int g_red_once[193];",
-          "new": "static int g_red_once[194];"
+          "old": "static _Atomic int g_red_once[204];",
+          "new": "static _Atomic int g_red_once[205];"
         },
         {
           "old": "    if (!g_enc) g_nua_pend = 0;   // discard any pending image write from an earlier draw that exited before opening a pass\n    ua_prepare_prog(pr, 0x1f);",
-          "new": "    if (!g_enc) g_nua_pend = 0;   // discard any pending image write from an earlier draw that exited before opening a pass\n    // Unbinding a stream leaves the previous address in Metal's argument table. Stop before\n    // vertex fetch, including a repeated draw after the dirty bit would have been cleared.\n    // An absent attribute or unknown format uses the descriptor's constant fallback instead.\n    if (!g_mtk.on && !g_geo_program && pr && pr->sh[0] && pr->sh[0]->rf.nv) {\n        const nvn_refl *rf = &pr->sh[0]->rf;\n        for (unsigned m = vs_streams(rf); m; m &= m - 1) {\n            unsigned st = __builtin_ctz(m);\n            if (__builtin_expect(!S.vbuf[st].address, 0)) {\n                for (int v = 0; v < rf->nv; ++v) {\n                    unsigned a = rf->v[v].nvn;\n                    if (a >= 32 || a >= S.nattr || S.attr[a].stream != st || vfmt(S.attr[a].fmt) == MTLVertexFormatInvalid) continue;\n                    RED_ONCE(193, \"vertex stream %u unbound for active attribute %u; draw skipped\", st, a);\n                    return;\n                }\n            }\n        }\n    }\n    ua_prepare_prog(pr, 0x1f);"
+          "new": "    if (!g_enc) g_nua_pend = 0;   // discard any pending image write from an earlier draw that exited before opening a pass\n    // Unbinding a stream leaves the previous address in Metal's argument table. Stop before\n    // vertex fetch, including a repeated draw after the dirty bit would have been cleared.\n    // An absent attribute or unknown format uses the descriptor's constant fallback instead.\n    if (!g_mtk.on && !g_geo_program && pr && pr->sh[0] && pr->sh[0]->rf.nv) {\n        const nvn_refl *rf = &pr->sh[0]->rf;\n        for (unsigned m = vs_streams(rf); m; m &= m - 1) {\n            unsigned st = __builtin_ctz(m);\n            if (__builtin_expect(!S.vbuf[st].address, 0)) {\n                for (int v = 0; v < rf->nv; ++v) {\n                    unsigned a = rf->v[v].nvn;\n                    if (a >= 32 || a >= S.nattr || S.attr[a].stream != st || vfmt(S.attr[a].fmt) == MTLVertexFormatInvalid) continue;\n                    RED_ONCE(204, \"vertex stream %u unbound for active attribute %u; draw skipped\", st, a);\n                    return;\n                }\n            }\n        }\n    }\n    ua_prepare_prog(pr, 0x1f);"
         }
       ]
     }
