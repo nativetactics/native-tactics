@@ -5,7 +5,9 @@ import CryptoKit
 final class EngineKitTests: XCTestCase {
     private let signing = Curve25519.Signing.PrivateKey()
     private var trust: EngineKit.Trust {
-        .init(publicKey: signing.publicKey.rawRepresentation, launcherVersion: "0.4.35")
+        // Bundle.main identifies the XCTest runner. Exercise the specified release of the launcher.
+        .init(publicKey: signing.publicKey.rawRepresentation,
+              launcherVersion: ProcessInfo.processInfo.environment["KIT_LAUNCHER_VERSION"] ?? "0.4.38")
     }
     private var fixture: [String: Any] {
         let hash = String(repeating: "b", count: 64)
@@ -48,7 +50,11 @@ final class EngineKitTests: XCTestCase {
         fails(.invalidSignature, try other.verify(bytes))
         fails(.invalidSignature, try trust.verify(signed(data, overriding: data + Data("\n".utf8))))
         fails(.invalidSignature, try trust.verify(Data(repeating: 32, count: EngineKit.maxFeedSize + 1)))
-        fails(.incompatible("0.5.0"), try offer(["minimumLauncher": "0.5.0"]))
+        let earlier = EngineKit.Trust(publicKey: signing.publicKey.rawRepresentation, launcherVersion: "0.4.35")
+        var requiresUpdate = fixture
+        requiresUpdate["minimumLauncher"] = "0.4.38"
+        let newer = try signed(JSONSerialization.data(withJSONObject: requiresUpdate))
+        fails(.incompatible("0.4.38"), try earlier.verify(newer))
         for change: [String: Any] in [["scope": "other"], ["sequence": -1], ["chain": "a"],
                                       ["patchRecipe": "../"], ["upstream": "main"], ["archiveBytes": 0],
                                       ["archiveBytes": EngineKit.maxArchiveSize + 1], ["patchCount": 0],
@@ -72,7 +78,7 @@ final class EngineKitTests: XCTestCase {
             .deletingLastPathComponent().deletingLastPathComponent()
         let lock = root.appendingPathComponent("scripts/engine_kit_lock.json")
         // Review the sequence and the approved inputs together whenever the bundled layer changes.
-        XCTAssertEqual(EngineKitStore.bundledSequence, 2026122501)
+        XCTAssertEqual(EngineKitStore.bundledSequence, 2026122602)
         XCTAssertEqual(try EngineKit.fingerprint(lock), EngineKitStore.bundledLockSHA256)
     }
 
@@ -204,6 +210,7 @@ final class EngineKitTests: XCTestCase {
         }
         let fm = FileManager.default
         let base = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try fm.createDirectory(at: base, withIntermediateDirectories: false)
         defer { try? fm.removeItem(at: base) }
         func read(_ path: String) throws -> (EngineKit.Signed, URL) {
             let input = URL(fileURLWithPath: path, isDirectory: true)
@@ -214,15 +221,18 @@ final class EngineKitTests: XCTestCase {
         let (a, archiveA) = try read(first)
         let (b, archiveB) = try read(second)
         let oldLauncher = EngineKit.Trust(publicKey: signing.publicKey.rawRepresentation, launcherVersion: "0.4.34")
-        if b.kit.minimumLauncher == "0.4.35" {
+        if b.kit.minimumLauncher.compare("0.4.34", options: .numeric) == .orderedDescending {
             let bytes = try Data(contentsOf: URL(fileURLWithPath: second).appendingPathComponent("payload.json"))
-            fails(.incompatible("0.4.35"), try oldLauncher.verify(signed(bytes)))
+            fails(.incompatible(b.kit.minimumLauncher), try oldLauncher.verify(signed(bytes)))
         }
         // A launcher upgrade changes the bundled floor, never the existing selection.
         let prior = EngineKitStore(base: base, trust: trust, bundledLayer: nil, minimumSequence: a.kit.sequence)
         let installedA = try prior.install(a, archive: archiveA, expected: prior.selection())
         let saved = try prior.selection()
         let patchUpdate = env["KIT_PATCH_ONLY"] == "1"
+        let sameShaderChain = env["KIT_SAME_CHAIN"] == "1"
+        XCTAssertFalse(patchUpdate && sameShaderChain, "Choose one upgrade scenario")
+        XCTAssertGreaterThan(b.kit.sequence, a.kit.sequence)
         let store: EngineKitStore
         if patchUpdate {
             XCTAssertEqual(b.kit.sequence, EngineKitStore.bundledSequence)
@@ -234,18 +244,33 @@ final class EngineKitTests: XCTestCase {
             XCTAssertEqual(try store.channelStatus(b, expected: .init()), .available)
         } else {
             XCTAssertNotEqual(a.kit.upstream, b.kit.upstream)
-            XCTAssertNotEqual(a.kit.chain, b.kit.chain)
-            store = EngineKitStore(base: base, trust: trust, bundledLayer: nil, minimumSequence: b.kit.sequence)
+            if sameShaderChain {
+                // Exercise a new upstream kit with the already shipped launcher and its existing floor.
+                XCTAssertEqual(a.kit.chain, b.kit.chain)
+                XCTAssertEqual(a.kit.translatorSHA256, b.kit.translatorSHA256)
+                store = EngineKitStore(base: base, trust: trust, bundledLayer: nil, minimumSequence: a.kit.sequence)
+            } else {
+                XCTAssertNotEqual(a.kit.chain, b.kit.chain)
+                store = EngineKitStore(base: base, trust: trust, bundledLayer: nil, minimumSequence: b.kit.sequence)
+            }
         }
         XCTAssertEqual(try store.activeRoot(), installedA)
-        XCTAssertEqual(try store.channelStatus(a, expected: saved), .noUpdate)
-        fails(.olderRelease, try store.install(a, archive: archiveA, expected: saved))
+        if sameShaderChain {
+            // The old release is current until the standalone kit is accepted.
+            XCTAssertEqual(try store.channelStatus(a, expected: saved), .current)
+            XCTAssertEqual(try store.install(a, archive: archiveA, expected: saved), installedA)
+        } else {
+            XCTAssertEqual(try store.channelStatus(a, expected: saved), .noUpdate)
+            fails(.olderRelease, try store.install(a, archive: archiveA, expected: saved))
+        }
         XCTAssertEqual(try store.selection(), saved)
         XCTAssertEqual(try store.channelStatus(b, expected: saved), .available)
         _ = try store.install(b, archive: archiveB, expected: saved)
         let current = try store.selection()
         XCTAssertEqual(try store.channelStatus(b, expected: current), .current)
         XCTAssertEqual(try store.channelStatus(a, expected: current), .noUpdate)
+        fails(.olderRelease, try store.install(a, archive: archiveA, expected: current))
+        XCTAssertEqual(try store.selection(), current)
         XCTAssertEqual(current.active, b.id)
         XCTAssertEqual(current.previous, a.id)
         let currentCheckout = store.directory(b.id).appendingPathComponent("upstream-nxnative")

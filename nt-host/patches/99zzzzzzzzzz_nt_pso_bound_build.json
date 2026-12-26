@@ -14,16 +14,16 @@
       "new": "            def nt_single_keys():\n                fb_set, fc_set = set(fb), set(fc)\n                return bundle_keys3(lib_dir, [b for b in bases if b not in fb_set], [c for c in computes if c not in fc_set], cmap, lib_tags, declared_cache, sparse_off_false=sparse_fb or None)\n            if ntbind.can_reuse(work, arch, key, files, repair=True, single_keys=nt_single_keys):"
     },
     {
-      "old": "part_pipelines=0, scratch=None, sparse_fallbacks=None):\n    \"\"\"Limit compiler input size",
-      "new": "part_pipelines=0, scratch=None, sparse_fallbacks=None, nt_unknown=None):\n    \"\"\"Limit compiler input size"
+      "old": "part_pipelines=0, scratch=None, sparse_fallbacks=None, base_jobs=1):\n    \"\"\"Limit compiler input size",
+      "new": "part_pipelines=0, scratch=None, sparse_fallbacks=None, base_jobs=1, nt_unknown=None):\n    \"\"\"Limit compiler input size"
     },
     {
-      "old": "        piece, reused = compile_batch(lib_dir, group, bdir, arch, platform, osmin, toolchain, cgroup, scratch=scratch, known_bad=kb, ever_clean=ec, sparse_bad_fns=sbf)",
-      "new": "        piece, reused = compile_batch(lib_dir, group, bdir, arch, platform, osmin, toolchain, cgroup, scratch=scratch, known_bad=kb, ever_clean=ec, sparse_bad_fns=sbf, nt_unknown=nt_unknown)"
+      "old": "        try: piece, reused = compile_batch(lib_dir, group, bdir, arch, platform, osmin, toolchain, cgroup, scratch=scratch, known_bad=kb, ever_clean=ec, sparse_bad_fns=sbf)",
+      "new": "        try: piece, reused = compile_batch(lib_dir, group, bdir, arch, platform, osmin, toolchain, cgroup, scratch=scratch, known_bad=kb, ever_clean=ec, sparse_bad_fns=sbf, nt_unknown=nt_by_group.get(name))"
     },
     {
-      "old": "a.jobs, part_pipelines=a.part_pipelines, scratch=scratch, sparse_fallbacks=sparse_fb)",
-      "new": "a.jobs, part_pipelines=a.part_pipelines, scratch=scratch, sparse_fallbacks=sparse_fb, nt_unknown=nt_unknown)"
+      "old": "a.jobs, part_pipelines=a.part_pipelines, scratch=scratch, sparse_fallbacks=sparse_fb, base_jobs=a.base_jobs)",
+      "new": "a.jobs, part_pipelines=a.part_pipelines, scratch=scratch, sparse_fallbacks=sparse_fb, base_jobs=a.base_jobs, nt_unknown=nt_unknown)"
     },
     {
       "old": "        kf.unlink(missing_ok=True); parts_record(work, arch).unlink(missing_ok=True)",
@@ -56,6 +56,14 @@
     {
       "old": "        if (files and kf.is_file() and kf.read_text().strip() == key and not failed_needs_sparse_retry(work, arch)\n                and _ntp_accept(kf, nt_final, _ntp_published_files(files), nt_failed)):\n            fb, fc = read_failed(work, arch)\n            sparse_fb = read_sparse_fallback(work, arch)\n            def nt_single_keys():\n                fb_set, fc_set = set(fb), set(fc)\n                return bundle_keys3(lib_dir, [b for b in bases if b not in fb_set], [c for c in computes if c not in fc_set], cmap, lib_tags, declared_cache, sparse_off_false=sparse_fb or None)\n            if ntbind.can_reuse(work, arch, key, files, repair=True, single_keys=nt_single_keys):\n",
       "new": "        if (files and kf.is_file() and kf.read_text().strip() == key and not failed_needs_sparse_retry(work, arch)\n                and _ntp_accept(kf, nt_final, _ntp_published_files(files), nt_failed)):\n            fb, fc = read_failed(work, arch)\n            def nt_single_keys():\n                sparse_fb = read_sparse_fallback(work, arch)\n                fb_set, fc_set = set(fb), set(fc)\n                return bundle_keys3(lib_dir, [b for b in bases if b not in fb_set], [c for c in computes if c not in fc_set], cmap, lib_tags, declared_cache, sparse_off_false=sparse_fb or None)\n            if ntbind.can_reuse(work, arch, key, files, repair=True, single_keys=nt_single_keys):\n"
+    },
+    {
+      "old": "    groups = groups_of(bases, computes, batch_size, compute_size); total = len(groups); names = {name for name, _, _ in groups}",
+      "new": "    groups = groups_of(bases, computes, batch_size, compute_size); total = len(groups); names = {name for name, _, _ in groups}\n    nt_by_group = {name: [] for name in names} if nt_unknown is not None else {}"
+    },
+    {
+      "old": "    results = run_pool('render', base_groups, base_jobs) + run_pool('compute', compute_groups, jobs)",
+      "new": "    results = run_pool('render', base_groups, base_jobs) + run_pool('compute', compute_groups, jobs)\n    if nt_unknown is not None:\n        for name, _, _ in groups:\n            nt_unknown.extend(nt_by_group[name])"
     }
   ],
   "additional_files": [

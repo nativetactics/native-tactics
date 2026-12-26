@@ -304,15 +304,11 @@ final class Builder {
                 argv += ["--package", "v589824"]
             }
         }
-        let mt = MetalToolchain.detect()
-        if e.id == "nxnative" {
-            // nxnative preflight check_metal reads DEVELOPER_DIR (not MACNATIVE_METAL_DEVELOPER_DIR).
-            if let d = mt.developerDir { env["DEVELOPER_DIR"] = d }
-            else { env["MACNATIVE_NO_METAL"] = "1" }
-        } else {
-            // Metal toolchain for the shader step only (never DEVELOPER_DIR for the whole build, never xcode-select)
-            if let d = mt.developerDir { env["MACNATIVE_METAL_DEVELOPER_DIR"] = d } else { env["MACNATIVE_NO_METAL"] = "1" }
-        }
+        // Engine defaults may supplement but must not replace an explicit user selection.
+        let userEnv = ProcessInfo.processInfo.environment
+        if let tools = userEnv["TOOLCHAINS"] { env["TOOLCHAINS"] = tools }
+        if userEnv["MACNATIVE_NO_METAL"] == "1" { env["MACNATIVE_NO_METAL"] = "1" }
+        MetalToolchain.configureBuild(&env, nxNative: e.id == "nxnative")
         let exe = argv.removeFirst()
         return (exe, argv, env, enginePath)
     }

@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import zipfile
+from datetime import datetime
 
 PROJECT = Path(__file__).resolve().parents[1]
 APPROVAL = Path(__file__).with_name("engine_kit_lock.json")
@@ -218,9 +219,35 @@ def preview(args):
     repo = args.upstream.expanduser().resolve()
     pin = (PROJECT / "nt-host/UPSTREAM_PIN").read_text().strip()
     require(pin == args.base and re.fullmatch("[a-f0-9]{40}", pin), "project pin changed")
-    head = git(repo, "rev-parse", "--verify", "refs/heads/main^{commit}")
-    require(head == args.revision and head != pin, "candidate revision changed")
+    head = args.revision
+    require(re.fullmatch("[a-f0-9]{40}", head) and head != pin, "invalid candidate revision")
+    # The monitor may hold an earlier snapshot while main continues to advance.
+    # Without a separate observation the original exact-tip rule is unchanged.
+    observed = head if args.observed_main is None else args.observed_main
+    require(re.fullmatch("[a-f0-9]{40}", observed), "candidate revision changed")
     git(repo, "merge-base", "--is-ancestor", pin, head)
+    if head != observed:
+        git(repo, "merge-base", "--is-ancestor", head, observed)
+
+    def checked_tip(previous):
+        tip = git(repo, "rev-parse", "--verify", "refs/heads/main^{commit}")
+        if args.observed_main is None:
+            require(tip == head, "candidate revision changed")
+            return tip
+        if previous != tip:
+            git(repo, "merge-base", "--is-ancestor", previous, tip)
+        stamp = repo / "nt-sync.json"
+        require(stamp.is_file() and not stamp.is_symlink(), "candidate revision changed")
+        sync = json.loads(stamp.read_bytes())
+        require(isinstance(sync, dict) and isinstance(sync.get("checked"), str), "candidate revision changed")
+        age = datetime.now().timestamp() - datetime.fromisoformat(sync["checked"]).timestamp()
+        require(sync.get("head") == "refs/heads/main" and sync.get("revision") == tip
+                and 0 <= age < 36 * 3600 and not (repo / "nt-check-failed").exists()
+                and git(repo, "rev-parse", "--verify", "refs/heads/main^{commit}") == tip,
+                "candidate revision changed")
+        return tip
+
+    before = checked_tip(observed)
     require(git(repo, "rev-parse", pin + ":" + str(XLATE)) == git(repo, "rev-parse", head + ":" + str(XLATE)),
             "upstream translator changed")
     out = args.out.resolve()
@@ -236,6 +263,10 @@ def preview(args):
         write_archive(stage, archive)
         report = {"revision": head, "base": pin, "archiveBytes": archive.stat().st_size,
                   "archiveSHA256": sha(archive), "signed": False}
+        after = checked_tip(before)
+        if args.observed_main is not None:
+            report["observedMain"] = after
+        require((PROJECT / "nt-host/UPSTREAM_PIN").read_text().strip() == pin, "candidate inputs changed")
         archive.replace(out)
     print(json.dumps(report, sort_keys=True))
 
@@ -339,6 +370,7 @@ def main():
     draft = commands.add_parser("preview")
     draft.add_argument("--upstream", type=Path, required=True)
     draft.add_argument("--revision", required=True)
+    draft.add_argument("--observed-main", help="last observed main, allowing only fresh fast-forwards")
     draft.add_argument("--base", required=True)
     draft.add_argument("--out", type=Path, required=True)
     wrap = commands.add_parser("envelope")

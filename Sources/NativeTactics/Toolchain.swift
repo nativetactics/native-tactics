@@ -7,6 +7,7 @@ struct MetalToolchain: Equatable {
     var xcodeDir: String?       // an Xcode found (with or without the toolchain)
     var xcodeVersion: String?
     var compiler: String?
+    var toolchains: String?
     var ok: Bool { developerDir != nil }
     var hasXcode: Bool { xcodeDir != nil }
     static let appStore = URL(string: "macappstore://apps.apple.com/app/id497799835")!
@@ -40,48 +41,116 @@ struct MetalToolchain: Equatable {
     }
 
     /// Xcode developer folders to try: DEVELOPER_DIR, xcode-select's choice, /Applications and ~/Applications, Spotlight.
-    static func candidates() -> [String] {
-        let env = ProcessInfo.processInfo.environment, fm = FileManager.default
+    static func candidates(_ env: [String:String]) -> [String] {
+        let fm = FileManager.default
         var dirs: [String] = []
         if let d = env["MACNATIVE_METAL_DEVELOPER_DIR"] ?? env["DEVELOPER_DIR"] { dirs.append(d) }
-        if let s = run(["/usr/bin/xcode-select", "-p"], dev: nil)?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty { dirs.append(s) }
+        if let s = run(["/usr/bin/xcode-select", "-p"], environment: env)?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty { dirs.append(s) }
         for root in ["/Applications", fm.homeDirectoryForCurrentUser.appendingPathComponent("Applications").path] {
             for n in ((try? fm.contentsOfDirectory(atPath: root)) ?? []).sorted().reversed() where n.hasPrefix("Xcode") && n.hasSuffix(".app") {
                 dirs.append("\(root)/\(n)/Contents/Developer")
             }
         }
-        if let s = run(["/usr/bin/mdfind", "kMDItemCFBundleIdentifier == 'com.apple.dt.Xcode'"], dev: nil) {
+        if let s = run(["/usr/bin/mdfind", "kMDItemCFBundleIdentifier == 'com.apple.dt.Xcode'"], environment: env) {
             dirs += s.split(separator: "\n").map { "\($0)/Contents/Developer" }
         }
         var seen = Set<String>(); return dirs.filter { seen.insert($0).inserted }
     }
 
-    /// `probe(dir)` returns the compiler's version line when `DEVELOPER_DIR=dir xcrun metal --version` works.
-    static func detect(dirs: [String], probe: (String) -> String?) -> MetalToolchain {
+    struct Selection {
+        let version: String
+        let toolchains: String?
+    }
+
+    static func detect(dirs: [String], probe: (String) -> Selection?) -> MetalToolchain {
         let fm = FileManager.default
         var t = MetalToolchain()
-        for d in dirs where fm.fileExists(atPath: d) {
+        for dir in dirs where fm.fileExists(atPath: dir) {
+            let url = URL(fileURLWithPath: dir)
+            let d = url.pathExtension == "app" ? url.appendingPathComponent("Contents/Developer").path : dir
             let app = URL(fileURLWithPath: d).deletingLastPathComponent().deletingLastPathComponent()
             let isXcode = app.pathExtension == "app"
             let xv = isXcode ? NSDictionary(contentsOf: app.appendingPathComponent("Contents/Info.plist"))?["CFBundleShortVersionString"] as? String : nil
             if isXcode && t.xcodeDir == nil { t.xcodeDir = d; t.xcodeVersion = xv }
-            if let v = probe(d) {
-                t.developerDir = d; t.compiler = v
+            if let choice = probe(d) {
+                t.developerDir = d
+                t.compiler = choice.version
+                t.toolchains = choice.toolchains
                 if isXcode { t.xcodeDir = d; t.xcodeVersion = xv }
                 return t
             }
         }
         return t
     }
-    static func probe(_ d: String) -> String? {
-        guard let metal = run(["/usr/bin/xcrun", "--find", "metal"], dev: d)?.trimmingCharacters(in: .whitespacesAndNewlines), !metal.isEmpty else { return nil }
-        return run([metal, "--version"], dev: d)?.split(separator: "\n").first.map(String.init)
+
+    // xcrun uses TMPDIR for its lookup cache. Keep the build's lookup context
+    // even when compiling a test shader in a private working directory.
+    static func toolEnvironment(_ d: String, _ environment: [String:String]) -> [String:String] {
+        var env = ["DEVELOPER_DIR": d, "PATH": "/usr/bin:/bin:/usr/sbin:/sbin"]
+        env["TOOLCHAINS"] = environment["TOOLCHAINS"]
+        env["TMPDIR"] = environment["TMPDIR"]
+        return env
     }
+
+    static func probe(_ d: String, environment: [String:String],
+                      execute: ([String], [String:String]) -> String? = run) -> Selection? {
+        guard environment["MACNATIVE_NO_METAL"] != "1" else { return nil }
+        var env = toolEnvironment(d, environment)
+        func call(_ args: String...) -> String? {
+            execute(["/usr/bin/xcrun", "-sdk", "macosx"] + args, env)?
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        func tool(_ name: String) -> String? {
+            guard let path = call("--find", name), path.hasPrefix("/"),
+                  FileManager.default.isExecutableFile(atPath: path),
+                  (try? URL(fileURLWithPath: path).resolvingSymlinksInPath().resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true
+            else { return nil }
+            return URL(fileURLWithPath: path).resolvingSymlinksInPath().path
+        }
+        func verify(_ metal: String?, _ linker: String?) -> Selection? {
+            guard metal != nil, linker != nil,
+                  let version = call("metal", "--version")?.split(separator: "\n").first,
+                  let linkVersion = call("metallib", "--version"), !linkVersion.isEmpty else { return nil }
+            return Selection(version: String(version), toolchains: env["TOOLCHAINS"])
+        }
+
+        let compiler = tool("metal"), linker = tool("metallib")
+        if let normal = verify(compiler, linker) { return normal }
+        // Metal is a global alias. Only trust it if this Xcode independently
+        // selected the same linker, including when its default compiler is a stub.
+        guard env["TOOLCHAINS"] == nil, let linker else { return nil }
+        env["TOOLCHAINS"] = "Metal"
+        let platform = URL(fileURLWithPath: d).appendingPathComponent("Platforms/MacOSX.platform")
+        guard let path = call("--show-sdk-platform-path"),
+              URL(fileURLWithPath: path).resolvingSymlinksInPath().path == platform.resolvingSymlinksInPath().path,
+              tool("metallib") == linker, let metal = tool("metal"),
+              (metal as NSString).deletingLastPathComponent == (linker as NSString).deletingLastPathComponent
+        else { return nil }
+        return verify(metal, linker)
+    }
+
+    static func resolve(_ env: [String:String]) -> MetalToolchain {
+        guard env["MACNATIVE_NO_METAL"] != "1" else { return MetalToolchain() }
+        return detect(dirs: candidates(env)) { probe($0, environment: env) }
+    }
+
     static func detect(refresh: Bool = false) -> MetalToolchain {
         if let c = cached, !refresh { return c }
-        let t = ProcessInfo.processInfo.environment["MACNATIVE_NO_METAL"] == "1" ? MetalToolchain() : detect(dirs: candidates(), probe: probe)
+        let t = resolve(ProcessInfo.processInfo.environment)
         cached = t
         return t
+    }
+
+    static func configureBuild(_ env: inout [String:String], nxNative: Bool,
+                               select: ([String:String]) -> MetalToolchain = resolve) {
+        // Recheck the effective build overrides instead of reusing the wizard's cache.
+        let choice = select(env)
+        guard let d = choice.developerDir else {
+            env["MACNATIVE_NO_METAL"] = "1"
+            return
+        }
+        env[nxNative ? "DEVELOPER_DIR" : "MACNATIVE_METAL_DEVELOPER_DIR"] = d
+        if let selected = choice.toolchains { env["TOOLCHAINS"] = selected }
     }
 
     /// `DEVELOPER_DIR=<xcode> xcodebuild -downloadComponent MetalToolchain`; onLine gets each output line and a 0…1
@@ -110,10 +179,10 @@ struct MetalToolchain: Equatable {
         return Double(line[r].filter { $0.isNumber || $0 == "." }).map { min(1, $0 / 100) }
     }
 
-    static func run(_ a: [String], dev: String?) -> String? {
+    static func run(_ a: [String], environment: [String:String]) -> String? {
         let p = Process(); p.executableURL = URL(fileURLWithPath: a[0]); p.arguments = Array(a.dropFirst())
-        var e = ProcessInfo.processInfo.environment; if let dev { e["DEVELOPER_DIR"] = dev }; p.environment = e
-        let o = Pipe(); p.standardOutput = o; p.standardError = Pipe()
+        p.environment = environment
+        let o = Pipe(); p.standardOutput = o; p.standardError = FileHandle.nullDevice
         guard (try? p.run()) != nil else { return nil }
         let d = o.fileHandleForReading.readDataToEndOfFile(); p.waitUntilExit()
         return p.terminationStatus == 0 ? String(data: d, encoding: .utf8) : nil

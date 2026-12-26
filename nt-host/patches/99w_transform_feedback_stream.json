@@ -3,15 +3,15 @@
   "replacements": [
     {
       "old": "    mtl_sub_update(bytes,(uint64_t)upd,64);\n    bind(o2,60);state(0,NULL);dw.first=80;tf_draw(pr,&dw,NULL);state(1,NULL);",
-      "new": "    mtl_sub_update(bytes,(uint64_t)upd,64);\n    // Keep the updated stream bound for both draws. Only the second vertex shader consumes it.\n    state_bind_vattr(&(p_bind_vattr){.n=1,.st={NVN_FORMAT_R32UI}});\n    state_bind_vstream(&(p_bind_vstream){.n=1,.st={{.stride=4}}});\n    state_vbuf_range(0,(NVNbufferRange){(uint64_t)upd,64});\n    bind(o2,60);state(0,NULL);dw.first=80;tf_draw(pr,&dw,NULL);state(1,NULL);"
+      "new": "    mtl_sub_update(bytes,(uint64_t)upd,64);\n    // Keep the stream bound for both draws. Only the second shader reads it.\n    va_st updAttr={.fmt=NVN_FORMAT_R32UI};\n    p_bind_vattr updVA={.n=1};memcpy(updVA.st,&updAttr,sizeof updAttr);\n    state_op(OP_BIND_VATTR,&updVA);\n    state_op(OP_BIND_VSTREAM,&(p_bind_vstream){.n=1,.st={{.stride=4}}});\n    state_vbuf_range(0,(NVNbufferRange){(uint64_t)upd,64});\n    bind(o2,60);state(0,NULL);dw.first=80;tf_draw(pr,&dw,NULL);state(1,NULL);"
     },
     {
-      "old": "    S.vbuf[0].address=(uint64_t)upd;S.vbuf[0].size=64;   // a vertex stream the update wrote\n    bind(o3,60);state(0,NULL);dw.first=90;tf_draw(pr,&dw,NULL);state(1,NULL);",
+      "old": "    stream(pr->sh[0],upd,64);   // a vertex stream the update wrote\n    bind(o3,60);state(0,NULL);dw.first=90;tf_draw(pr,&dw,NULL);state(1,NULL);",
       "new": "    // 0x5a from the actual vertex fetch supplies the 90 in record(o3,90). A stale read gives zero.\n    NvProg *streamPr=[NvProg new];NvShader *streamVS=shader([@(argv[1]) stringByAppendingString:@\".stream\"]);\n    streamVS->rf.nv=1;streamVS->rf.v[0].nvn=streamVS->rf.v[0].loc=0;streamVS->rf.v[0].ct=NVN_CT_UINT;streamPr->sh[0]=streamVS;\n    bind(o3,60);state(0,NULL);dw.first=0;tf_draw(streamPr,&dw,NULL);state(1,NULL);"
     },
     {
-      "old": "    S.vbuf[0].address=0;S.vbuf[0].size=0;\n    mtl_sub_update(bytes,(uint64_t)o4,60);",
-      "new": "    state_vbuf_range(0,(NVNbufferRange){0});\n    state_bind_vattr(&(p_bind_vattr){0});state_bind_vstream(&(p_bind_vstream){0});\n    mtl_sub_update(bytes,(uint64_t)o4,60);"
+      "old": "    stream(pr->sh[0],NULL,0);\n    mtl_sub_update(bytes,(uint64_t)o4,60);",
+      "new": "    state_vbuf_range(0,(NVNbufferRange){0});\n    state_op(OP_BIND_VATTR,&(p_bind_vattr){0});\n    state_op(OP_BIND_VSTREAM,&(p_bind_vstream){0});\n    mtl_sub_update(bytes,(uint64_t)o4,60);"
     }
   ],
   "additional_files": [
@@ -19,8 +19,16 @@
       "file": "dm/gfx/tests/test_transform_feedback.py",
       "replacements": [
         {
+          "old": "class FeedbackTests(unittest.TestCase):",
+          "new": "def stream_fixture():\n    signature = 'vertex main0_out main0(uint n [[vertex_id]]) {'\n    if SOURCE.count(signature) != 1:\n        raise ValueError('unexpected feedback vertex entry')\n    stream = SOURCE.replace(signature, '''struct Input { uint x [[attribute(0)]]; };\nvertex main0_out main0(Input input [[stage_in]], uint id [[vertex_id]]) {\n    uint n = id + (input.x & 255u);''')\n    return stream + scope['vs_tf'](stream, LAYOUT)\n\n\nclass FeedbackTests(unittest.TestCase):"
+        },
+        {
           "old": "            Path(str(source) + '.split').write_text(SOURCE + scope['vs_tf'](SOURCE, SPLIT_LAYOUT))",
-          "new": "            Path(str(source) + '.split').write_text(SOURCE + scope['vs_tf'](SOURCE, SPLIT_LAYOUT))\n            stream = SOURCE.replace('vertex main0_out main0(uint n [[vertex_id]]) {', '''struct Input { uint x [[attribute(0)]]; };\nvertex main0_out main0(Input input [[stage_in]], uint id [[vertex_id]]) {\n    uint n = id + (input.x & 255u);''')\n            Path(str(source) + '.stream').write_text(stream + scope['vs_tf'](stream, LAYOUT))"
+          "new": "            Path(str(source) + '.split').write_text(SOURCE + scope['vs_tf'](SOURCE, SPLIT_LAYOUT))\n            Path(str(source) + '.stream').write_text(stream_fixture())"
+        },
+        {
+          "old": "        Path(sys.argv[2] + '.split').write_text(SOURCE + scope['vs_tf'](SOURCE, SPLIT_LAYOUT))",
+          "new": "        Path(sys.argv[2] + '.split').write_text(SOURCE + scope['vs_tf'](SOURCE, SPLIT_LAYOUT))\n        Path(sys.argv[2] + '.stream').write_text(stream_fixture())"
         }
       ]
     }

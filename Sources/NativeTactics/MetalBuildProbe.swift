@@ -48,8 +48,7 @@ enum MetalBuildProbe {
             try fm.createDirectory(at: dir, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
             defer { try? fm.removeItem(at: dir) }
             // Only toolchain selection is needed here, never the game or extraction environment.
-            var env = ["DEVELOPER_DIR": developer, "PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "TMPDIR": dir.path + "/"]
-            env["TOOLCHAINS"] = environment["TOOLCHAINS"]
+            let env = MetalToolchain.toolEnvironment(developer, environment)
             func call(_ args: [String]) throws -> String {
                 if cancelled() { throw CancellationError() }
                 return try execute(["-sdk", "macosx"] + args, dir, env, cancelled)

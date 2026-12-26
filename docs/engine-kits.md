@@ -38,9 +38,12 @@ The optional pair `--draft PATH --draft-sha256 HASH` reuses only the Git pack an
 
 ```sh
 /usr/bin/python3 -IB scripts/test_engine_kit.py
-KIT_TEST="$PREVIOUS_OUTPUT" KIT_NEXT="$OUTPUT" swift test --filter EngineKitTests
+KIT_LAUNCHER_VERSION="$(plutil -extract CFBundleShortVersionString raw '/Applications/Native Tactics.app/Contents/Info.plist')" \
+  KIT_TEST="$PREVIOUS_OUTPUT" KIT_NEXT="$OUTPUT" swift test --filter EngineKitTests
 python3 scripts/l10n.py check --strict
 ```
+
+For an upstream update that retains the shader chain and the exact local translator, add `KIT_SAME_CHAIN=1` to the Swift command. This tests the new kit with the previous kit's minimum sequence. Use `KIT_PATCH_ONLY=1` for a patch recipe change at the same upstream revision. The two options are mutually exclusive. Both exercise installation, rollback, and selection of the active checkout. These checks do not replace testing the affected games.
 
 5. On the authorized release Mac, use the [verified Sparkle distribution](sparkle-updates.md) and its existing signing identity. The [signing tool](https://github.com/sparkle-project/Sparkle/blob/2.10.1/sign_update/main.swift) signs the exact bytes of `payload.json`, including its final newline. The envelope command checks the ZIP and validates the signature against the public key in `scripts/sparkle-release.env`. Keep the signing identity on the release Mac.
 

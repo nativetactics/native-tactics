@@ -1073,7 +1073,7 @@ enum SelfTest {
         check("metal: no Xcode → not ok, no Xcode", !none.ok && !none.hasXcode)
         let noTC = MetalToolchain.detect(dirs: [clt, x27], probe: { _ in nil })
         check("metal: Xcode without toolchain → install offered", !noTC.ok && noTC.xcodeDir == x27 && noTC.xcodeVersion == "27.1")
-        let good = MetalToolchain.detect(dirs: [clt, x27], probe: { $0 == x27 ? "Apple metal version 32023.1" : nil })
+        let good = MetalToolchain.detect(dirs: [clt, x27], probe: { $0 == x27 ? .init(version: "Apple metal version 32023.1", toolchains: nil) : nil })
         check("metal: toolchain found with Xcode version", good.ok && good.developerDir == x27 && good.label.contains("27.1"))
         check("metal: CommandLineTools never chosen without metal", MetalToolchain.detect(dirs: [clt], probe: { _ in nil }).developerDir == nil)
         let nxHint = noTC.detail(for: "nxnative"), macHint = noTC.detail(for: "macnativegames")
