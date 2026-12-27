@@ -66,9 +66,16 @@ enum EngineBuildProvenance {
     static let hostProfileDigest = "DMHostProfileSHA256"
 
     static func generatedProfileDigest(at root: URL, titleID: String) -> String? {
+        if RuntimeGameProfile.usesTable(root) {
+            return RuntimeGameProfile.generated(root,titleID)?.digest
+        }
+        return legacyProfileDigest(at:root,titleID:titleID)
+    }
+
+    static func legacyProfileDigest(at root: URL, titleID: String) -> String? {
         guard titleID.count == 16, titleID.allSatisfy(\.isHexDigit),
-              let header = try? String(contentsOf: root.appendingPathComponent("dm/host/gen/\(titleID.uppercased())/game_profile.h"),
-                                       encoding: .utf8),
+              let data = BuildReceiptStore.runtimeTable(root.appendingPathComponent("dm/host/gen/\(titleID.uppercased())/game_profile.h")),
+              data.count <= 256 * 1024, let header = String(data:data,encoding:.utf8),
               let body = header.range(of: "#pragma once"),
               header.utf8.count <= 256 * 1024 else { return nil }
         return SHA256.hash(data: Data(header[body.lowerBound...].utf8)).map { String(format: "%02x", $0) }.joined()
@@ -88,7 +95,8 @@ enum EngineBuildProvenance {
         return plist
     }
 
-    static func record(_ source: EngineBuildSource, in app: URL, fullBuild: Bool, profileDigest: String? = nil) throws {
+    static func record(_ source: EngineBuildSource, in app: URL, fullBuild: Bool, profileDigest: String? = nil,
+                       hostTable: RuntimeGameProfile? = nil) throws {
         let url = app.appendingPathComponent("Contents/Info.plist")
         guard url.resolvingSymlinksInPath().path == url.path else { throw CocoaError(.fileWriteInvalidFileName) }
         var plist = try read(from: app)
@@ -97,6 +105,19 @@ enum EngineBuildProvenance {
             plist[patchRecipe] = source.patchRecipe
             plist[hostProfileDigest] = profileDigest
             ShaderTableProof.stamp(app, plist: &plist)
+        } else if let hostTable {
+            try hostTable.stage(in:app,plist:&plist)
+        }
+        if RuntimeGameProfile.usesTable(source.root) {
+            if fullBuild && source.patchRecipe == "stock" {
+                try RuntimeGameProfile.attestStock(app:app,root:source.root,expected:profileDigest,plist:&plist)
+            }
+            guard !RuntimeGameProfile.isLegacy(app:app,plist:plist),
+                  RuntimeGameProfile.valid(app:app,plist:plist,expected:plist[hostProfileDigest] as? String) else {
+                throw BuildReceiptError.ioFailed("host.runtime_profile")
+            }
+        } else if hostTable != nil || !RuntimeGameProfile.isLegacy(app:app,plist:plist) {
+            throw BuildReceiptError.ioFailed("host.unexpected_profile")
         }
         plist[hostCommit] = source.revision
         let data = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
@@ -436,7 +457,8 @@ enum EngineUpdateChecker {
             requiresFullRebuild: changedChain || recipeMismatch || gameChanges.contains(.fullRebuild) ||
                 (hostChanges.contains(.host) && EngineBuildProvenance.profileDigest(in: plist) == nil))
         if report.recommendation == .hostOnly {
-            if ShaderTableProof.reusable(app, plist: plist),
+            if RuntimeGameProfile.valid(app:app,plist:plist,expected:EngineBuildProvenance.profileDigest(in:plist)),
+               ShaderTableProof.reusable(app, plist: plist),
                FastHostUpdater.pacingGatesMatch(titleID, in: root, app: app),
                FastHostUpdater.matchingShaderChain(plist["DMChain"] as? String, in: root, app: app) != nil {
                 report.fastSource = source

@@ -3,12 +3,12 @@
   "file": "dm/gfx/nvn/nvn_mtl.m",
   "replacements": [
     {
-      "old": "static _Atomic int g_red_once[208];",
-      "new": "static _Atomic int g_red_once[209];"
+      "old": "static _Atomic int g_red_once[209];",
+      "new": "static _Atomic int g_red_once[210];"
     },
     {
       "old": "// Shared all-zero buffer (for zeroing new textures and scissored zero clears): replaced by a bigger one when too small",
-      "new": "// Metal validation can abort before returning nil. Unknown, block and depth formats\n// have separate rules, so only reject two known color sizes that differ.\nstatic int nt_view_size_mismatch(MTLPixelFormat base, MTLPixelFormat view) {\n    if (base == view) return 0;\n    size_t a = mtl_pf_bytes(base), b = mtl_pf_bytes(view);\n    if (!a || !b || a == b) return 0;\n    RED_ONCE(208, \"incompatible texture view refused: Metal format %lu (%zu bytes) to %lu (%zu bytes)\", (unsigned long)base, a, (unsigned long)view, b);\n    return 1;\n}\n// Shared all-zero buffer (for zeroing new textures and scissored zero clears): replaced by a bigger one when too small"
+      "new": "// Metal validation can abort before returning nil. Unknown, block and depth formats\n// have separate rules, so only reject two known color sizes that differ.\nstatic int nt_view_size_mismatch(MTLPixelFormat base, MTLPixelFormat view) {\n    if (base == view) return 0;\n    size_t a = mtl_pf_bytes(base), b = mtl_pf_bytes(view);\n    if (!a || !b || a == b) return 0;\n    RED_ONCE(209, \"incompatible texture view refused: Metal format %lu (%zu bytes) to %lu (%zu bytes)\", (unsigned long)base, a, (unsigned long)view, b);\n    return 1;\n}\n// Shared all-zero buffer (for zeroing new textures and scissored zero clears): replaced by a bigger one when too small"
     },
     {
       "old": "    if (tex_need_pfv(base.pixelFormat, (MTLPixelFormat)pf) && !(base.usage & MTLTextureUsagePixelFormatView)) return base.pixelFormat;",

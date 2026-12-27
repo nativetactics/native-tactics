@@ -1,6 +1,59 @@
 import Foundation
 import Darwin
 
+/// A hint to read one signed resource bundle, never an input for compiling code.
+/// This checks provenance only. The packer must independently validate the exact old and new bytes.
+enum VerifiedGameData {
+    static let variable = "NT_VERIFIED_DATA_SOURCE"
+
+    static func environment(_ source: [String:String], request r: BuildRequest, managed: Bool,
+                            staging: String, work: String, engineRoot: String) -> [String:String] {
+        var result = source
+        result.removeValue(forKey: variable)
+        let explicit: String?
+        #if NT_TEST_CLI
+        explicit = r.verifiedResourceSource
+        #else
+        explicit = nil
+        #endif
+        guard (explicit != nil || (managed && r.work == nil && r.checkoutOverride == nil)),
+              r.enginePath == nil, r.compat.buildable, r.compat.extraArgs.isEmpty, r.dlc.isEmpty,
+              (r.macSign ?? "-") == "-", let engine = r.compat.engine, engine.id == "nxnative",
+              engine.command == ["{python}", "{engine}/scripts/build_ipa_from_nsp.py", "{base}", "--platform", "mac-app", "--progress", "json"],
+              let data = try? Data(contentsOf: Paths.resources.appendingPathComponent("engines/nxnative.json")),
+              let stock = try? JSONDecoder().decode(EngineManifest.self, from: data), engine == stock,
+              r.titleID.utf8.count == 16, r.titleID != "0000000000000000",
+              r.titleID.utf8.allSatisfy({ (48...57).contains($0) || (65...70).contains($0) || (97...102).contains($0) }),
+              r.effectiveBundleID == "org.nxnative." + r.titleID.lowercased()
+        else { return result }
+        let name = explicit ?? r.outApp
+        let app = URL(fileURLWithPath:name, isDirectory:true)
+        let title = r.titleID.uppercased()
+        guard name.hasPrefix("/"), !name.unicodeScalars.contains(where: { $0.value < 32 || $0.value == 127 }),
+              app.pathExtension == "app", app.standardizedFileURL.path == name,
+              app.resolvingSymlinksInPath().path == name else { return result }
+        var original = stat()
+        var parent = stat()
+        let dir = URL(fileURLWithPath:staging).deletingLastPathComponent().path
+        guard lstat(name,&original) == 0, original.st_mode & S_IFMT == S_IFDIR,
+              original.st_uid == getuid(), original.st_mode & 0o022 == 0,
+              lstat(dir,&parent) == 0, parent.st_mode & S_IFMT == S_IFDIR, parent.st_dev == original.st_dev else { return result }
+        do {
+            try BuildFilePlan.requireSeparate(output:name, inputs:[staging, work, engineRoot] + (explicit == nil ? [] : [r.outApp]))
+        } catch { return result }
+        guard NxNativeVerify.staticCheck(app:name,expectedTitleID:title) == nil,
+              case .valid(let receipt) = BuildReceiptStore.readAndVerify(app:app),
+              receipt.titleID == title, receipt.schemaVersion >= 2,
+              Sh.run(["/usr/bin/codesign","--verify","--deep","--strict",name],onLine:nil) == 0
+        else { return result }
+        var current = stat()
+        guard lstat(name,&current) == 0, original.st_dev == current.st_dev, original.st_ino == current.st_ino
+        else { return result }
+        result[variable] = name
+        return result
+    }
+}
+
 struct BuildRequest {
     var keys: String; var titleKeys: String?; var firmware: String?
     var base: String; var update: String?; var dlc: [String] = []
@@ -24,6 +77,9 @@ struct BuildRequest {
     var checkoutOverride: String? = nil
     /// Imported sources in this session. Keep them out of the log, defaults and build command.
     var originalInputs: [String] = []
+    #if NT_TEST_CLI
+    var verifiedResourceSource: String? = nil
+    #endif
     var profile: GameProfile? { ProfileStore.shared.profile(titleID) }
     /// Runtime settings written into the app (profile system.game_env + the data folder).
     var gameEnv: [String: String]? {
@@ -513,8 +569,10 @@ final class Builder {
         let reuse = ShaderSnapshotPolicy.options(ProcessInfo.processInfo.environment,
             enabled: Prefs.d.bool(forKey: ShaderSnapshotPolicy.preferenceKey),
             xlateEnabled: Prefs.d.bool(forKey: ShaderSnapshotPolicy.xlatePreferenceKey))
-        p.environment = ShaderSnapshotPolicy.buildEnvironment(cmd.env, original: r, managed: lease != nil,
+        let shaderEnvironment = ShaderSnapshotPolicy.buildEnvironment(cmd.env, original: r, managed: lease != nil,
             options: reuse, engineRoot: cmd.cwd, dataRootMode: Paths.mode)
+        p.environment = VerifiedGameData.environment(shaderEnvironment, request: r, managed: lease != nil,
+                                                      staging: staging, work: workPath, engineRoot: cmd.cwd)
         p.currentDirectoryURL = URL(fileURLWithPath: cmd.cwd)
         let pipe = Pipe(); p.standardOutput = pipe; p.standardError = pipe
         onLine("$ " + Self.commandForLog([cmd.exe] + cmd.args), 0)

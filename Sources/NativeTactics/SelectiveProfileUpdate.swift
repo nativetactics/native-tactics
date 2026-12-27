@@ -189,8 +189,9 @@ enum SelectiveProfileUpdate {
                   digest(bytes) == recorded else { return .unknown }
         }
 
-        // Extra guard: if game_profile.h already exists in the new kit root, verify digest matches.
-        let headerURL = root.appendingPathComponent("dm/host/gen/\(tid)/game_profile.h")
+        guard RuntimeGameProfile.valid(app:app, plist:plist, expected:installedProfileDigest) else { return .unknown }
+        let name = RuntimeGameProfile.usesTable(root) ? RuntimeGameProfile.filename : "game_profile.h"
+        let headerURL = root.appendingPathComponent("dm/host/gen/\(tid)/" + name)
         if FileManager.default.fileExists(atPath: headerURL.path) {
             guard EngineBuildProvenance.generatedProfileDigest(at: root, titleID: tid) == installedProfileDigest else {
                 return .unknown

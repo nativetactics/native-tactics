@@ -243,11 +243,14 @@ enum CLI {
                             : L.t("[env] Xcode: \(MetalToolchain.appStore.absoluteString)", "[env] Xcode: \(MetalToolchain.appStore.absoluteString)"))
         }
         let name = o["name"] ?? (g.name.isEmpty ? g.applicationID : g.name).replacingOccurrences(of: ":", with: " ").replacingOccurrences(of: "/", with: "-")
-        let req = BuildRequest(keys: keysCopy, titleKeys: titleKeys, firmware: firmware, base: base, update: upd?.path, dlc: dlc,
+        var req = BuildRequest(keys: keysCopy, titleKeys: titleKeys, firmware: firmware, base: base, update: upd?.path, dlc: dlc,
                                outDir: out, appName: name, work: o["work"], compat: compat,
                                titleID: g.applicationID, bundleID: o["bundle-id"], dataDir: o["data-dir"], macSign: o["mac-sign"],
                                updateVersion: upd?.versionNumber.map(String.init), checkoutOverride: pendingEnginePath,
                                originalInputs: [o["keys"], o["title-keys"], o["firmware"]].compactMap { $0 })
+        #if NT_TEST_CLI
+        req.verifiedResourceSource = o["nt-prior-app"]
+        #endif
         say("[4/4] " + L.t("build", "сборка") + " → \(req.outApp)")
         if let c = req.shaderCorpus { say("      " + L.t("shader corpus", "записанные шейдеры") + ": \(Corpus.shaders(req.titleID)) → \(c)") }
         var last = -1

@@ -22,6 +22,9 @@ struct BuildReceipt: Codable, Equatable {
         let gameProfileSHA256: String?
         let globalGamePySHA256: String?
         let dmhostSHA256: String?
+        // Optional for pre-table builds. Prevent a missing table and stripped
+        // plist markers from being mistaken for a valid legacy installation.
+        var runtimeProfileSHA256: String?
     }
 
     struct ProgramEntry: Codable, Equatable {
@@ -140,8 +143,19 @@ enum BuildReceiptStore {
     // MARK: - Compact Hashing (never reads multi-GB romfs/shader/mtl4a payloads)
 
     private static func withRegular<T>(_ file: URL, max: Int, _ body: (FileHandle, Int) throws -> T?) -> T? {
-        let path = file.standardizedFileURL.path
-        guard path == file.resolvingSymlinksInPath().path else { return nil }
+        var path = file.standardizedFileURL.path
+        guard path == file.resolvingSymlinksInPath().path, !file.path.utf8.contains(0),
+              !file.path.split(separator:"/").contains("..") else { return nil }
+        // Foundation shortens /private/var to /var for the staged build.
+        // Expand only the two known, root-owned macOS temporary aliases,
+        // retaining O_NOFOLLOW_ANY on every component of the physical path.
+        for alias in ["/var", "/tmp"] where path.hasPrefix(alias + "/") {
+            var link = stat()
+            guard lstat(alias,&link) == 0, link.st_uid == 0, link.st_mode & S_IFMT == S_IFLNK,
+                  let target = try? FileManager.default.destinationOfSymbolicLink(atPath:alias),
+                  target == "private" + alias || target == "/private" + alias else { return nil }
+            path = "/private" + path
+        }
         let fd = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW_ANY | O_NONBLOCK)
         guard fd >= 0 else { return nil }
         defer { close(fd) }
@@ -177,6 +191,10 @@ enum BuildReceiptStore {
             metrics?.bytesRead += Int64(size)
             return data
         }
+    }
+
+    static func runtimeTable(_ url: URL) -> Data? {
+        readSmallData(url, maxBytes:16 << 20)
     }
 
     private static func header(_ url: URL, metrics: BuildReceiptMetrics?) -> Data? {
@@ -569,6 +587,10 @@ enum BuildReceiptStore {
         let upstream = engine.upstreamSHA ?? (plist["DMHostEngineCommit"] as? String)
         let recipe = engine.patchRecipe ?? (plist["DMEnginePatchRecipe"] as? String)
         let hostProf = engine.hostProfileSHA256 ?? (plist["DMHostProfileSHA256"] as? String)
+        guard RuntimeGameProfile.valid(app:app,plist:plist,expected:hostProf,
+                                       programIDs:engine.programIDsByIndex) else {
+            throw BuildReceiptError.ioFailed("host.runtime_profile")
+        }
         let guestSHA = plist["DMGuestEngineCommit"] as? String
         guard upstream == nil || validHex(upstream, 40),
               guestSHA == nil || validHex(guestSHA,40),
@@ -596,7 +618,8 @@ enum BuildReceiptStore {
             hostProfileSHA256: hostProf,
             gameProfileSHA256: gameTsvSHA,
             globalGamePySHA256: gamePySHA,
-            dmhostSHA256: dmhostSHA
+            dmhostSHA256: dmhostSHA,
+            runtimeProfileSHA256: plist[RuntimeGameProfile.marker] as? String
         )
         let guest = BuildReceipt.GuestProvenance(
             upstreamSHA: guestSHA,
@@ -691,6 +714,8 @@ enum BuildReceiptStore {
               receipt.host.upstreamSHA == plist[EngineBuildProvenance.hostCommit] as? String,
               receipt.host.patchRecipe == plist[EngineBuildProvenance.patchRecipe] as? String,
               receipt.host.hostProfileSHA256 == EngineBuildProvenance.profileDigest(in: plist),
+              receipt.host.runtimeProfileSHA256 == plist[RuntimeGameProfile.marker] as? String,
+              RuntimeGameProfile.valid(app:app,plist:plist,expected:receipt.host.hostProfileSHA256),
               receipt.host.engineKitID.map({ EngineKit.isHex($0, 64) }) ?? true
         else { throw CocoaError(.fileReadCorruptFile) }
         return receipt.host.engineKitID
@@ -711,6 +736,8 @@ enum BuildReceiptStore {
         guard let plist = readPlist(in:app,metrics:metrics),
               let tid = validTitleID(plist["DMTitleID"] as? String),
               prior == nil || prior?.titleID == tid,
+              RuntimeGameProfile.valid(app:app,plist:plist,expected:hostEngine.hostProfileSHA256,
+                                       programIDs:hostEngine.programIDsByIndex),
               validHostFields(hostEngine.upstreamSHA,hostEngine.engineKitID,hostEngine.patchRecipe,hostEngine.hostProfileSHA256),
               hostEngine.upstreamSHA != nil, hostEngine.upstreamSHA == plist["DMHostEngineCommit"] as? String,
               let hash = sha256File(app.appendingPathComponent("Contents/MacOS/dmhost"),metrics:metrics)
@@ -719,7 +746,8 @@ enum BuildReceiptStore {
         let py = hostEngine.engineRoot.flatMap { sha256File($0.appendingPathComponent("dm/games/game.py"),metrics:metrics) }
         let host = BuildReceipt.HostProvenance(upstreamSHA:hostEngine.upstreamSHA,
             engineKitID:hostEngine.engineKitID,patchRecipe:hostEngine.patchRecipe,
-            hostProfileSHA256:hostEngine.hostProfileSHA256, gameProfileSHA256:game,globalGamePySHA256:py,dmhostSHA256:hash)
+            hostProfileSHA256:hostEngine.hostProfileSHA256, gameProfileSHA256:game,globalGamePySHA256:py,dmhostSHA256:hash,
+            runtimeProfileSHA256:plist[RuntimeGameProfile.marker] as? String)
         var missing = prior?.missingOrUnverified.filter { !$0.hasPrefix("host.") && $0 != "Contents/MacOS/dmhost" }
             ?? ["guest.unverified_no_prior_receipt","pso.unverified_no_prior_receipt","shaders.unverified_no_prior_receipt"]
         for (k,v) in [("engineKitID",host.engineKitID),("patchRecipe",host.patchRecipe),
@@ -782,6 +810,11 @@ enum BuildReceiptStore {
             mismatches.append("titleID_mismatch:plist=\(liveTID ?? "nil")!=receipt=\(receipt.titleID)")
         }
         let host=receipt.host
+        if host.runtimeProfileSHA256 != plist[RuntimeGameProfile.marker] as? String ||
+            !RuntimeGameProfile.valid(app:app,plist:plist,expected:host.hostProfileSHA256,
+                                      programIDs:programIDsByIndex) {
+            mismatches.append("runtime_profile_mismatch")
+        }
         let liveSHA=plist["DMHostEngineCommit"] as? String
         let gameVersion=version(plist["CFBundleShortVersionString"])
         let minimum=version(plist["LSMinimumSystemVersion"])

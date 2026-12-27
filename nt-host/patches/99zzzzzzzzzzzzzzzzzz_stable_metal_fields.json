@@ -1,0 +1,10 @@
+{
+  "description": "Serialize the two compiler fields after all side libraries on cold and warm builds.",
+  "file": "dm/gfx/tools/dmsh_mtlcache.py",
+  "replacements": [
+    {
+      "old": "        return f'metallib/{target}/{d}.metallib'\n\n    def with_compiler(self, target, refl) -> dict[str, Any]:\n        return dict(refl, chain_metal=self.targets[target][1], chain_compiler=self.ident[target].hex())\n\n    def count(self, what, n=1):\n",
+      "new": "        return f'metallib/{target}/{d}.metallib'\n\n    def with_compiler(self, target, refl) -> dict[str, Any]:\n        # A cache hit restores these before adding the side libraries. Emit both fields last on either path.\n        refl = dict(refl)\n        refl.pop('chain_metal', None)\n        refl.pop('chain_compiler', None)\n        return dict(refl, chain_metal=self.targets[target][1], chain_compiler=self.ident[target].hex())\n\n    def count(self, what, n=1):\n"
+    }
+  ]
+}

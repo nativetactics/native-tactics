@@ -339,7 +339,6 @@ final class FastHostUpdater: ObservableObject {
             defer { withExtendedLifetime(engineLease) {} }
             defer { try? fm.removeItem(at: tmp) }
             let snapshot: EngineBuildSource
-            let stagedProfile = "gen/\(titleID)/game_profile.h"
             let stageLauncher = tmp.appendingPathComponent("app/Contents/MacOS/nxnative")
             do {
                 try fm.createDirectory(at: tmp, withIntermediateDirectories: false)
@@ -350,6 +349,8 @@ final class FastHostUpdater: ObservableObject {
                 return
             }
             let buildRoot = snapshot.root
+            let useTable = RuntimeGameProfile.usesTable(buildRoot)
+            let stagedProfile = "gen/\(titleID)/" + (useTable ? RuntimeGameProfile.filename : "game_profile.h")
             guard Self.pacingGatesMatch(titleID, in: buildRoot, app: appURL) else {
                 fail(L.t("A fast host update could not be verified for this game. Use a full rebuild.",
                          "Для этой игры нельзя подтвердить совместимость быстрой замены хоста. Пересоберите игру."))
@@ -375,10 +376,39 @@ final class FastHostUpdater: ObservableObject {
             if let issue = PythonEnv.hostUpdateIssue(in: buildRoot, env: env) { fail(issue); return }
             let hostDir = buildRoot.appendingPathComponent("dm/host").path
             let rcProfile = Sh.run(["/usr/bin/make", "-C", hostDir, "GAME=\(titleID)", stagedProfile], env: env, onLine: stepLog)
-            if let issue = Self.profileIssue(exit: rcProfile, expected: profileDigest,
-                    generated: EngineBuildProvenance.generatedProfileDigest(at: buildRoot, titleID: titleID)) {
-                fail(issue)
-                return
+            let generatedTable: RuntimeGameProfile?
+            let legacy: String?
+            let profiles: [Int:String]?
+            let incompatible = L.t("The host game profile differs from the installed build. Use a full rebuild.",
+                                   "Профиль хоста отличается от установленной сборки. Пересоберите игру.")
+            do { profiles = try BuildReceiptStore.profileIDs(root:buildRoot, titleID:titleID) }
+            catch { fail(incompatible); return }
+            if useTable {
+                guard rcProfile == 0, let table = RuntimeGameProfile.generated(buildRoot,titleID) else {
+                    fail(incompatible); return
+                }
+                // A legacy digest covers generated C, not the new TSV. Recompute
+                // the original representation as an independent migration gate.
+                if RuntimeGameProfile.isLegacy(app:appURL,plist:plist) {
+                    let header = buildRoot.appendingPathComponent("dm/host/gen/\(titleID)/game_profile.h")
+                    guard !fm.fileExists(atPath:header.path),
+                          Sh.run(["/usr/bin/python3","-IB",buildRoot.appendingPathComponent("dm/games/game.py").path,
+                                  "header",titleID,header.path],env:env,onLine:stepLog) == 0 else {
+                        fail(incompatible); return
+                    }
+                    legacy = EngineBuildProvenance.legacyProfileDigest(at:buildRoot,titleID:titleID)
+                } else { legacy = nil }
+                guard table.mayReplace(app:appURL,plist:plist,legacyHash:legacy,programs:profiles) else {
+                    fail(incompatible); return
+                }
+                generatedTable = table
+            } else {
+                legacy = EngineBuildProvenance.legacyProfileDigest(at:buildRoot,titleID:titleID)
+                guard RuntimeGameProfile.isLegacy(app:appURL,plist:plist) else { fail(incompatible); return }
+                if let issue = Self.profileIssue(exit:rcProfile,expected:profileDigest,generated:legacy) {
+                    fail(issue); return
+                }
+                generatedTable = nil
             }
 
             Task { @MainActor in
@@ -450,11 +480,24 @@ pack_app.build_launcher(Path(sys.argv[2]), sys.argv[3], xcrun("--find", "clang")
                                                      "Установленный банк шейдеров не совпадает с движком. Пересоберите игру."))
                     }
                     // Validate prior evidence while the original signed host is still present.
+                    guard try BuildReceiptStore.profileIDs(root:buildRoot,titleID:titleID) == profiles,
+                          try Data(contentsOf: candidate.appendingPathComponent("Contents/Info.plist")) == originalInfo,
+                          RuntimeGameProfile.usesTable(buildRoot) == useTable else { throw BuildError.message(incompatible) }
+                    if let table = generatedTable {
+                        guard RuntimeGameProfile.generated(buildRoot,titleID)?.bytes == table.bytes,
+                              legacy == nil || legacy == EngineBuildProvenance.legacyProfileDigest(at:buildRoot,titleID:titleID),
+                              table.mayReplace(app:candidate,plist:plist,legacyHash:legacy,programs:profiles)
+                        else { throw BuildError.message(incompatible) }
+                    } else {
+                        guard RuntimeGameProfile.isLegacy(app:candidate,plist:plist),
+                              EngineBuildProvenance.legacyProfileDigest(at:buildRoot,titleID:titleID) == profileDigest
+                        else { throw BuildError.message(incompatible) }
+                    }
                     let context=BuildReceiptEngineContext(
                         upstreamSHA:snapshot.revision,
                         engineKitID:EngineKitStore.kitID(for:source.repo.deletingLastPathComponent(),base:EngineLocator.baseRoot),
-                        patchRecipe:snapshot.patchRecipe,hostProfileSHA256:profileDigest,engineRoot:buildRoot,
-                        programIDsByIndex:try BuildReceiptStore.profileIDs(root:buildRoot,titleID:titleID))
+                        patchRecipe:snapshot.patchRecipe,hostProfileSHA256:generatedTable?.digest ?? profileDigest,
+                        engineRoot:buildRoot,programIDsByIndex:profiles)
                     let previous=try BuildReceiptStore.previous(in:candidate,ids:context.programIDsByIndex)
                     let dstHost = candidate.appendingPathComponent("Contents/MacOS/dmhost")
                     let dstLauncher = candidate.appendingPathComponent("Contents/MacOS/nxnative")
@@ -466,7 +509,7 @@ pack_app.build_launcher(Path(sys.argv[2]), sys.argv[3], xcrun("--find", "clang")
                         if fm.fileExists(atPath: dst.path) { try fm.removeItem(at: dst) }
                         try fm.copyItem(at: src, to: dst)
                     }
-                    try EngineBuildProvenance.record(snapshot, in: candidate, fullBuild: false)
+                    try EngineBuildProvenance.record(snapshot, in: candidate, fullBuild:false, hostTable:generatedTable)
                     AppleDoubleCleaner.strip(in: candidate)
                     let codesign = "/usr/bin/codesign"
                     func runStep(_ step:[String]) throws {

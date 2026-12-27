@@ -1,0 +1,67 @@
+{
+  "additional_files": [
+    {
+      "file": "scripts/build_ipa_from_nsp.py",
+      "replacements": [
+        {
+          "new": "    def sync_profile():\n        import nt_profile\n        nt_profile.sync(g, host, out)\n",
+          "old": "    def sync_profile():\n        src_prof = host / f'gen/{g.id}/game_profile.tsv'\n        if src_prof.is_file():\n            dst_prof = out.with_name('game_profile.tsv')\n            out.parent.mkdir(parents=True, exist_ok=True)\n            data = src_prof.read_bytes()\n            if not (dst_prof.is_file() and dst_prof.read_bytes() == data):\n                tmp = dst_prof.with_name(dst_prof.name + '.partial')\n                tmp.write_bytes(data); os.replace(tmp, dst_prof)\n"
+        }
+      ]
+    },
+    {
+      "file": "dm/mac/pack_app.py",
+      "replacements": [
+        {
+          "new": "import nt_profile\nfrom game import Game, fixups_build_id",
+          "old": "from game import Game, fixups_build_id"
+        },
+        {
+          "new": "        nt_profile_bytes = nt_profile.for_pack(a)\n        mods, msls, pso, tables, pairs, fonts, files = selected_inputs(a)",
+          "old": "        mods, msls, pso, tables, pairs, fonts, files = selected_inputs(a)"
+        },
+        {
+          "new": "        inputs['nt_host_profile'] = nt_profile.stamp(nt_profile_bytes)\n        key = hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()",
+          "old": "        key = hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()"
+        },
+        {
+          "new": "        if pso_ok and nt_profile.matches(out / 'Contents/Resources/game_profile.tsv', nt_profile_bytes) and out.is_dir() and isinstance(previous, dict)",
+          "old": "        if pso_ok and out.is_dir() and isinstance(previous, dict)"
+        },
+        {
+          "new": "        nt_profile.require(nt_profile.for_pack(a) == nt_profile_bytes, 'input changed during packaging')\n        (res / 'game_profile.tsv').write_bytes(nt_profile_bytes)",
+          "old": "        host_profile = Path(a.host).with_name('game_profile.tsv')\n        if host_profile.is_file(): shutil.copyfile(host_profile, res / 'game_profile.tsv')"
+        },
+        {
+          "new": "        info = info_plist(a, minos, icon)\n        info['NTGameProfileSHA256'] = nt_profile.stamp(nt_profile_bytes)\n        info['NTGameProfileTitleID'] = a.title_id.upper()",
+          "old": "        info = info_plist(a, minos, icon)"
+        }
+      ]
+    },
+    {
+      "file": "dm/mac/launcher.c",
+      "replacements": [
+        {
+          "new": "// Runtime profiles are part of the signed Mac app. A user's env.txt is not a profile source.\n#include <CommonCrypto/CommonDigest.h>\n#include <fcntl.h>\nstatic int nt_profile_check(const char *res, const char *id) {\n    char path[PATH_MAX], expected[65], actual[65], owner[17];\n    int n = snprintf(path, sizeof path, \"%s/game_profile.tsv\", res);\n    if (n <= 0 || (size_t)n >= sizeof path ||\n        !info_string(\"NTGameProfileSHA256\", expected, sizeof expected) || strlen(expected) != 64 ||\n        !info_string(\"NTGameProfileTitleID\", owner, sizeof owner) || strcasecmp(owner, id)) return 0;\n    int fd = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);\n    if (fd < 0) return 0;\n    struct stat st;\n    if (fstat(fd, &st) || !S_ISREG(st.st_mode) || st.st_size <= 0 || st.st_size > (16 << 20)) {\n        close(fd);\n        return 0;\n    }\n    size_t size = (size_t)st.st_size;\n    unsigned char hash[CC_SHA256_DIGEST_LENGTH], *data = malloc(size);\n    if (!data) { close(fd); return 0; }\n    size_t done = 0;\n    while (done < size) {\n        ssize_t got = read(fd, data + done, size - done);\n        if (got < 0 && errno == EINTR) continue;\n        if (got <= 0) break;\n        done += (size_t)got;\n    }\n    unsigned char extra;\n    int exact = done == size && read(fd, &extra, 1) == 0;\n    close(fd);\n    if (exact) CC_SHA256(data, (CC_LONG)size, hash);\n    free(data);\n    if (!exact) return 0;\n    for (size_t i = 0; i < sizeof hash; ++i) snprintf(actual + 2*i, 3, \"%02x\", hash[i]);\n    return !strcmp(expected, actual) && setenv(\"DM_GAME_PROFILE\", path, 1) == 0;\n}\n\nint main(int argc, char **argv) {",
+          "old": "int main(int argc, char **argv) {"
+        },
+        {
+          "new": "    if (!nt_profile_check(res, id)) {\n        fprintf(stderr, \"check: FAIL missing or stale game_profile.tsv\\n\");\n        if (!check_only) { boot_failed(id); alert(name, \"Missing or stale game profile. Update the game with Native Tactics.\"); }\n        return 1;\n    }\n    int mods_ok = modules_present(dm, contents_real, id);",
+          "old": "    int mods_ok = modules_present(dm, contents_real, id);"
+        },
+        {
+          "new": "    if (!nt_profile_check(res, id)) { boot_failed(id); return 1; }\n    char *host_argv[] = {host, dm, NULL};",
+          "old": "    char *host_argv[] = {host, dm, NULL};"
+        }
+      ]
+    }
+  ],
+  "create": true,
+  "file": "dm/games/nt_profile.py",
+  "replacements": [
+    {
+      "new": "\"\"\"Bind the immutable runtime TSV to the entire selected profile, including child programs.\"\"\"\nimport hashlib\nimport os\nfrom pathlib import Path\nimport re\nimport stat\nimport tempfile\n\nimport game\n\n\ndef require(ok, why):\n    if not ok:\n        raise SystemExit('Native Tactics host profile: ' + why)\n\n\ndef canonical(g):\n    require(re.fullmatch('[0-9A-Fa-f]{16}', g.id), 'invalid title id')\n    # Re-read the selected game. The build may have revised its provisional profile.\n    current = game.Game(g.dir)\n    require(current.id == g.id and current.rows == g.rows, 'profile changed during the build')\n    members = [(0, current.id)]\n    if current.get('programs', ''):\n        for index, tid in current.pairs('programs'):\n            require(re.fullmatch('[1-9][0-9]*', index) and re.fullmatch('[0-9A-Fa-f]{16}', tid),\n                    'invalid program mapping')\n            members.append((int(index), tid))\n    require(len(members) <= 16 and [i for i, t in members] == list(range(len(members)))\n            and len({t for i, t in members}) == len(members), 'invalid program set')\n    data = game.profile_tsv(current).encode('utf-8')\n    require(data.endswith(b'\\n') and b'\\0' not in data and b'\\r' not in data\n            and len(data) <= (16 << 20), 'invalid TSV')\n    headings = [row for row in data.splitlines() if row.startswith((b'[', b'id\\t', b'program_id\\t'))]\n    wanted = []\n    for i, tid in members:\n        require(re.fullmatch('[0-9A-F]{16}', tid), 'invalid program id')\n        wanted.extend([f'[program {i}]'.encode(), b'id\\t' + tid.encode(),\n                       b'program_id\\t0x' + tid.encode()])\n    require(headings == wanted, 'wrong program identity')\n    return data\n\n\ndef matches(path, data):\n    try:\n        s = path.lstat()\n        return (stat.S_ISREG(s.st_mode) and s.st_size == len(data)\n                and path.read_bytes() == data)\n    except OSError:\n        return False\n\n\ndef sync(g, host, out):\n    src = host / 'gen' / g.id / 'game_profile.tsv'\n    dst = out.with_name('game_profile.tsv')\n    expected = canonical(g)\n    require(src.resolve() == host.resolve() / 'gen' / g.id / src.name and matches(src, expected),\n            'missing or stale generated TSV for ' + g.id)\n    require(not dst.is_symlink(), 'refusing a linked destination')\n    if not matches(dst, expected):\n        dst.parent.mkdir(parents=True, exist_ok=True)\n        with tempfile.NamedTemporaryFile(dir=dst.parent, prefix='.nt-profile-', delete=False) as f:\n            tmp = Path(f.name)\n            try:\n                f.write(expected)\n                f.close()\n                os.replace(tmp, dst)\n            finally:\n                tmp.unlink(missing_ok=True)\n    require(matches(dst, expected), 'failed to stage TSV')\n    return expected\n\n\ndef for_pack(a):\n    tables = Path(a.tables)\n    require((tables / 'game.tsv').is_file(), 'missing source profile')\n    g = game.Game(tables)\n    if a.title_id.upper() != g.id.upper():\n        # A regional alias is permitted only when registered by the game for this build.\n        bid = game.fixups_build_id(Path(a.patched) / 'main.fixups.tsv')\n        require(bid and bid in g.build_modules(), 'wrong title')\n    data = canonical(g)\n    declared = dict(g.pairs('programs')) if g.get('programs', '') else {}\n    used = set()\n    for row in a.program or []:\n        parts = row.split('\\t')\n        require(len(parts) == 6, 'invalid program record')\n        n, folder = parts[0], Path(parts[4])\n        require(n not in used and n in declared and game.load(declared[n]).dir == folder.resolve(),\n                'wrong or duplicate program ' + n)\n        used.add(n)\n    require(used == set(declared), 'missing child program')\n    require(matches(Path(a.host).with_name('game_profile.tsv'), data),\n            'missing or stale host profile for ' + g.id)\n    return data\n\n\ndef stamp(data):\n    return hashlib.sha256(data).hexdigest()\n",
+      "old": ""
+    }
+  ]
+}

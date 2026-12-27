@@ -2,8 +2,8 @@
   "file": "dm/gfx/nvn/dmsh_chain.h",
   "replacements": [
     {
-      "old": "#define DMSH_CHAIN \"e467dfaeb0f3\"",
-      "new": "#define DMSH_CHAIN \"ae92167389b1\""
+      "old": "#define DMSH_CHAIN \"a0c0ae340c91\"",
+      "new": "#define DMSH_CHAIN \"47dfd14c0c86\""
     }
   ]
 }

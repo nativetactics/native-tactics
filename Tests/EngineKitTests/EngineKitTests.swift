@@ -78,7 +78,7 @@ final class EngineKitTests: XCTestCase {
             .deletingLastPathComponent().deletingLastPathComponent()
         let lock = root.appendingPathComponent("scripts/engine_kit_lock.json")
         // Review the sequence and the approved inputs together whenever the bundled layer changes.
-        XCTAssertEqual(EngineKitStore.bundledSequence, 2026122602)
+        XCTAssertEqual(EngineKitStore.bundledSequence, 2026122703)
         XCTAssertEqual(try EngineKit.fingerprint(lock), EngineKitStore.bundledLockSHA256)
     }
 
