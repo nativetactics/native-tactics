@@ -8,8 +8,13 @@ import XCTest
 final class LibraryHandoffTests: XCTestCase {
     private enum Change: Equatable {
         case replaceRow, hideInIndex, renameInPlist, swapDirectory, activity, removeAtOpen, aliasInIndex, staleEnd, liveEnd, reassigned, pull, freshPull, invalidIndex
+        case hiddenEnd, hiddenReplacement, latePull, unrelatedInsert
     }
 
+    func testHidingKeepsSessionButDoesNotAuthorizeLaunch() throws { try exercise(.hiddenEnd) }
+    func testHidingDoesNotCreditReplacement() throws { try exercise(.hiddenReplacement) }
+    func testLateBatchCannotWriteAnyRowsAfterReplacement() throws { try exercise(.latePull) }
+    func testUnrelatedInsertDoesNotRebaseReplacement() throws { try exercise(.unrelatedInsert) }
     func testReplacedRowAfterPromptCannotBeActivated() throws { try exercise(.replaceRow) }
     func testHiddenIndexWhilePublishedRowLags() throws { try exercise(.hideInIndex) }
     func testDisplayNameChangedInSameDirectory() throws { try exercise(.renameInPlist) }
@@ -98,6 +103,54 @@ final class LibraryHandoffTests: XCTestCase {
         seed.addedAt = Date(timeIntervalSince1970: 1_000_000_000)
         try LibraryIndex.save([seed])
         let first = try XCTUnwrap(try LibraryIndex.load().first)
+        if change == .hiddenEnd || change == .hiddenReplacement {
+            var started = first
+            started.localCardID = UUID()
+            let request = try XCTUnwrap(ShelfRequest(started))
+            var current = started
+            current.favorite = true
+            current.hidden = true
+            current.lastPlayed = Date(timeIntervalSince1970: 999)
+            current.playTimeSeconds = 13
+            if change == .hiddenReplacement { current.localCardID = UUID() }
+            try LibraryIndex.save([current])
+            let add: (inout LibraryEntry) -> Void = { $0.addSession(seconds: 9, endedAt: Date(timeIntervalSince1970: 100)) }
+            XCTAssertThrowsError(try LibraryIndex.updateActivity(for: request, add))
+            if change == .hiddenEnd {
+                try LibraryIndex.updateActivity(for: request, endingSession: true, add)
+                current.playTimeSeconds = 22
+            } else {
+                XCTAssertThrowsError(try LibraryIndex.updateActivity(for: request, endingSession: true, add))
+            }
+            XCTAssertEqual(try LibraryIndex.load(), [current])
+            return
+        }
+        if change == .latePull || change == .unrelatedInsert {
+            let state = CloudSync.LibraryPass()
+            state.observed = [first]
+            var current = first
+            current.localCardID = UUID()
+            try LibraryIndex.save([current])
+            var remote = first
+            remote.hidden = true
+            var other = first
+            other.bundleID += ".other"
+            other.path += ".other.app"
+            if change == .unrelatedInsert {
+                let added = try LibraryIndex.mergePulled([other], preserving: [], pass: state)
+                XCTAssertEqual(added.count, 2)
+                XCTAssertEqual(added[0], current)
+                XCTAssertNotNil(added[1].localCardID)
+                XCTAssertFalse(state.conflicted)
+            }
+            let previous = try Data(contentsOf: LibraryIndex.url)
+            XCTAssertThrowsError(try LibraryIndex.mergePulled([other, remote], preserving: [], pass: state)) { error in
+                XCTAssertEqual(error as? CloudError, .changed)
+            }
+            XCTAssertTrue(state.conflicted)
+            XCTAssertEqual(try Data(contentsOf: LibraryIndex.url), previous)
+            return
+        }
         if change == .invalidIndex {
             let damaged = Data("invalid test row".utf8)
             try damaged.write(to: LibraryIndex.url, options: .atomic)
@@ -292,7 +345,8 @@ final class LibraryHandoffTests: XCTestCase {
                     XCTAssertEqual(store.entries, [first])
                 case .removeAtOpen:
                     break
-                case .staleEnd, .liveEnd, .reassigned, .pull, .freshPull, .invalidIndex:
+                case .staleEnd, .liveEnd, .reassigned, .pull, .freshPull, .invalidIndex,
+                     .hiddenEnd, .hiddenReplacement, .latePull, .unrelatedInsert:
                     XCTFail("No UI expected")
                 }
                 return true // Never mistake the user's cancellation for a guard refusal.

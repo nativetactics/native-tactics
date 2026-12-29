@@ -19,6 +19,56 @@ final class ShelfFocusTests: XCTestCase {
         return (store, visible)
     }
 
+    func testControllersDoNotShareRepeatState() {
+        var a = ShelfStickSession()
+        var b = ShelfStickSession()
+        XCTAssertNotEqual(a.id, b.id)
+        XCTAssertEqual(a.take(.right, at: 0), .right)
+        XCTAssertNil(b.take(nil, at: 0.012))
+        XCTAssertNil(a.take(.right, at: 0.040))
+        XCTAssertEqual(b.take(.right, at: 0.080), .right)
+        XCTAssertNil(a.take(.right, at: 0.219))
+        XCTAssertEqual(a.take(.right, at: 0.220), .right)
+        XCTAssertEqual(a.take(.left, at: 0.221), .left)
+        XCTAssertNil(b.take(.right, at: 0.299))
+        XCTAssertNil(a.take(nil, at: 0.300))
+        XCTAssertEqual(a.take(.left, at: 0.302), .left)
+        XCTAssertEqual(b.take(.right, at: 0.303), .right)
+        XCTAssertNil(a.take(.left, at: 0.521))
+        let previous = b.id
+        b = ShelfStickSession()
+        XCTAssertNotEqual(b.id, previous)
+        XCTAssertEqual(b.take(.right, at: 0.305), .right)
+        XCTAssertNil(a.take(.left, at: 0.521))
+    }
+
+    @MainActor func testFilterAndReturnInSameEventOnlyFocus() throws {
+        let (store, _) = try grid()
+        let prior = store.platformFilter
+        defer { store.platformFilter = prior }
+        store.entries[0].titleID = "0400000000000001"
+        let target = store.entries[0].path
+        XCTAssertNotNil(store.selection)
+        store.platformFilter = .switch2
+        XCTAssertNil(store.selection)
+        store.routeSelection { _ in XCTFail("First Return must only select") }
+        XCTAssertEqual(store.selection, target)
+        var requests = [String]()
+        store.routeSelection { requests.append($0.path) }
+        XCTAssertEqual(requests, [target])
+    }
+
+    @MainActor func testHidingFilterNeverActivatesNeighbour() throws {
+        let (store, items) = try grid()
+        store.showHidden = true
+        store.entries[2].hidden = true
+        store.selection = items[2].path
+        store.showHidden = false
+        XCTAssertNil(store.selection)
+        store.routeSelection { _ in XCTFail("A hidden selection cannot activate another row") }
+        XCTAssertEqual(store.selection, items.first?.path)
+    }
+
     @MainActor func testReturnFromShortLastRow() throws {
         let (store, items) = try grid()
         store.moveSelection(.down)

@@ -37,7 +37,7 @@ struct LibraryEntry: Codable, Identifiable, Equatable {
         let total = (playTimeSeconds ?? 0) + seconds
         guard total.isFinite else { return }
         playTimeSeconds = total
-        lastPlayed = endedAt
+        lastPlayed = max(lastPlayed ?? endedAt, endedAt)
     }
 
     fileprivate mutating func preserveShelfMetadata(from previous: LibraryEntry) {
@@ -204,8 +204,12 @@ final class ShelfRequest {
     }
 
     /// Reject a second path to the same folder even if that card is hidden.
-    func check(_ rows: [LibraryEntry]) throws {
-        guard matches(rows), appMatches() else { throw LibraryError.appChanged }
+    func check(_ rows: [LibraryEntry], endingSession: Bool = false) throws {
+        guard var current = ShelfSnapshot.unique(entry.path, in: rows) else { throw LibraryError.appChanged }
+        // Hiding a running game must not erase the session. Only compare a copy,
+        // never change the actual visibility or relax launch checks.
+        if endingSession { current.hidden = entry.hidden }
+        guard Self.sameCard(entry, current), appMatches() else { throw LibraryError.appChanged }
         for row in rows where row.path != entry.path && (try? RootIdentity.of(row.url.resolvingSymlinksInPath())) == root {
             throw LibraryError.ambiguousPath
         }
@@ -398,15 +402,35 @@ enum LibraryIndex {
     }
     /// Commit already validated incoming rows against current local activity.
     /// No I/O to the cloud provider, app lookup or UI callback under this lock.
-    static func mergePulled(_ incoming: [LibraryEntry], preserving titles: Set<String>) throws -> [LibraryEntry] {
+    static func mergePulled(_ incoming: [LibraryEntry], preserving titles: Set<String>,
+                            pass: CloudSync.LibraryPass? = nil) throws -> [LibraryEntry] {
+        func matches(_ local: LibraryEntry, _ row: LibraryEntry) -> Bool {
+            CloudSync.normalizedEngine(local.engine) == CloudSync.normalizedEngine(row.engine) &&
+                (local.bundleID == row.bundleID || (row.titleID != nil && local.titleID == row.titleID))
+        }
+        func sameLifetime(_ a: LibraryEntry, _ b: LibraryEntry) -> Bool {
+            guard a.localCardID == b.localCardID, a.bundleID == b.bundleID, a.titleID == b.titleID,
+                  CloudSync.normalizedEngine(a.engine) == CloudSync.normalizedEngine(b.engine) else { return false }
+            // Older indexes lack a UUID. A new local insertion always has one.
+            return a.localCardID != nil || (a.path == b.path && a.addedAt == b.addedAt && a.title == b.title)
+        }
         lock.lock(); defer { lock.unlock() }
         var entries = try loadUnlocked()
+        // Check the whole batch before the first append. A stale push must not publish a partial index.
+        let localCount = entries.count
+        if let observed = pass?.observed, observed != entries {
+            for row in incoming {
+                let relevant: (LibraryEntry) -> Bool = { $0.path == row.path || matches($0, row) }
+                guard observed.lazy.filter(relevant).elementsEqual(entries.lazy.filter(relevant), by: sameLifetime)
+                else {
+                    pass?.conflicted = true
+                    throw CloudError.changed
+                }
+            }
+        }
         for row in incoming {
             let engine = CloudSync.normalizedEngine(row.engine)
-            if let i = entries.firstIndex(where: { entry in
-                guard CloudSync.normalizedEngine(entry.engine) == engine else { return false }
-                return entry.bundleID == row.bundleID || (row.titleID != nil && entry.titleID == row.titleID)
-            }) {
+            if let i = entries.firstIndex(where: { matches($0, row) }) {
                 entries[i].lastPlayed = [entries[i].lastPlayed, row.lastPlayed].compactMap { $0 }.max()
                 entries[i].hidden = entries[i].hidden || row.hidden
                 if entries[i].engine == nil { entries[i].engine = engine }
@@ -425,6 +449,11 @@ enum LibraryIndex {
         catch {
             preservedLegacySyncTitles = previous
             throw error
+        }
+        // Only our own inserts extend the baseline. Adopting concurrent edits here
+        // would hide a replacement from the next provider or the final bridge.
+        if entries.count > localCount {
+            pass?.observed?.append(contentsOf: entries.dropFirst(localCount))
         }
         return entries
     }
@@ -577,9 +606,10 @@ enum LibraryIndex {
         return detected
     }
     @discardableResult
-    static func updateActivity(for request: ShelfRequest, _ update: (inout LibraryEntry) -> Void) throws -> [LibraryEntry] {
+    static func updateActivity(for request: ShelfRequest, endingSession: Bool = false,
+                               _ update: (inout LibraryEntry) -> Void) throws -> [LibraryEntry] {
         try change(reloadAfterSave: false) { rows in
-            try request.check(rows)
+            try request.check(rows, endingSession: endingSession)
             guard let index = rows.firstIndex(where: { $0.path == request.entry.path }) else {
                 throw LibraryError.notListed
             }
@@ -938,7 +968,9 @@ final class LibraryStore: ObservableObject {
         }
     }
     let shelfInput = ShelfInputController()
-    @Published var showHidden = false
+    @Published var showHidden = false {
+        didSet { if showHidden != oldValue { reconcileSelection() } }
+    }
     // Input can arrive before SwiftUI delivers a view's onChange callback.
     @Published var shelfSearch = "" {
         didSet { if shelfSearch != oldValue { reconcileSelection() } }
@@ -949,7 +981,10 @@ final class LibraryStore: ObservableObject {
     @Published var platformFilter: LibraryPlatformFilter = LibraryPlatformFilter(
         rawValue: UserDefaults.standard.string(forKey: "libraryPlatformFilter") ?? ""
     ) ?? .all {
-        didSet { UserDefaults.standard.set(platformFilter.rawValue, forKey: "libraryPlatformFilter") }
+        didSet {
+            UserDefaults.standard.set(platformFilter.rawValue, forKey: "libraryPlatformFilter")
+            if platformFilter != oldValue { reconcileSelection() }
+        }
     }
     @Published var dockEntry: LibraryEntry?
     @Published var confirmDock = false
@@ -1057,8 +1092,13 @@ final class LibraryStore: ObservableObject {
         if elapsed >= 5 {
             recordPlayTime(path: game.path, seconds: elapsed, endedAt: session.endedAt ?? Date(), request: request)
         }
-        CloudSync.automatic(direction: "push", title: game.title.isEmpty ? nil : game.title) { [weak self] _ in
-            self?.refreshMetadata()
+        // recordPlayTime enqueues the local write on this serial queue. A push
+        // must never race ahead of it, even when the main thread is busy.
+        let title = game.title.isEmpty ? nil : game.title
+        queue.async { [weak self] in
+            CloudSync.automatic(direction: "push", title: title) { [weak self] _ in
+                self?.refreshMetadata()
+            }
         }
     }
 
@@ -1070,7 +1110,7 @@ final class LibraryStore: ObservableObject {
             do {
                 if let request {
                     guard request.entry.path == path else { return }
-                    list = try LibraryIndex.updateActivity(for: request, add)
+                    list = try LibraryIndex.updateActivity(for: request, endingSession: true, add)
                 } else {
                     list = try LibraryIndex.editEntry(at: path, add)
                 }

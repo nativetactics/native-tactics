@@ -66,6 +66,23 @@ enum ShelfGridNav {
     }
 }
 
+// One stick per connection. A neutral event from another controller must not
+// release this stick, and reconnecting must not inherit a previous session.
+struct ShelfStickSession {
+    let id = UUID()
+    private var last: (direction: ShelfNavDirection, time: TimeInterval)?
+
+    mutating func take(_ direction: ShelfNavDirection?, at now: TimeInterval) -> ShelfNavDirection? {
+        guard let direction else {
+            last = nil
+            return nil
+        }
+        if let last, last.direction == direction, now - last.time < 0.22 { return nil }
+        last = (direction, now)
+        return direction
+    }
+}
+
 /// Bridges macOS keyboard arrows/Return and physical GameController (DualSense/Xbox/Switch Pro/Joy-Con)
 /// to the game shelf while the main Native Tactics window is key and has no sheet open.
 final class ShelfInputController {
@@ -74,10 +91,8 @@ final class ShelfInputController {
 
     private var keyMonitor: Any?
     private var observers: [NSObjectProtocol] = []
-    private var lastStickMove: TimeInterval = 0
-    private var lastStickDir: ShelfNavDirection? = nil
     private var isStarted = false
-    private var sessions = [ObjectIdentifier: UUID]()
+    private var sessions = [ObjectIdentifier: ShelfStickSession]()
 
     func start() {
         guard !isStarted else { return }
@@ -120,7 +135,6 @@ final class ShelfInputController {
         guard isStarted else { return }
         isStarted = false
         sessions.removeAll()
-        lastStickDir = nil
         if let m = keyMonitor {
             NSEvent.removeMonitor(m)
             keyMonitor = nil
@@ -169,13 +183,15 @@ final class ShelfInputController {
     }
 
     private func attach(_ controller: GCController) {
-        let id = ObjectIdentifier(controller), session = UUID()
-        sessions[id] = session
+        let id = ObjectIdentifier(controller)
+        let state = ShelfStickSession()
+        sessions[id] = state
+        let session = state.id
         for (name, button) in buttons(controller) {
             button.pressedChangedHandler = { [weak self] _, _, pressed in
                 guard pressed else { return }
                 DispatchQueue.main.async {
-                    guard let self, self.sessions[id] == session else { return }
+                    guard let self, self.sessions[id]?.id == session else { return }
                     switch ShelfPadRoutes.shared()[name] ?? name {
                     case "A": self.handleControllerActivate()
                     case "UP": self.handleControllerMove(.up)
@@ -189,15 +205,14 @@ final class ShelfInputController {
         }
         controller.extendedGamepad?.leftThumbstick.valueChangedHandler = { [weak self] _, x, y in
             DispatchQueue.main.async {
-                guard let self, self.sessions[id] == session else { return }
-                self.handleStick(x: x, y: y)
+                guard let self, self.sessions[id]?.id == session else { return }
+                self.handleStick(x: x, y: y, controller: id)
             }
         }
     }
 
     private func detach(_ controller: GCController) {
         sessions.removeValue(forKey: ObjectIdentifier(controller))
-        lastStickDir = nil
         for (_, button) in buttons(controller) { button.pressedChangedHandler = nil }
         controller.extendedGamepad?.leftThumbstick.valueChangedHandler = nil
     }
@@ -212,7 +227,7 @@ final class ShelfInputController {
         onActivate?()
     }
 
-    private func handleStick(x: Float, y: Float) {
+    private func handleStick(x: Float, y: Float, controller: ObjectIdentifier) {
         let threshold: Float = 0.55
         let dir: ShelfNavDirection?
         if abs(x) >= abs(y), abs(x) >= threshold {
@@ -222,16 +237,7 @@ final class ShelfInputController {
         } else {
             dir = nil
         }
-        guard let dir else {
-            lastStickDir = nil
-            return
-        }
-        let now = ProcessInfo.processInfo.systemUptime
-        if dir == lastStickDir && (now - lastStickMove) < 0.22 {
-            return
-        }
-        lastStickDir = dir
-        lastStickMove = now
+        guard let dir = sessions[controller]?.take(dir, at: ProcessInfo.processInfo.systemUptime) else { return }
         handleControllerMove(dir)
     }
 }

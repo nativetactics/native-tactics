@@ -1863,7 +1863,16 @@ enum CloudSync {
         return false
     }
 
-    static func library(direction: String, ctx: SyncContext) throws {
+    /// Confined to a single serial sync, including the final bridge to the first provider.
+    /// No local row identity leaves this process as part of the portable library.
+    final class LibraryPass {
+        var observed: [LibraryEntry]?
+        var conflicted = false
+    }
+
+    static func library(direction: String, ctx: SyncContext, pass: LibraryPass = LibraryPass()) throws {
+        guard !pass.conflicted else { throw CloudError.changed }
+        if pass.observed == nil { pass.observed = try LibraryIndex.load() }
         try ctx.verifyRoot()
         var remote = [[String: Any]]()
         if let data = try CloudGate.readOptionalRelative(rootFD: ctx.rootFD, relative: "library.json", urlBase: ctx.root) {
@@ -1916,7 +1925,7 @@ enum CloudSync {
             incoming.append(LibraryEntry(path: expanded, title: title, bundleID: b, titleID: tid,
                 engine: eng, lastPlayed: date, hidden: row["hidden"] as? Bool ?? false))
         }
-        let local = try LibraryIndex.mergePulled(incoming, preserving: preserve)
+        let local = try LibraryIndex.mergePulled(incoming, preserving: preserve, pass: pass)
         if direction != "pull" {
             try CloudGate.writeRelative(json(local.map(portable)), relative: "library.json", ctx: ctx)
             for e in local where !e.missing && !e.hidden {
@@ -2379,7 +2388,9 @@ enum CloudSync {
     }
 
     /// Run one provider pass (already under `withSyncLock`). Returns conflicts for this provider.
-    private static func syncSingleProvider(direction: String, title: String?, passStatus: CloudStatus, enforcePinnedRoot: Bool) throws -> Int {
+    private static func syncSingleProvider(direction: String, title: String?, passStatus: CloudStatus,
+                                           enforcePinnedRoot: Bool, libraryPass: LibraryPass) throws -> Int {
+        guard !libraryPass.conflicted else { throw CloudError.changed }
         let resolved = resolveAvailability(for: passStatus)
         guard resolved.available else { throw CloudError.unavailable }
         let resolvedRoot = resolved.root.standardizedFileURL
@@ -2426,7 +2437,7 @@ enum CloudSync {
             }
 
             var conflicts = 0
-            try library(direction: direction, ctx: ctx)
+            try library(direction: direction, ctx: ctx, pass: libraryPass)
             for id in ids.sorted() {
                 guard !running else { throw CloudError.running }
                 if shouldSyncLegacySaves(id) {
@@ -2466,13 +2477,14 @@ enum CloudSync {
             notifyBusy(1)
             defer { notifyBusy(-1) }
 
+            let libraryPass = LibraryPass()
             // Single-provider (legacy or one checkbox): identical behaviour to pre-C37.
             if targets.count <= 1 {
                 let target = targets.first ?? s.provider
                 var pass = s
                 pass.provider = target
                 do {
-                    let conflicts = try syncSingleProvider(direction: normalized, title: title, passStatus: pass, enforcePinnedRoot: true)
+                    let conflicts = try syncSingleProvider(direction: normalized, title: title, passStatus: pass, enforcePinnedRoot: true, libraryPass: libraryPass)
                     var latest = status()
                     if latest.settingsVersion == s.settingsVersion {
                         latest.lastSync = now()
@@ -2507,7 +2519,7 @@ enum CloudSync {
                 pass.provider = target
                 // Multi-root: do not fail-closed the whole sync on the single pinnedRoot field.
                 do {
-                    totalConflicts += try syncSingleProvider(direction: normalized, title: title, passStatus: pass, enforcePinnedRoot: false)
+                    totalConflicts += try syncSingleProvider(direction: normalized, title: title, passStatus: pass, enforcePinnedRoot: false, libraryPass: libraryPass)
                     okCount += 1
                 } catch {
                     let safe = error as? CloudError ?? CloudError.invalid
@@ -2528,7 +2540,7 @@ enum CloudSync {
                 var bridge = s
                 bridge.provider = targets[0]
                 do {
-                    totalConflicts += try syncSingleProvider(direction: "push", title: title, passStatus: bridge, enforcePinnedRoot: false)
+                    totalConflicts += try syncSingleProvider(direction: "push", title: title, passStatus: bridge, enforcePinnedRoot: false, libraryPass: libraryPass)
                 } catch {
                     let safe = error as? CloudError ?? CloudError.invalid
                     errors.append("bridge→\(targets[0].displayName): \(safe.localizedDescription)")
