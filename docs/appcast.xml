@@ -4,20 +4,21 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <channel>
         <title>Native Tactics</title>
         <item>
-            <title>0.4.38</title>
-            <pubDate>Fri, 25 Dec 2026 21:19:32 +1000</pubDate>
-            <link>https://github.com/nativetactics/native-tactics/releases/tag/v0.4.38</link>
-            <sparkle:version>0.4.38</sparkle:version>
-            <sparkle:shortVersionString>0.4.38</sparkle:shortVersionString>
+            <title>0.4.39</title>
+            <pubDate>Wed, 30 Dec 2026 08:29:55 +1000</pubDate>
+            <description>&lt;h3&gt;Native Tactics 0.4.39&lt;/h3&gt;&lt;p&gt;&lt;b&gt;No game rebuild is needed to update the launcher.&lt;/b&gt;&lt;/p&gt;&lt;ul&gt;&lt;li&gt;The shelf keeps your selection as the library changes.&lt;/li&gt;&lt;li&gt;Each controller has its own left-stick repeat timer.&lt;/li&gt;&lt;li&gt;Hiding a game during a session preserves its play time. Cloud sync rechecks recent edits to favorites and play time.&lt;/li&gt;&lt;li&gt;Quick updates recheck the selected source. Builds can reuse verified files when inputs match.&lt;/li&gt;&lt;/ul&gt;&lt;p&gt;&lt;b&gt;Для обновления лаунчера пересобирать игры не нужно.&lt;/b&gt;&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Полка сохраняет выбранную игру при изменении библиотеки.&lt;/li&gt;&lt;li&gt;У каждого геймпада свой интервал повтора движений левого стика.&lt;/li&gt;&lt;li&gt;Время сеанса учитывается, даже если скрыть игру. Облачная синхронизация учитывает недавние изменения избранного и времени игры.&lt;/li&gt;&lt;li&gt;Лаунчер перепроверяет источник быстрого обновления. При совпадении входных данных сборка может повторно использовать проверенные файлы.&lt;/li&gt;&lt;/ul&gt;</description>
+            <link>https://github.com/nativetactics/native-tactics/releases/tag/v0.4.39</link>
+            <sparkle:version>0.4.39</sparkle:version>
+            <sparkle:shortVersionString>0.4.39</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
             <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <enclosure url="https://github.com/nativetactics/native-tactics/releases/download/v0.4.38/Native-Tactics-v0.4.38.zip" length="13994082" type="application/octet-stream" sparkle:edSignature="oLCw0uGiYPO2Zn6v1uEsgcRXeT9tPZaAPO0d7iXJwSkWDXro1ZEe4Eu1sERn7lqJHOxeQs30cElKq+pvf6DZCA=="></enclosure>
+            <enclosure url="https://github.com/nativetactics/native-tactics/releases/download/v0.4.39/Native-Tactics-v0.4.39.zip" length="14428191" type="application/octet-stream" sparkle:edSignature="w4w6chdc03dqLzbKbM+a6OddsupdnLg8nKqYISBloz2yatAFFXY7tdkgkluGkPbzDDUbIBm9vYVYsc+tQ1iABQ=="></enclosure>
             <sparkle:deltas>
-                <enclosure url="https://github.com/nativetactics/native-tactics/releases/download/v0.4.38/Native-Tactics-v0.4.38-from-0.4.37.delta" sparkle:deltaFrom="0.4.37" length="1636042" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="976240" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="D9aIx6yr+4Mx90yN5yEvHhclbXdlYFxIumydYzywopak4T69ztIfBUox5mHaNO3yl0/XH92m3HDO/lpVK+UNAg=="></enclosure>
+                <enclosure url="https://github.com/nativetactics/native-tactics/releases/download/v0.4.39/Native-Tactics-v0.4.39-from-0.4.38.delta" sparkle:deltaFrom="0.4.38" length="2063086" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="976240" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="ebyehvO2VsoHhlcNQ5++RZDoj3vVNJpQqF8drhaDXTPjGBsFKyZdhC0Pr4OM+ujpS0RA9Vfbd7PtbTCAwt2MBQ=="></enclosure>
             </sparkle:deltas>
         </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: zKUBw6Fazu+80bu7U9r+hf8KBL/oMmO460TgHc8P3JLYSh5CDjGw+qqCJdyk/WqA0kbkv2Op3l1nisfMfJ4cBQ==
-length: 1775
+edSignature: hE787jqU5mkGDVEHrr1AV2xCacaDeixLFpwEUDdqCcYWjJ4w3c/boGR/bFzQbagn1OwrxDIxoyp8wgUbi3//CQ==
+length: 3314
 -->

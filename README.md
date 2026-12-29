@@ -16,9 +16,13 @@ This repository does **not** include games, encryption keys, firmware, or save d
 
 Support / Поддержать: [Boosty](https://boosty.to/nativetactics)
 
-### Current build: [v0.4.38](https://github.com/nativetactics/native-tactics/releases/latest)
+### Current build: [v0.4.39](https://github.com/nativetactics/native-tactics/releases/latest)
 
-**What changed in 0.4.38.** Updated the bundled engine to [nxnative 39a9369e0](https://github.com/seedds/nxnative/commit/39a9369e004a684dd31ed1a4c92b9d228c224e8e) with 268 patches (including a fix keeping ghost-evicted retired buffer textures visible in bindless texture/image pools) and a rebuilt universal `dmsh_xlate` shader translator. Added intermediate shader translation caching with a shared SSD quota, prepared-tree reuse across engine updates, pre-build storage capacity checks, clearer managed-storage and diagnostic reports, hardened `rclone` transfers, and GPU pool annotations for faulting addresses in crash logs. Rebuild existing games after updating the engine to apply runtime and shader-chain improvements.
+**What changed in 0.4.39**
+
+The shelf keeps your selection as the library changes. When the shelf has no selection, pressing Confirm once selects the first visible game without launching it. When two controllers are connected, each left stick has its own repeat timer for navigating the shelf. Cloud sync preserves recent changes to favorites and play time when a library entry changes during a sync. A game hidden during play still receives its session time.
+
+Before a quick game update, the launcher rechecks the selected source. If that source has changed, it stops so you can review the new options. The bundled engine uses [nxnative eeb4d2e2d](https://github.com/seedds/nxnative/commit/eeb4d2e2d5061401ec06951b5b29f3e81cee6ca5) with 272 Native Tactics patches. Builds can reuse verified files from earlier stages when the inputs match. **You can update the launcher without rebuilding games.** Update a game individually to use the new runtime.
 
 **Engine updates.** Open **Settings → Engines** to check for [signed engine kits](docs/engine-kits.md). A kit includes nxnative, our patches and the matching shader translator. You can switch back to the previous engine. Installed games keep their current runtime until you update each game in the library.
 
