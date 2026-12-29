@@ -1349,7 +1349,7 @@ enum SelfTest {
             try fm.removeItem(at: nested)
             check("library missing path flagged before rescan", try LibraryIndex.load().first { $0.path == nested.path }?.missing == true)
             check("library rescan prunes missing entries", try LibraryIndex.scan().allSatisfy { $0.path != nested.path })
-            func publicMetadataOnly(_ data: Data) throws -> Bool {
+            func publicMetadataOnly(_ data: Data, localIndex: Bool = false) throws -> Bool {
                 let root = try JSONSerialization.jsonObject(with: data)
                 let rows: [[String: Any]]
                 if let obj = root as? [String: Any] {
@@ -1366,13 +1366,37 @@ enum SelfTest {
                 }
                 let allowed: Set<String> = ["path", "title", "bundleID", "titleID", "engine", "addedAt", "lastPlayed", "playTimeSeconds", "favorite", "hidden", "cloudSynced"]
                 return !rows.isEmpty && rows.allSatisfy { row in
-                    Set(row.keys).isSubset(of: allowed) && row.values.compactMap { $0 as? String }.allSatisfy { value in
+                    var names = Set(row.keys)
+                    if let raw = row["localCardID"] {
+                        // Only the local store can carry a card lifetime. Validate the canonical encoding.
+                        guard localIndex, let value = raw as? String,
+                              let id = UUID(uuidString: value), id.uuidString == value else { return false }
+                        names.remove("localCardID")
+                    }
+                    return names.isSubset(of: allowed) && row.values.compactMap { $0 as? String }.allSatisfy { value in
                         !value.lowercased().contains("prod.keys") && !value.lowercased().contains("title.keys") &&
                         !value.contains(Setup.firmwareDir.path) && !(s.keysFingerprint.map { value.contains($0) } ?? false)
                     }
                 }
             }
-            check("library JSON contains only public metadata, no secret filenames, firmware path or fingerprint", try publicMetadataOnly(Data(contentsOf: LibraryIndex.url)))
+            check("library JSON contains only public metadata, no secret filenames, firmware path or fingerprint", try publicMetadataOnly(Data(contentsOf: LibraryIndex.url), localIndex: true))
+            let localID = UUID()
+            let withID = try JSONSerialization.data(withJSONObject: [["localCardID": localID.uuidString]])
+            check("local library accepts canonical card identifiers only", try publicMetadataOnly(withID, localIndex: true))
+            check("portable library rejects local card identifiers", try !publicMetadataOnly(withID))
+            let invalidLocalRows: [[String: Any]] = [
+                ["localCardID": NSNull()], ["localCardID": 23], ["localCardID": "bad"],
+                ["localCardID": ["unexpected": true]], ["localCardID": localID.uuidString, "extraField": 1]
+            ]
+            let malformedIDsRejected = try invalidLocalRows.allSatisfy { row in
+                try !publicMetadataOnly(JSONSerialization.data(withJSONObject: [row]), localIndex: true)
+            }
+            check("local library rejects malformed card IDs and unknown fields", malformedIDsRejected)
+            var locallyIdentified = LibraryEntry(path: "/tmp/LocalDemo.app", title: "Demo", bundleID: "local.example", titleID: nil)
+            locallyIdentified.localCardID = localID
+            let portableEntry = CloudSync.portable(locallyIdentified)
+            let portableBytes = try JSONSerialization.data(withJSONObject: [portableEntry])
+            check("cloud export omits the local card identity", portableEntry["localCardID"] == nil && !String(decoding: portableBytes, as: UTF8.self).contains(localID.uuidString))
             let publicRow = ["path": root.appendingPathComponent("Keyboard firmware.app").path, "title": "Keyboard firmware demo"]
             check("library privacy check accepts ordinary key and firmware text", try publicMetadataOnly(JSONSerialization.data(withJSONObject: [publicRow])))
             check("library privacy check rejects secret fields and filenames", try !publicMetadataOnly(JSONSerialization.data(withJSONObject: [["fingerprint": "private"]])) && !publicMetadataOnly(JSONSerialization.data(withJSONObject: [["path": "prod.keys"]])) && !publicMetadataOnly(JSONSerialization.data(withJSONObject: [["path": "title.keys"]])) && !publicMetadataOnly(JSONSerialization.data(withJSONObject: [["path": Setup.firmwareDir.path]])))

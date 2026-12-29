@@ -22,6 +22,9 @@ struct LibraryEntry: Codable, Identifiable, Equatable {
     var cloudSynced: Bool? = nil
     /// Set on installation from a manifest whose origin this Mac could not verify.
     var cloudOriginUnverified: Bool? = nil
+    /// Local row lifetime, independent of path reuse and whole-second dates.
+    /// Older rows decode as nil and continue to use their existing metadata.
+    var localCardID: UUID? = nil
     var id: String { path }
     var isFavorite: Bool { favorite == true }
     var missing: Bool { !FileManager.default.fileExists(atPath: path) }
@@ -38,6 +41,7 @@ struct LibraryEntry: Codable, Identifiable, Equatable {
     }
 
     fileprivate mutating func preserveShelfMetadata(from previous: LibraryEntry) {
+        localCardID = previous.localCardID
         addedAt = previous.addedAt
         lastPlayed = previous.lastPlayed
         playTimeSeconds = previous.playTimeSeconds
@@ -76,10 +80,12 @@ struct LibraryEntry: Codable, Identifiable, Equatable {
 }
 
 enum LibraryError: LocalizedError {
-    case invalidApp, notListed, launchFailed, appChanged
+    case invalidApp, notListed, launchFailed, appChanged, ambiguousPath
     var errorDescription: String? {
         switch self {
         case .invalidApp: return L.t("Choose a game app built by Native Tactics.", "Выберите приложение игры, собранное в Native Tactics.")
+        case .ambiguousPath: return L.t("Several cards point to the same folder. Check the library, including hidden games.",
+                                        "Несколько карточек ведут к одной папке. Проверьте библиотеку, включая скрытые игры.")
         case .appChanged: return L.t("The app changed or is no longer available. Refresh the library and try again.",
                                     "Приложение изменилось или недоступно. Обновите библиотеку и повторите попытку.")
         case .notListed: return L.t("This app is not in the library.", "Этого приложения нет в библиотеке.")
@@ -146,6 +152,64 @@ final class ShelfFolderMonitor {
     }
 
     deinit { stop() }
+}
+
+/// Captured when a library card is pressed. A direct launch from the build wizard
+/// can be unlisted, so it deliberately has no shelf request.
+final class ShelfRequest {
+    let entry: LibraryEntry
+    private let root: RootIdentity
+    private let info: Stamp
+
+    private struct Stamp: Equatable {
+        let device: dev_t
+        let inode: ino_t
+        let size: off_t
+        let seconds: Int
+        let nanos: Int
+
+        init?(_ app: URL) {
+            var st = stat()
+            guard lstat(app.appendingPathComponent("Contents/Info.plist").path, &st) == 0,
+                  (st.st_mode & S_IFMT) == S_IFREG else { return nil }
+            device = st.st_dev
+            inode = st.st_ino
+            size = st.st_size
+            seconds = st.st_ctimespec.tv_sec
+            nanos = st.st_ctimespec.tv_nsec
+        }
+    }
+
+    init?(_ pressed: LibraryEntry) {
+        guard let id = try? RootIdentity.of(pressed.url), let info = Stamp(pressed.url) else { return nil }
+        entry = pressed
+        root = id
+        self.info = info
+    }
+
+    func appMatches() -> Bool {
+        (try? RootIdentity.of(entry.url)) == root && Stamp(entry.url) == info
+    }
+
+    static func sameCard(_ a: LibraryEntry, _ b: LibraryEntry) -> Bool {
+        // library.json stores dates to whole seconds. Ignore favourites, ordering and play statistics.
+        ShelfSnapshot.Target(a) == ShelfSnapshot.Target(b) && a.title == b.title && a.hidden == b.hidden &&
+        a.addedAt.timeIntervalSince1970.rounded(.down) == b.addedAt.timeIntervalSince1970.rounded(.down) &&
+        (a.cloudOriginUnverified == true) == (b.cloudOriginUnverified == true)
+    }
+
+    func matches(_ rows: [LibraryEntry]) -> Bool {
+        guard let row = ShelfSnapshot.unique(entry.path, in: rows) else { return false }
+        return Self.sameCard(entry, row)
+    }
+
+    /// Reject a second path to the same folder even if that card is hidden.
+    func check(_ rows: [LibraryEntry]) throws {
+        guard matches(rows), appMatches() else { throw LibraryError.appChanged }
+        for row in rows where row.path != entry.path && (try? RootIdentity.of(row.url.resolvingSymlinksInPath())) == root {
+            throw LibraryError.ambiguousPath
+        }
+    }
 }
 
 enum LibraryIndex {
@@ -332,6 +396,38 @@ enum LibraryIndex {
         lock.lock(); defer { lock.unlock() }
         try saveUnlocked(entries)
     }
+    /// Commit already validated incoming rows against current local activity.
+    /// No I/O to the cloud provider, app lookup or UI callback under this lock.
+    static func mergePulled(_ incoming: [LibraryEntry], preserving titles: Set<String>) throws -> [LibraryEntry] {
+        lock.lock(); defer { lock.unlock() }
+        var entries = try loadUnlocked()
+        for row in incoming {
+            let engine = CloudSync.normalizedEngine(row.engine)
+            if let i = entries.firstIndex(where: { entry in
+                guard CloudSync.normalizedEngine(entry.engine) == engine else { return false }
+                return entry.bundleID == row.bundleID || (row.titleID != nil && entry.titleID == row.titleID)
+            }) {
+                entries[i].lastPlayed = [entries[i].lastPlayed, row.lastPlayed].compactMap { $0 }.max()
+                entries[i].hidden = entries[i].hidden || row.hidden
+                if entries[i].engine == nil { entries[i].engine = engine }
+                entries[i].cloudSynced = true
+            } else {
+                entries.append(LibraryEntry(path: row.path, title: row.title, bundleID: row.bundleID,
+                    titleID: row.titleID, engine: engine, lastPlayed: row.lastPlayed,
+                    hidden: row.hidden, cloudSynced: true, localCardID: UUID()))
+            }
+        }
+        let previous = preservedLegacySyncTitles
+        for id in titles where id.count == 16 && id.allSatisfy(\.isHexDigit) {
+            preservedLegacySyncTitles.insert(id.uppercased())
+        }
+        do { try saveUnlocked(entries) }
+        catch {
+            preservedLegacySyncTitles = previous
+            throw error
+        }
+        return entries
+    }
     /// Clear only the in-memory set (self-test restart simulation; disk unchanged).
     static func resetPreservedLegacyForTests() {
         lock.lock(); preservedLegacySyncTitles = []; lock.unlock()
@@ -381,7 +477,10 @@ enum LibraryIndex {
                 entry.hidden = false
                 entry.cloudSynced = true
                 entries[i] = entry
-            } else { entries.append(entry) }
+            } else {
+                entry.localCardID = UUID()
+                entries.append(entry)
+            }
         }
     }
     @discardableResult
@@ -447,6 +546,7 @@ enum LibraryIndex {
                     entry.cloudSynced = true
                     entries[i] = entry
                 } else {
+                    entry.localCardID = UUID()
                     entries.append(entry)
                 }
             }
@@ -476,6 +576,17 @@ enum LibraryIndex {
         }
         return detected
     }
+    @discardableResult
+    static func updateActivity(for request: ShelfRequest, _ update: (inout LibraryEntry) -> Void) throws -> [LibraryEntry] {
+        try change(reloadAfterSave: false) { rows in
+            try request.check(rows)
+            guard let index = rows.firstIndex(where: { $0.path == request.entry.path }) else {
+                throw LibraryError.notListed
+            }
+            update(&rows[index])
+        }
+    }
+
     static func played(_ path: String) throws {
         try editEntry(at: path) { $0.lastPlayed = Date() }
     }
@@ -769,8 +880,17 @@ final class LibraryStore: ObservableObject {
     // UI state belongs to the main queue; filesystem work is serialized off-main.
     private let queue = DispatchQueue(label: "local.nativetactics.library", qos: .utility)
     private var hasScanned = false
+    private var openingCard: ShelfRequest?
     @Published var entries: [LibraryEntry] = [] {
         didSet {
+            // Once lost, a card cannot reclaim an older click, even if it reappears.
+            if let openingCard, !openingCard.matches(entries) { self.openingCard = nil }
+            if let remembered = searchSelection, remembered.resolve(in: entries, showHidden: showHidden, filter: platformFilter) == nil {
+                searchSelection = nil
+            }
+            if let back = clippedDown, ShelfSnapshot.resolve(back.from, in: entries) == nil {
+                clippedDown = nil
+            }
             if selection != nil && ShelfSnapshot.restored(selection, from: oldValue, to: entries) == nil {
                 selection = nil
             }
@@ -783,12 +903,46 @@ final class LibraryStore: ObservableObject {
     @Published var icons: [String: NSImage] = [:]
     @Published var message: String?
     @Published var cloudMessage: String?
-    @Published var selection: String?
+    // Only a clipped Down needs memory. Explicit selection (including a repeated click) clears it.
+    private var clippedDown: (from: ShelfSnapshot.Target, to: ShelfSnapshot.Target, index: Int, count: Int)?
+    // A temporary query can hide an item. Never retarget it by row or path alone.
+    private struct SearchSelection {
+        let target: ShelfSnapshot.Target
+        let name: String
+
+        init(_ entry: LibraryEntry) {
+            target = ShelfSnapshot.Target(entry)
+            name = entry.title
+        }
+
+        func resolve(in entries: [LibraryEntry], showHidden: Bool, filter: LibraryPlatformFilter) -> LibraryEntry? {
+            guard let item = ShelfSnapshot.unique(target.path, in: entries),
+                  ShelfSnapshot.Target(item) == target, item.title == name,
+                  showHidden || !item.hidden, filter.matches(item) else { return nil }
+            return item
+        }
+    }
+    private var searchSelection: SearchSelection?
+    @Published var selection: String? {
+        didSet {
+            clippedDown = nil
+            searchSelection = nil
+        }
+    }
     @Published var hoveredPath: String? = nil
-    @Published var gridWidth: CGFloat = 0
+    @Published var gridWidth: CGFloat = 0 {
+        didSet {
+            if clippedDown != nil, ShelfGridNav.columnsCount(forWidth: oldValue) != ShelfGridNav.columnsCount(forWidth: gridWidth) {
+                clippedDown = nil
+            }
+        }
+    }
     let shelfInput = ShelfInputController()
     @Published var showHidden = false
-    @Published var shelfSearch = ""
+    // Input can arrive before SwiftUI delivers a view's onChange callback.
+    @Published var shelfSearch = "" {
+        didSet { if shelfSearch != oldValue { reconcileSelection() } }
+    }
     @Published var sortOrder: LibrarySortOrder = LibrarySortOrder(rawValue: Prefs.librarySortOrder ?? "") ?? .nameAsc {
         didSet { Prefs.librarySortOrder = sortOrder.rawValue }
     }
@@ -896,24 +1050,31 @@ final class LibraryStore: ObservableObject {
         }
     }
 
-    private func finishSession(_ session: LaunchSession) {
+    private func finishSession(_ session: LaunchSession, request: ShelfRequest?) {
         guard let game = session.game, let end = session.endedUptime else { return }
         // Wall-clock adjustments and sleeping Macs must not add hours to the shelf.
         let elapsed = ShelfSnapshot.elapsed(start: session.startedUptime, end: end)
         if elapsed >= 5 {
-            recordPlayTime(path: game.path, seconds: elapsed, endedAt: session.endedAt ?? Date())
+            recordPlayTime(path: game.path, seconds: elapsed, endedAt: session.endedAt ?? Date(), request: request)
         }
         CloudSync.automatic(direction: "push", title: game.title.isEmpty ? nil : game.title) { [weak self] _ in
             self?.refreshMetadata()
         }
     }
 
-    func recordPlayTime(path: String, seconds: Double, endedAt: Date = Date()) {
+    func recordPlayTime(path: String, seconds: Double, endedAt: Date = Date(), request: ShelfRequest? = nil) {
         guard seconds.isFinite, seconds >= 5 else { return }
         queue.async { [weak self] in
-            guard let list = try? LibraryIndex.editEntry(at: path, {
-                $0.addSession(seconds: seconds, endedAt: endedAt)
-            }) else { return }
+            let add: (inout LibraryEntry) -> Void = { $0.addSession(seconds: seconds, endedAt: endedAt) }
+            let list: [LibraryEntry]
+            do {
+                if let request {
+                    guard request.entry.path == path else { return }
+                    list = try LibraryIndex.updateActivity(for: request, add)
+                } else {
+                    list = try LibraryIndex.editEntry(at: path, add)
+                }
+            } catch { return }
             let built = LibraryStore.buildCardCache(for: list)
             DispatchQueue.main.async {
                 self?.entries = list
@@ -1047,8 +1208,23 @@ final class LibraryStore: ObservableObject {
     /// Reconcile by identity, never by row number. Removing the active entry must
     /// not transfer the next Return or controller press to its neighbour.
     func reconcileSelection() {
-        if let selection, !visibleEntries().contains(where: { $0.path == selection }) {
-            self.selection = nil
+        let query = shelfSearch.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let selected = selection {
+            guard let item = ShelfSnapshot.unique(selected, in: entries),
+                  showHidden || !item.hidden, platformFilter.matches(item) else {
+                selection = nil
+                return
+            }
+            if !query.isEmpty && !item.title.localizedStandardContains(query) {
+                selection = nil
+                searchSelection = SearchSelection(item)
+            }
+        } else if let remembered = searchSelection {
+            guard let item = remembered.resolve(in: entries, showHidden: showHidden, filter: platformFilter) else {
+                searchSelection = nil
+                return
+            }
+            if query.isEmpty { selection = item.path }
         }
     }
 
@@ -1058,20 +1234,37 @@ final class LibraryStore: ObservableObject {
     }
 
     func moveSelection(_ direction: ShelfNavDirection) {
-        let ids = visibleEntries().map(\.path)
+        let rows = visibleEntries()
+        let ids = rows.map(\.path)
         let cols = ShelfGridNav.columnsCount(forWidth: gridWidth)
-        if let next = ShelfGridNav.nextSelection(current: selection, ids: ids, direction: direction, columns: cols) {
-            selection = next
+        if let back = clippedDown, direction == .up || direction == .down,
+           rows.count == back.count, rows.indices.contains(back.index), let last = rows.last,
+           selection == last.path, ShelfSnapshot.Target(last) == back.to,
+           ShelfSnapshot.Target(rows[back.index]) == back.from {
+            if direction == .up { selection = back.from.path }
+            return  // Repeated Down at the bottom keeps the original column.
+        }
+        clippedDown = nil
+        let previous = selection
+        guard let next = ShelfGridNav.nextSelection(current: previous, ids: ids, direction: direction, columns: cols)
+        else { return }
+        selection = next
+        if direction == .down, let previous, let i = ids.firstIndex(of: previous),
+           let last = rows.last, next == last.path, i % cols > (rows.count - 1) % cols {
+            clippedDown = (ShelfSnapshot.Target(rows[i]), ShelfSnapshot.Target(last), i, rows.count)
         }
     }
 
-    func activateSelection() {
+    func activateSelection() { routeSelection(activateShelfEntry) }
+
+    func routeSelection(_ accept: (LibraryEntry) -> Void) {
         let list = visibleEntries()
-        guard let sel = selection, let entry = list.first(where: { $0.path == sel }) else {
-            if let first = list.first { selection = first.path }
+        guard let sel = selection else {
+            if let first = list.first, checkedCard(first) != nil { selection = first.path }
             return
         }
-        activateShelfEntry(entry)
+        guard let row = list.first(where: { $0.path == sel }), let entry = checkedCard(row) else { return }
+        accept(entry)
     }
 
     // Rendering reads the cache only. Check the selected path again at dispatch.
@@ -1085,8 +1278,22 @@ final class LibraryStore: ObservableObject {
         return busy == entry.titleID
     }
 
+    /// A filtered list can conceal a conflicting cloud or hidden row.
+    func checkedCard(_ pressed: LibraryEntry) -> LibraryEntry? {
+        guard let current = ShelfSnapshot.unique(pressed.path, in: entries) else {
+            message = entries.contains(where: { $0.path == pressed.path })
+                ? LibraryError.ambiguousPath.localizedDescription : LibraryError.appChanged.localizedDescription
+            return nil
+        }
+        guard ShelfRequest.sameCard(pressed, current) else {
+            message = LibraryError.appChanged.localizedDescription
+            return nil
+        }
+        return current
+    }
+
     func confirmLocalShelfApp(_ entry: LibraryEntry) -> Bool {
-        guard canUseLocalShelfApp(entry) else { return false }
+        guard checkedCard(entry) != nil, canUseLocalShelfApp(entry) else { return false }
         guard !entry.missing else {
             refreshMetadata()
             return false
@@ -1094,7 +1301,8 @@ final class LibraryStore: ObservableObject {
         return true
     }
 
-    func activateShelfEntry(_ entry: LibraryEntry) {
+    func activateShelfEntry(_ pressed: LibraryEntry) {
+        guard let entry = checkedCard(pressed) else { return }
         let cache = cardCache[entry.path]
         let isBusy = isShelfTransferActive(entry)
         let isDownloading = isBusy && !cloudAppBusyIsUpload
@@ -1976,16 +2184,50 @@ final class LibraryStore: ObservableObject {
             }
         }
     }
-    func play(_ entry: LibraryEntry) { play(entry.path) }
+    func play(_ entry: LibraryEntry, open: ((URL) -> Bool)? = nil,
+              activateExisting: ((URL) -> Bool)? = nil, confirmUnverified: (() -> Bool)? = nil,
+              completion: (() -> Void)? = nil) {
+        guard let row = checkedCard(entry) else { completion?(); return }
+        guard let request = ShelfRequest(row), movingAppPath != row.path,
+              !isShelfTransferActive(row) || cloudAppBusyIsUpload else {
+            message = LibraryError.appChanged.localizedDescription
+            completion?()
+            return
+        }
+        openingCard = request
+        beginPlay(row.path, request: request, open: open, activateExisting: activateExisting,
+                  confirmUnverified: confirmUnverified) { [weak self] in
+            if self?.openingCard === request { self?.openingCard = nil }
+            completion?()
+        }
+    }
+
     func play(_ path: String, open: ((URL) -> Bool)? = nil, activateExisting: ((URL) -> Bool)? = nil,
               confirmUnverified: (() -> Bool)? = nil,
               completion: (() -> Void)? = nil) {
+        openingCard = nil
+        beginPlay(path, request: nil, open: open, activateExisting: activateExisting,
+                  confirmUnverified: confirmUnverified, completion: completion)
+    }
+
+    private func beginPlay(_ path: String, request: ShelfRequest?, open: ((URL) -> Bool)?,
+                           activateExisting: ((URL) -> Bool)?, confirmUnverified: (() -> Bool)?,
+                           completion: (() -> Void)?) {
         // Capture listed metadata by path equality on main; symlink resolve happens on the library queue.
         let entriesSnap = entries
         queue.async { [weak self] in
             guard let self else { return }
+            if let request {
+                do {
+                    try request.check(entriesSnap)
+                    try request.check(LibraryIndex.load())
+                } catch {
+                    DispatchQueue.main.async { self.message = FriendlyError.describe(error); completion?() }
+                    return
+                }
+            }
             let norm = LibraryIndex.normalized(path)
-            let listedSnapshot = entriesSnap.first(where: { LibraryIndex.normalized($0.path) == norm || $0.path == path })
+            let listedSnapshot = request?.entry ?? entriesSnap.first(where: { LibraryIndex.normalized($0.path) == norm || $0.path == path })
             let expectedBundle = listedSnapshot?.bundleID
             let expectedEngine = listedSnapshot?.engine
             let expectedTitle = listedSnapshot?.titleID
@@ -2002,6 +2244,10 @@ final class LibraryStore: ObservableObject {
                 DispatchQueue.main.async { self.message = issue ?? LibraryError.invalidApp.localizedDescription; completion?() }
                 return
             }
+            if let request, !request.appMatches() {
+                DispatchQueue.main.async { self.message = LibraryError.appChanged.localizedDescription; completion?() }
+                return
+            }
             let syncTitle = verified.titleID ?? expectedTitle
             let cloudOn = CloudSync.status().enabled
             if cloudOn {
@@ -2009,8 +2255,8 @@ final class LibraryStore: ObservableObject {
                 CloudSync.automaticResult(direction: "pull", title: syncTitle) { error in
                     if let error { self.cloudMessage = error.localizedDescription }
                     self.queue.async {
-                        self.openAfterVerify(pin:pin, path: verified.path, expectedBundleID: verified.bundleID,
-                                             expectedEngine: verified.engine, expectedTitleID: verified.titleID,
+                        self.openAfterVerify(request: request, pin: pin, path: verified.path, expectedBundleID: verified.bundleID,
+                                             expectedEngine: verified.engine, expectedTitleID: syncTitle,
                                              titleID: syncTitle, reverify: true,
                                              pullError: error, open: open,
                                              activateExisting: activateExisting, confirmUnverified: confirmUnverified,
@@ -2019,8 +2265,8 @@ final class LibraryStore: ObservableObject {
                 }
             } else {
                 // Cloud off — already verified once; do not check the bundle a second time.
-                self.openAfterVerify(pin:pin, path: verified.path, expectedBundleID: verified.bundleID,
-                                     expectedEngine: verified.engine, expectedTitleID: verified.titleID,
+                self.openAfterVerify(request: request, pin: pin, path: verified.path, expectedBundleID: verified.bundleID,
+                                     expectedEngine: verified.engine, expectedTitleID: syncTitle,
                                      titleID: syncTitle, reverify: false, open: open,
                                      activateExisting: activateExisting, confirmUnverified: confirmUnverified,
                                      completion: completion)
@@ -2053,7 +2299,7 @@ final class LibraryStore: ObservableObject {
         }
     }
 
-    private func openAfterVerify(pin:InstalledPlayLease, path: String, expectedBundleID: String?, expectedEngine: String?,
+    private func openAfterVerify(request: ShelfRequest?, pin: InstalledPlayLease, path: String, expectedBundleID: String?, expectedEngine: String?,
                                  expectedTitleID: String?, titleID: String?, reverify: Bool, pullError: CloudError? = nil,
                                  open: ((URL) -> Bool)?, activateExisting: ((URL) -> Bool)?,
                                  confirmUnverified: (() -> Bool)?, completion: (() -> Void)?) {
@@ -2101,13 +2347,45 @@ final class LibraryStore: ObservableObject {
             let url = URL(fileURLWithPath: launchPath)
             let holds=InstalledRunningGames.shared
             let reservation=holds.acquiredSyncLock()
-            let listedOrigin = (try? LibraryIndex.load())?.first { $0.path == pendingKey }?.cloudOriginUnverified
+            // A sheet may run a nested event loop. Recheck the request after each prompt
+            // and before both workspace attempts. A wizard launch does not require a card.
+            var changed = false
+            func current() -> Bool {
+                guard pin.matches(launchPath) else { changed = true; return false }
+                guard let request else { return true }
+                let row = request.entry
+                guard self.openingCard === request, self.movingAppPath != row.path,
+                      !self.isShelfTransferActive(row) || self.cloudAppBusyIsUpload else {
+                    changed = true
+                    return false
+                }
+                do {
+                    try request.check(self.entries)
+                    try request.check(LibraryIndex.load())
+                    return true
+                } catch {
+                    changed = true
+                    return false
+                }
+            }
+            func abandon(_ error: Error? = nil) {
+                guard holds.releaseSyncLock(reservation,fd:lockFD) else { return }
+                if let error {
+                    self.message = FriendlyError.describe(error)
+                } else if changed && (self.openingCard == nil || self.openingCard === request) {
+                    self.message = LibraryError.appChanged.localizedDescription
+                }
+                completion?()
+            }
+            guard current() else { abandon(); return }
+            let listedOrigin = request?.entry.cloudOriginUnverified ??
+                (try? LibraryIndex.load())?.first { $0.path == pendingKey }?.cloudOriginUnverified
             if listedOrigin == true || CloudAppStore.hasUnverifiedOrigin(at: url) {
                 guard confirmUnverified?() ?? Self.confirmUnverifiedCloudApp(installing: false) else {
-                    holds.releaseSyncLock(reservation,fd:lockFD)
-                    completion?()
+                    abandon()
                     return
                 }
+                guard current() else { abandon(); return }
             }
             let finish: (Bool, (() -> Bool)?) -> Void = { success, resolve in
                 guard holds.releaseSyncLock(reservation,fd:lockFD) else { return }
@@ -2115,17 +2393,27 @@ final class LibraryStore: ObservableObject {
                 // ticket after releasing the cloud lock, including on failure.
                 let accepted=resolve?() ?? true
                 guard success, accepted, pin.matches(launchPath) else {
-                    self.message = LibraryError.launchFailed.localizedDescription
+                    if !changed || self.openingCard == nil || self.openingCard === request {
+                        self.message = (changed ? LibraryError.appChanged : .launchFailed).localizedDescription
+                    }
                     completion?()
                     return
                 }
                 self.message = nil
                 self.queue.async {
-                    if let entries = try? LibraryIndex.load(), !entries.contains(where: { $0.path == launchPath }) {
-                        _ = try? LibraryIndex.add(launchPath)
+                    if let request {
+                        // Do not re-add a card the user removed while the app was opening.
+                        try? LibraryIndex.updateActivity(for: request) { $0.lastPlayed = Date() }
+                    } else {
+                        if let rows = try? LibraryIndex.load(), !rows.contains(where: { $0.path == launchPath }) {
+                            _ = try? LibraryIndex.add(launchPath)
+                        }
+                        try? LibraryIndex.played(launchPath)
                     }
-                    try? LibraryIndex.played(launchPath)
-                    let entries = (try? LibraryIndex.load()) ?? []
+                    guard let entries = try? LibraryIndex.load() else {
+                        DispatchQueue.main.async { completion?() }
+                        return
+                    }
                     let built = LibraryStore.buildCardCache(for: entries)
                     DispatchQueue.main.async {
                         self.entries = entries
@@ -2154,21 +2442,19 @@ final class LibraryStore: ObservableObject {
             guard Self.allowOfflineLaunch(ifNeeded: offline.ask || conflict, ask: {
                 Self.offlineLaunchAlert(conflict: conflict)
             }) else {
-                holds.releaseSyncLock(reservation,fd:lockFD)
-                completion?()
+                abandon()
                 return
             }
+            guard current() else { abandon(); return }
             if let slot = offline.protect {
                 do {
                     try CloudSaveHistory.protectOfflineStart(title: slot.title, nxNative: slot.nxNative)
                 } catch {
-                    holds.releaseSyncLock(reservation,fd:lockFD)
-                    self.message = FriendlyError.describe(error)
-                    completion?()
+                    abandon(error)
                     return
                 }
             }
-            guard pin.matches(launchPath) else { finish(false,nil); return }
+            guard current() else { finish(false,nil); return }
             if let open {
                 finish(open(url),nil)
             } else {
@@ -2179,12 +2465,13 @@ final class LibraryStore: ObservableObject {
                 }
                 let ticket=holds.begin(pin) { [weak owner=self] interval in
                     owner?.finishSession(LaunchSession(startedUptime:interval.start,endedAt:interval.date,
-                                                       endedUptime:interval.end,game:(pendingTitle,pendingKey)))
+                                                       endedUptime:interval.end,game:(pendingTitle,pendingKey)),
+                                         request: request)
                 }
                 var response:NSRunningApplication?
                 Self.openWithRegistrationRecovery(open: { complete in
                     DispatchQueue.main.async {
-                        guard pin.matches(launchPath) else { complete(false,nil); return }
+                        guard current() else { complete(false,nil); return }
                         NSWorkspace.shared.openApplication(at: url, configuration: cfg) { app, error in
                             DispatchQueue.main.async {
                                 if let app {
@@ -2200,7 +2487,8 @@ final class LibraryStore: ObservableObject {
                 }, register: { complete in
                     DispatchQueue.global(qos: .userInitiated).async {
                         let lsreg = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
-                        complete(pin.matches(launchPath) && Sh.ok([lsreg, "-f", url.path]))
+                        let valid = pin.matches(launchPath) && (request?.appMatches() ?? true)
+                        complete(valid && Sh.ok([lsreg, "-f", url.path]))
                     }
                 }, finish: { success in
                     DispatchQueue.main.async {

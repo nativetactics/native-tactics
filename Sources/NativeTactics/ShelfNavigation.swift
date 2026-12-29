@@ -40,7 +40,8 @@ enum ShelfGridNav {
     /// Matches `GridItem(.adaptive(minimum: 176, maximum: 204), spacing: 18)` in `LibraryView`.
     static func columnsCount(forWidth width: CGFloat, minCardWidth: CGFloat = 176, spacing: CGFloat = 18) -> Int {
         guard width > 0, minCardWidth > 0 else { return 1 }
-        return max(1, Int(floor((width + spacing) / (minCardWidth + spacing))))
+        let count = floor((width + spacing) / (minCardWidth + spacing))
+        return max(1, Int(exactly: count) ?? 1)
     }
 
     static func nextSelection(current: String?, ids: [String], direction: ShelfNavDirection, columns: Int) -> String? {
@@ -96,7 +97,8 @@ final class ShelfInputController {
             case 126: // Up Arrow
                 self.onMove?(.up); return nil
             case 36, 76, 49: // Return, Keypad Enter, Space
-                self.onActivate?(); return nil
+                if !event.isARepeat { self.onActivate?() }
+                return nil
             default:
                 return event
             }

@@ -7,7 +7,7 @@ final class EngineKitTests: XCTestCase {
     private var trust: EngineKit.Trust {
         // Bundle.main identifies the XCTest runner. Exercise the specified release of the launcher.
         .init(publicKey: signing.publicKey.rawRepresentation,
-              launcherVersion: ProcessInfo.processInfo.environment["KIT_LAUNCHER_VERSION"] ?? "0.4.38")
+              launcherVersion: ProcessInfo.processInfo.environment["KIT_LAUNCHER_VERSION"] ?? "0.4.39")
     }
     private var fixture: [String: Any] {
         let hash = String(repeating: "b", count: 64)

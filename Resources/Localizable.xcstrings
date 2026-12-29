@@ -8960,6 +8960,23 @@
         }
       }
     },
+    "Several cards point to the same folder. Check the library, including hidden games.": {
+      "comment": "Library.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Several cards point to the same folder. Check the library, including hidden games."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Несколько карточек ведут к одной папке. Проверьте библиотеку, включая скрытые игры."
+          }
+        }
+      }
+    },
     "Shader cache is already empty.": {
       "comment": "GameDetailsSheet.swift",
       "localizations": {

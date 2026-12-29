@@ -200,7 +200,7 @@ struct LibraryShelf: View {
                         .padding(4)
                     }
                     .onChange(of: ShelfSnapshot.ScrollTarget(selected: store.selection, paths: visible.map(\.path),
-                                                              columns: ShelfGridNav.columnsCount(forWidth: store.gridWidth))) { _, target in
+                                                              columns: ShelfGridNav.columnsCount(forWidth: store.gridWidth)), initial: true) { _, target in
                         if let sel = target?.path {
                             proxy.scrollTo(sel, anchor: .center)
                         }
@@ -217,7 +217,6 @@ struct LibraryShelf: View {
             s.shelfInput.start()
             s.watchSelectedFolders()
         }
-        .onChange(of: store.shelfSearch) { _, _ in store.reconcileSelection() }
         .onChange(of: store.platformFilter) { _, _ in store.reconcileSelection() }
         .onChange(of: store.showHidden) { _, _ in store.reconcileSelection() }
         .onDisappear {

@@ -1870,7 +1870,8 @@ enum CloudSync {
             guard let rows = try JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { throw CloudError.invalid }
             remote = rows
         }
-        var local = try LibraryIndex.load()
+        var incoming: [LibraryEntry] = []
+        var preserve = Set<String>()
         for row in remote {
             guard let b = row["bundleID"] as? String,
                   acceptedBundleID(b),
@@ -1903,7 +1904,7 @@ enum CloudSync {
                         // Cloud legacy row blocked by local nxnative (or vice versa): keep legacy save sync for the title.
                         if eng != "nxnative", normalizedEngine(existing.engine) == "nxnative",
                            let tid = tid, CloudGate.title(tid) {
-                            rememberLegacySyncTitle(tid)
+                            preserve.insert(tid)
                         }
                         continue
                     }
@@ -1912,22 +1913,10 @@ enum CloudSync {
                 }
             }
             let date = (row["lastPlayed"] as? String).flatMap { ISO8601DateFormatter().date(from: $0) }
-            // Match only when bundle ID + engine agree, or same titleID + normalized engine — never merge engines.
-            if let i = local.firstIndex(where: {
-                let localEng = normalizedEngine($0.engine)
-                if $0.bundleID == b { return localEng == eng }
-                return tid != nil && $0.titleID == tid && localEng == eng
-            }) {
-                local[i].lastPlayed = [local[i].lastPlayed, date].compactMap { $0 }.max()
-                local[i].hidden = local[i].hidden || row["hidden"] as? Bool == true
-                if local[i].engine == nil { local[i].engine = eng }
-                local[i].cloudSynced = true
-                // Never rewrite a concrete engine with a different one.
-            } else {
-                local.append(LibraryEntry(path: expanded, title: title, bundleID: b, titleID: tid, engine: eng, lastPlayed: date, hidden: row["hidden"] as? Bool ?? false, cloudSynced: true))
-            }
+            incoming.append(LibraryEntry(path: expanded, title: title, bundleID: b, titleID: tid,
+                engine: eng, lastPlayed: date, hidden: row["hidden"] as? Bool ?? false))
         }
-        try LibraryIndex.save(local)
+        let local = try LibraryIndex.mergePulled(incoming, preserving: preserve)
         if direction != "pull" {
             try CloudGate.writeRelative(json(local.map(portable)), relative: "library.json", ctx: ctx)
             for e in local where !e.missing && !e.hidden {

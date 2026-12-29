@@ -281,7 +281,10 @@ enum CLI {
                     // Missing is a live filesystem property, not persisted state.
                     struct Item: Encodable { let entry: LibraryEntry; let missing: Bool
                         func encode(to encoder: Encoder) throws {
-                            try entry.encode(to: encoder)
+                            // The identity of a local shelf row is not a CLI field.
+                            var published = entry
+                            published.localCardID = nil
+                            try published.encode(to: encoder)
                             var container = encoder.container(keyedBy: Field.self)
                             try container.encode(missing, forKey: .missing)
                         }

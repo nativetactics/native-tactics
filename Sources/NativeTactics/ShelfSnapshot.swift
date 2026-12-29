@@ -23,11 +23,24 @@ enum ShelfSnapshot {
         let path: String
         let title: String?
         let bundle: String?
+        let engine: String?
+        let localCardID: UUID?
         init(_ entry: LibraryEntry) {
             path = entry.path
             title = entry.titleID
             bundle = entry.bundleID
+            engine = entry.engine ?? "macnativegames"
+            localCardID = entry.localCardID
         }
+    }
+
+    static func unique(_ path: String, in entries: [LibraryEntry]) -> LibraryEntry? {
+        var match: LibraryEntry?
+        for item in entries where item.path == path {
+            guard match == nil else { return nil }
+            match = item
+        }
+        return match
     }
 
     static func validTarget(_ pressed: LibraryEntry, in visible: [LibraryEntry]) -> Bool {
@@ -35,13 +48,13 @@ enum ShelfSnapshot {
     }
 
     static func resolve(_ pressed: Target, in visible: [LibraryEntry]) -> LibraryEntry? {
-        guard let row = visible.first(where: { $0.path == pressed.path }),
+        guard let row = unique(pressed.path, in: visible),
               Target(row) == pressed else { return nil }
         return row
     }
 
     static func restored(_ path: String?, from previous: [LibraryEntry], to current: [LibraryEntry]) -> String? {
-        guard let path, let pressed = previous.first(where: { $0.path == path }) else { return nil }
+        guard let path, let pressed = unique(path, in: previous) else { return nil }
         return resolve(Target(pressed), in: current)?.path
     }
 
