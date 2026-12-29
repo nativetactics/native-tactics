@@ -557,7 +557,7 @@ final class WizardModel: ObservableObject {
     @Published var settingsTab: SettingsTab = .general
     @Published var showBuildLog = false
     @Published var showGameControlsHelp = false
-    @Published var confirmOverwriteAppPath: String? = nil
+    @Published var overwrite: BuildApproval?
     @Published var confirmReset = false
 
     func openSettings(tab: SettingsTab = .general) {
@@ -585,18 +585,36 @@ final class WizardModel: ObservableObject {
         return nil
     }
 
-    static func existingOutputAppPath(for request: BuildRequest?) -> String? {
-        guard let path = request?.outApp, !path.isEmpty else { return nil }
-        return FileManager.default.fileExists(atPath: path) ? path : nil
+    private func refuseBuild(_ error: Error) {
+        log = [error.localizedDescription]
+        logURL = nil
+        result = 2
+        buildHint = error.localizedDescription
+        progress = 0
+        versionWarning = nil
+        lastBuiltAppURL = nil
+        bumpLogRevision()
     }
 
     func requestBuild() {
-        let req = cachedRequest ?? computeRequest()
-        if let existing = Self.existingOutputAppPath(for: req) {
-            confirmOverwriteAppPath = existing
-            return
-        }
-        build()
+        guard !building, activeInspectTokens.isEmpty, !inspectPending, overwrite == nil,
+              let form = computeRequest() else { return }
+        do {
+            let approval = try BuildApproval(form)
+            if approval.output.replacesApp { overwrite = approval }
+            else { startBuild(try approval.confirm(form), selection: approval.output) }
+        } catch { refuseBuild(error) }
+    }
+
+    func replaceApp(_ approval: BuildApproval) {
+        guard !building, overwrite == nil || overwrite === approval else { return }
+        overwrite = nil
+        do {
+            guard approval.output.replacesApp, activeInspectTokens.isEmpty,
+                  !inspectPending else { throw BuildOutput.changed }
+            let frozen = try approval.confirm(computeRequest())
+            startBuild(frozen, selection: approval.output)
+        } catch { refuseBuild(error) }
     }
 
     // Opt-in E2E cloud vault (keys + firmware). Off by default; passphrase never logged.
@@ -1023,8 +1041,7 @@ final class WizardModel: ObservableObject {
         return p
     }
 
-    func build() {
-        guard let r = cachedRequest ?? computeRequest(), activeInspectTokens.isEmpty, !inspectPending else { return }
+    private func startBuild(_ r: BuildRequest, selection: BuildOutput) {
         log = []; logURL = nil; progress = 0; result = nil; buildHint = nil; building = true
         progressDetails = BuildProgress()
         versionWarning = nil
@@ -1039,7 +1056,7 @@ final class WizardModel: ObservableObject {
             var detail = BuildProgress()
             // Profile messages can arrive well before the last 5,000 visible log lines.
             var warning: BuildHints.VersionWarning?
-            let status = b.run(r, onPreparation: { detail.preparation = $0 }) { line, p in
+            let status = b.run(r, selection: selection, onPreparation: { detail.preparation = $0 }) { line, p in
                 if let found = BuildHints.versionWarning(in: line) { warning = found }
                 pending.append(line)
                 lastP = BuildProgress.advancing(lastP, with: p)

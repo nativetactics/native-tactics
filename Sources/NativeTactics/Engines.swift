@@ -101,30 +101,42 @@ struct EngineManifest: Codable, Hashable, Identifiable {
         return derived.path
     }
 
-    /// Returns an actionable error if a sibling `derived-nxnative` exists (nt-host patch layer)
-    /// but its `.nt-host-stamp` no longer matches `upstream-nxnative` HEAD, so we never silently
-    /// strip Native Tactics patches on rebuild.
-    func staleDerivedReason(from configuredPath: String) -> String? {
+    enum BuildPathDecision {
+        case ready(String)
+        case stale(String)
+    }
+
+    /// Resolve once per decision. Never carry the result across a lease change or repair.
+    func checkedBuildPath(from configuredPath: String) -> BuildPathDecision {
+        guard id == "nxnative" else { return .ready(configuredPath) }
         let upstream = URL(fileURLWithPath: configuredPath, isDirectory: true).standardizedFileURL
-        if id == "nxnative", EngineKitStore.owns(upstream, base: EngineLocator.baseRoot) {
+        let requiresLayer: Bool
+        if EngineKitStore.owns(upstream, base: EngineLocator.baseRoot) {
             guard let active = try? EngineKitStore.application.activeRoot() else {
-                return EngineKit.Failure.state.localizedDescription
+                return .stale(EngineKit.Failure.state.localizedDescription)
             }
-            if EngineKitStore.kitID(for: active, base: EngineLocator.baseRoot) != nil,
-               upstream.lastPathComponent == "upstream-nxnative",
-               preferredBuildPath(from: configuredPath) == configuredPath {
-                return EngineKit.Failure.layer.localizedDescription
-            }
+            requiresLayer = EngineKitStore.kitID(for: active, base: EngineLocator.baseRoot) != nil
+        } else {
+            requiresLayer = false
         }
-        guard id == "nxnative", upstream.lastPathComponent == "upstream-nxnative",
-              FileManager.default.fileExists(atPath: upstream.appendingPathComponent(".git").path) else { return nil }
+        guard upstream.lastPathComponent == "upstream-nxnative" else { return .ready(configuredPath) }
         let derived = upstream.deletingLastPathComponent().appendingPathComponent("derived-nxnative", isDirectory: true)
-        guard FileManager.default.fileExists(atPath: derived.path) else { return nil }
-        guard preferredBuildPath(from: configuredPath) != derived.path else { return nil }
-        return L.t(
+        guard FileManager.default.fileExists(atPath: upstream.appendingPathComponent(".git").path),
+              FileManager.default.fileExists(atPath: derived.path) else {
+            return requiresLayer ? .stale(EngineKit.Failure.layer.localizedDescription) : .ready(configuredPath)
+        }
+        let path = preferredBuildPath(from: configuredPath)
+        if path == derived.path { return .ready(path) }
+        if requiresLayer { return .stale(EngineKit.Failure.layer.localizedDescription) }
+        return .stale(L.t(
             "The prepared derived-nxnative tree is out of date with upstream-nxnative. Re-run nt-host/apply_nt_host.py before building so Native Tactics patches are not lost.",
             "Подготовленная папка derived-nxnative устарела относительно upstream-nxnative. Перезапустите nt-host/apply_nt_host.py перед сборкой, чтобы не потерять патчи Native Tactics."
-        )
+        ))
+    }
+
+    func staleDerivedReason(from configuredPath: String) -> String? {
+        if case let .stale(reason) = checkedBuildPath(from: configuredPath) { return reason }
+        return nil
     }
 
     /// Python with the engine's dependencies (cryptography) for read-only inspection.

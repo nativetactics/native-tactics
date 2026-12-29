@@ -1,18 +1,75 @@
 {
   "file": "dm/host/hle_hid.c",
-  "description": "Consume matching Joy-Con 2 button presses only once across device and FullKey views. Keep split players independent.",
+  "description": "Share the standard button latch across FullKey and JoyDual reads of a native, unmapped JC1 pair. Keep Joy-Con 2 and split player handling.",
   "replacements": [
     {
       "old": "    uint64_t old = atomic_exchange(&g_joy_btn[p][side], buttons); atomic_fetch_or(&g_joy_latch[p][side], buttons & ~old);",
-      "new": "    uint64_t old = atomic_exchange(&g_joy_btn[p][side], buttons), rise = buttons & ~old;\n    atomic_fetch_or(&g_joy_latch[p][side], rise);\n    // A Joy-Con 2 report reaches the combined pad first. If FullKey read a\n    // matching press before this side was published, do not queue it again.\n    if (rise && atomic_load(&g_joy_two[p]) && !joy_split(p)) {\n        uint64_t consumed = rise & atomic_load(&g_pad_btn[p]) & ~atomic_load(&g_pad_latch[p]);\n        if (consumed) atomic_fetch_and(&g_joy_latch[p][side], ~consumed);\n    }"
+      "new": "    uint64_t old = atomic_exchange(&g_joy_btn[p][side], buttons), rise = buttons & ~old;\n    atomic_fetch_or(&g_joy_latch[p][side], rise);\n    // A matching report reaches the combined pad first. If FullKey read a\n    // matching press before this side was published, do not queue it again.\n    if (rise && (atomic_load(&g_joy_two[p]) || atomic_load(&g_nt_jc1_plain[p])) && !joy_split(p)) {\n        uint64_t consumed = rise & atomic_load(&g_pad_btn[p]) & ~atomic_load(&g_pad_latch[p]);\n        if (consumed) atomic_fetch_and(&g_joy_latch[p][side], ~consumed);\n    }"
     },
     {
       "old": "        b |= atomic_load(&g_joy_btn[r.pad][side]) | atomic_exchange(&g_joy_latch[r.pad][side], 0);",
-      "new": "        uint64_t held = atomic_load(&g_joy_btn[r.pad][side]);\n        uint64_t edges = atomic_exchange(&g_joy_latch[r.pad][side], 0);\n        b |= held | edges;\n        // One device or an unsplit pair has one FullKey view. Two players\n        // assigned separate sides must keep independent pending inputs.\n        if (edges && atomic_load(&g_joy_two[r.pad]) && !joy_split(r.pad))\n            atomic_fetch_and(&g_pad_latch[r.pad], ~edges);"
+      "new": "        uint64_t held = atomic_load(&g_joy_btn[r.pad][side]);\n        uint64_t edges = atomic_exchange(&g_joy_latch[r.pad][side], 0);\n        b |= held | edges;\n        // Retire only reported bits in the whole-pad view. A split sibling\n        // may still have the same mapped button pending in its own latch.\n        if (edges && !shared) {\n            int split = joy_split(r.pad);\n            uint64_t other = split ? atomic_load(&g_joy_latch[r.pad][1 - side]) : 0;\n            if (split || atomic_load(&g_joy_two[r.pad]))\n                atomic_fetch_and(&g_pad_latch[r.pad], ~(edges & ~other));\n        }"
     },
     {
       "old": "        const uint64_t edges = atomic_fetch_and(&g_pad_latch[p], lego_keep) & ~lego_keep & mask;",
       "new": "        const uint64_t edges = atomic_fetch_and(&g_pad_latch[p], lego_keep) & ~lego_keep & mask;\n        // Do not discard an unread tap at a style change. Retire only edges\n        // actually read by the whole pad, leaving split halves independent.\n        if (edges && atomic_load(&g_joy_two[p]) && !joy_split(p)) {\n            atomic_fetch_and(&g_joy_latch[p][0], ~edges);\n            atomic_fetch_and(&g_joy_latch[p][1], ~edges);\n        }"
+    },
+    {
+      "old": "    uint32_t src = pad_sources(pl); for (int p = 0; p < DM_PLAYERS; p++) if (src >> p & 1) atomic_store(&g_pad_latch[p], 0);",
+      "new": "    // Joy-Con 2 reports reach the whole pad before the side. Keep unread edges for the matching read.\n    uint32_t src = pad_sources(pl); for (int p = 0; p < DM_PLAYERS; p++) if (!(shared && p == pl) && (src >> p & 1) && !atomic_load(&g_joy_two[p]) && !joy_split(p)) atomic_store(&g_pad_latch[p], 0);"
+    },
+    {
+      "old": "static _Atomic uint32_t g_joy_two[DM_PLAYERS];",
+      "new": "// Only match bits whose whole and side reports use the same layout.\nstatic _Atomic bool g_nt_jc1_plain[DM_PLAYERS];\nstatic _Atomic uint32_t g_joy_two[DM_PLAYERS];"
+    },
+    {
+      "old": "    atomic_store(&g_joy_two[p], (sides & DM_JOY_2) && (sides & 3) ? 1u : 0u);",
+      "new": "    atomic_store(&g_nt_jc1_plain[p], sides == (3u | DM_JOY_JC1_PLAIN));\n    atomic_store(&g_joy_two[p], (sides & DM_JOY_2) && (sides & 3) ? 1u : 0u);"
+    },
+    {
+      "old": "static void pad_latches_drop(int pl) {",
+      "new": "static void pad_latches_drop(int pl, bool shared) {"
+    },
+    {
+      "old": "static void fill_joy(NpadState *s, npad_ref r) {",
+      "new": "static void fill_joy(NpadState *s, npad_ref r) {\n    // Both styles consume the same low 16 bits once. A second press may\n    // arrive before the first read finishes. Never clear that latch again.\n    const bool shared = r.kind == KIND_DUAL && atomic_load(&g_nt_jc1_plain[r.pad]);\n    uint64_t common = 0;\n    if (shared) {\n        common = atomic_load(&g_pad_btn[r.pad]);\n        common |= atomic_exchange(&g_pad_latch[r.pad], 0);\n    }"
+    },
+    {
+      "old": "    pad_latches_drop(r.pad);",
+      "new": "    if (shared) b = (b & ~UINT64_C(0xffff)) | (common & UINT64_C(0xffff));\n    pad_latches_drop(r.pad, shared);"
+    }
+  ],
+  "additional_files": [
+    {
+      "file": "dm/host/dm_input.h",
+      "replacements": [
+        {
+          "old": "#define DM_JOY_2 4u",
+          "new": "#define DM_JOY_2 4u\n#define DM_JOY_JC1_PLAIN 16u   // native JC1 pair, both reporting, standard button map"
+        }
+      ]
+    },
+    {
+      "file": "dm/host/pad_jc1_mac.h",
+      "replacements": [
+        {
+          "old": "static void jc1_pad_sync(jc1_pad *p) {",
+          "new": "static int g_nt_jc1_plain_map;\nstatic void jc1_pad_sync(jc1_pad *p) {"
+        },
+        {
+          "old": "    if (pl != p->player || flags != p->told) {",
+          "new": "    if (g_nt_jc1_plain_map && flags == 3 && p->side[0]->have && p->side[1]->have)\n        flags |= DM_JOY_JC1_PLAIN;\n    if (pl != p->player || flags != p->told) {"
+        }
+      ]
+    },
+    {
+      "file": "dm/host/front_mac.m",
+      "replacements": [
+        {
+          "old": "    dm_jc1_start(g_merge);",
+          "new": "    g_nt_jc1_plain_map = !g_merge && pad_map_is_default(&g_padmap);\n    dm_jc1_start(g_merge);"
+        }
+      ]
     }
   ]
 }

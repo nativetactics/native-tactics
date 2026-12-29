@@ -7,6 +7,9 @@ struct EngineBuildSource: Equatable {
     let root: URL
     let revision: String
     let patchRecipe: String
+    var managedKitID:String? {
+        EngineKitStore.kitID(for:repo.deletingLastPathComponent(),base:EngineLocator.baseRoot)
+    }
 
     static func git(_ repo: URL, _ args: [String]) -> String? {
         var lines: [String] = []
@@ -153,10 +156,37 @@ struct EngineUpdateReport: Equatable {
     var requiresFullRebuild = false
     var fastSource: EngineBuildSource? = nil
     var shaderChainUnavailable = false
+    // The short hash is for display only. Keep the complete identity to catch a
+    // different checkout or patch recipe between presentation and a button tap.
+    var checkedSource: EngineBuildSource? = nil
 
     // The change category describes what changed. The action also needs proof
     // that the selected engine can update this particular installed app.
     enum UpdateAction { case current, tryFastHost, openBuilder }
+
+    enum CheckedAction: Equatable {
+        case current
+        case refresh
+        case fast(EngineBuildSource)
+        case builder
+    }
+
+    func revalidate(for entry: LibraryEntry, now fresh: Self?) -> CheckedAction {
+        guard let fresh, !entry.missing, entry.engine=="nxnative",
+              let id=entry.titleID?.uppercased(), id.count==16, id.allSatisfy(\.isHexDigit),
+              id==titleID.uppercased(), id==fresh.titleID.uppercased(),
+              let current=fresh.checkedSource else { return .refresh }
+        if fresh.updateAction == .current { return .current }
+        // Never reinterpret a click on "fast update" as a full rebuild or vice versa.
+        guard self==fresh, current==checkedSource else { return .refresh }
+        switch fresh.updateAction {
+        case .current: return .current
+        case .tryFastHost:
+            guard fresh.fastSource==current else { return .refresh }
+            return .fast(current)
+        case .openBuilder: return .builder
+        }
+    }
 
     var updateAction: UpdateAction {
         switch recommendation {
@@ -272,8 +302,8 @@ enum EngineUpdateChecker {
 
     static func buildRoot(for engine: EngineManifest) -> URL? {
         let configured = engine.path
-        guard !configured.isEmpty, engine.staleDerivedReason(from: configured) == nil else { return nil }
-        return URL(fileURLWithPath: engine.preferredBuildPath(from: configured), isDirectory: true)
+        guard !configured.isEmpty, case let .ready(path) = engine.checkedBuildPath(from: configured) else { return nil }
+        return URL(fileURLWithPath: path, isDirectory: true)
     }
 
     static func parseGitLog(_ raw: String) -> [(sha: String, date: String, subject: String, files: [String])] {
@@ -383,7 +413,8 @@ enum EngineUpdateChecker {
                                         builtCommit: guest.map { String($0.prefix(9)) }, builtDate: builtDate,
                                         latestCommit: latestShort, totalCommits: 0, profileCommits: [],
                                         hostCommits: [], shaderCommits: [],
-                                        requiresFullRebuild: true, shaderChainUnavailable: expectedChain == nil)
+                                        requiresFullRebuild: true, shaderChainUnavailable: expectedChain == nil,
+                                        checkedSource: source)
         guard expectedChain != nil else { return report }
         let multiProgram = FileManager.default.fileExists(atPath: app.appendingPathComponent("Contents/Resources/dm/programs.tsv").path)
         let related = multiProgram
@@ -456,6 +487,7 @@ enum EngineUpdateChecker {
             shaderCommits: changes(.shaders, in: gameChanges, history: gameHistory.shaders),
             requiresFullRebuild: changedChain || recipeMismatch || gameChanges.contains(.fullRebuild) ||
                 (hostChanges.contains(.host) && EngineBuildProvenance.profileDigest(in: plist) == nil))
+        report.checkedSource=source
         if report.recommendation == .hostOnly {
             if RuntimeGameProfile.valid(app:app,plist:plist,expected:EngineBuildProvenance.profileDigest(in:plist)),
                ShaderTableProof.reusable(app, plist: plist),
@@ -476,6 +508,14 @@ struct EngineUpdateSheet: View {
     let entry: LibraryEntry
     let report: EngineUpdateReport?
     let openBuilder: () -> Void
+
+    private func checkAndContinue(_ displayed:EngineUpdateReport) {
+        fastUpdater.update(entry:entry,displayed:displayed,openBuilder:{
+            guard store.engineUpdateEntry?.path==entry.path else { return }
+            store.engineUpdateEntry=nil
+            openBuilder()
+        },onDone:{ store.reload(syncCloud:false) })
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -570,18 +610,34 @@ struct EngineUpdateSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
+            #if NT_TEST_CLI
+            // Staging stays on the bench until the independent acceptance,
+            // restoration and promotion paths have all passed together.
+            if let report, report.updateAction == .openBuilder {
+                if fastUpdater.canStopPreparation {
+                    Button(L.t("Stop preparation","Остановить подготовку")) { fastUpdater.stopPreparation() }
+                } else if !fastUpdater.isRunning {
+                    Button {
+                        fastUpdater.prepareLocal(entry:entry,displayed:report,store:store)
+                    } label: {
+                        Label(L.t("Prepare from installed game","Подготовить из установленной игры"),
+                              systemImage:"shippingbox")
+                    }
+                    Text(L.t("For single-game packages with saved inputs. Creates a private test copy and leaves the installed game in place.",
+                             "Для одной игры без дополнений с сохранёнными данными сборки. Тестовая копия создаётся отдельно, установленная игра остаётся на месте."))
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                }
+            }
+            #endif
             HStack {
-                if report?.updateAction == .openBuilder {
+                if let report,report.updateAction == .openBuilder {
                     Button(L.t("Open builder", "Открыть мастер")) {
-                        store.engineUpdateEntry = nil
-                        openBuilder()
+                        checkAndContinue(report)
                     }
                     .disabled(fastUpdater.isRunning)
-                } else if report?.updateAction == .tryFastHost {
+                } else if let report,report.updateAction == .tryFastHost {
                     Button {
-                        fastUpdater.update(entry: entry) {
-                            store.reload(syncCloud: false)
-                        }
+                        checkAndContinue(report)
                     } label: {
                         Label(
                             L.t("Fast Host Update", "Быстрое обновление хоста"),
@@ -606,6 +662,7 @@ struct EngineUpdateSheet: View {
         }
         .padding(20)
         .frame(width: 520)
+        .interactiveDismissDisabled(fastUpdater.preparingLocal)
     }
 
     private func section(title: String, color: Color, commits: [EngineCommitSummary]) -> some View {

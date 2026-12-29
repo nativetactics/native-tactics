@@ -573,6 +573,8 @@ final class EngineInstaller: ObservableObject {
     /// Re-apply bundled `nt-host` patches to the existing upstream checkout (~2s, no download).
     func repatchOnly(onComplete: (() -> Void)? = nil) {
         guard !isWorking else { return }
+        let context = EngineKitStore.Context.current
+        let store = EngineKitStore.application
         let configured = EngineRegistry.shared.engine(id: "nxnative")?.path
         let upstreamDir: URL = {
             if let c = configured, !c.isEmpty {
@@ -584,12 +586,13 @@ final class EngineInstaller: ObservableObject {
             }
             return EngineLocator.managedUpstream
         }()
-        guard EngineKitStore.kitID(for: upstreamDir.deletingLastPathComponent(), base: EngineLocator.baseRoot) == nil,
+        guard let plan = try? EngineKitStore.Maintenance(store: store, context: context,
+                            upstream: upstreamDir, allowExternalRepair: true),
               let ntHost = NtHostBundle.bundledLocation() else {
             errorMessage = EngineKit.Failure.layer.localizedDescription
             return
         }
-        let derivedDir = upstreamDir.deletingLastPathComponent().appendingPathComponent("derived-nxnative", isDirectory: true)
+        let derivedDir = plan.derived
 
         isWorking = true
         errorMessage = nil
@@ -599,26 +602,55 @@ final class EngineInstaller: ObservableObject {
         phase = L.t("Applying Native Tactics patches…", "Применяю патчи Native Tactics…")
 
         DispatchQueue.global(qos: .userInitiated).async {
-            if let update = NtHostBundle.managedUpdate(at: upstreamDir, pin: NtHostBundle.pinnedCommit(in: ntHost)) {
+            let writer: EngineKitStore.Writer
+            do { writer = try plan.acquire(in: .current) }
+            catch {
+                Task { @MainActor in
+                    self.isWorking=false
+                    self.errorMessage=error.localizedDescription
+                }
+                return
+            }
+            defer { withExtendedLifetime(writer) {} }
+            if let update = NtHostBundle.managedUpdate(at: plan.upstream, pin: NtHostBundle.pinnedCommit(in: ntHost),
+                                                       root: plan.store.base) {
                 Task { @MainActor in
                     self.isWorking = false
+                    guard plan.valid(writer, in: .current) else {
+                        self.refreshState()
+                        self.errorMessage = EngineKit.Failure.changed.localizedDescription
+                        return
+                    }
                     self.state = .needsEngineUpdate(update)
                 }
                 return
             }
             let script = ntHost.appendingPathComponent("apply_nt_host.py").path
-            let rc = Sh.run(["/usr/bin/python3", script, "--upstream", upstreamDir.path, "--derived", derivedDir.path], onLine: { line in
+            guard plan.valid(writer, in: .current) else {
+                Task { @MainActor in
+                    self.isWorking = false
+                    self.refreshState()
+                    self.errorMessage = EngineKit.Failure.changed.localizedDescription
+                }
+                return
+            }
+            let rc = Sh.run(["/usr/bin/python3", script, "--upstream", plan.upstream.path, "--derived", derivedDir.path], onLine: { line in
                 Task { @MainActor in self.appendLog(line) }
             })
             Task { @MainActor in
                 self.isWorking = false
+                guard plan.valid(writer, in: .current) else {
+                    self.refreshState()
+                    self.errorMessage = EngineKit.Failure.changed.localizedDescription
+                    return
+                }
                 if rc == 0 {
                     self.progress = 1.0
                     self.phase = L.t("Patches updated!", "Патчи обновлены!")
-                    Prefs.setEnginePath("nxnative", upstreamDir.path)
+                    Prefs.setEnginePath("nxnative", plan.upstream.path)
                     NotificationCenter.default.post(name: .stmEnginePathsChanged, object: nil)
                     self.refreshState()
-                    self.checkPython(at: upstreamDir.path)
+                    self.checkPython(at: plan.upstream.path)
                     onComplete?()
                 } else {
                     self.errorMessage = L.t("Patching failed (exit \(rc)).", "Ошибка применения патчей (код \(rc)).")
@@ -630,15 +662,17 @@ final class EngineInstaller: ObservableObject {
     /// One-click install or update `seedds/nxnative` at the pinned compatible revision + apply `nt-host` patches.
     func installOrUpdate(onComplete: (() -> Void)? = nil) {
         guard !isWorking else { return }
-        guard let selection = try? EngineKitStore.application.selection(), selection.active == EngineKit.bundled else {
+        let context = EngineKitStore.Context.current
+        let store = EngineKitStore.application
+        let root = store.base
+        let upstream = root.appendingPathComponent("upstream-nxnative", isDirectory: true)
+        guard let plan = try? EngineKitStore.Maintenance(store: store, context: context, upstream: upstream) else {
             errorMessage = EngineKit.Failure.changed.localizedDescription
             return
         }
         let ntHost = NtHostBundle.bundledLocation()
         let pin = NtHostBundle.pinnedCommit(in: ntHost)
-        let root = EngineLocator.baseRoot
-        let upstream = root.appendingPathComponent("upstream-nxnative", isDirectory: true)
-        let derived = root.appendingPathComponent("derived-nxnative", isDirectory: true)
+        let derived = plan.derived
 
         isWorking = true
         errorMessage = nil
@@ -649,8 +683,11 @@ final class EngineInstaller: ObservableObject {
 
         DispatchQueue.global(qos: .userInitiated).async {
             let fm = FileManager.default
+            let writer: EngineKitStore.Writer
             do {
+                writer = try plan.acquire(in: .current)
                 try fm.createDirectory(at: root, withIntermediateDirectories: true)
+                guard plan.valid(writer, in: .current) else { throw EngineKit.Failure.changed }
             } catch {
                 Task { @MainActor in
                     self.isWorking = false
@@ -659,6 +696,7 @@ final class EngineInstaller: ObservableObject {
                 return
             }
 
+            defer { withExtendedLifetime(writer) {} }
             let stepLog: (String) -> Void = { line in
                 Task { @MainActor in self.appendLog(line) }
             }
@@ -676,7 +714,8 @@ final class EngineInstaller: ObservableObject {
                         }
                     }
                 }, onLine: stepLog)
-                if NtHostBundle.managedUpdate(at: upstream, pin: pin) != nil {
+                guard plan.valid(writer, in: .current) else { throw EngineKit.Failure.changed }
+                if NtHostBundle.managedUpdate(at: upstream, pin: pin, root: plan.store.base) != nil {
                     throw EngineSourceCheckout.Failure.unexpectedRevision
                 }
             } catch {
@@ -695,6 +734,14 @@ final class EngineInstaller: ObservableObject {
                     self.phase = L.t("Applying Native Tactics patches (\(NtHostBundle.patchCount(in: ntHost)))…", "Применяю патчи Native Tactics (\(NtHostBundle.patchCount(in: ntHost)))…")
                 }
                 let script = ntHost.appendingPathComponent("apply_nt_host.py").path
+                guard plan.valid(writer, in: .current) else {
+                    Task { @MainActor in
+                        self.isWorking = false
+                        self.refreshState()
+                        self.errorMessage = EngineKit.Failure.changed.localizedDescription
+                    }
+                    return
+                }
                 let rcPatch = Sh.run(["/usr/bin/python3", script, "--upstream", upstream.path, "--derived", derived.path], onLine: stepLog)
                 guard rcPatch == 0 else {
                     Task { @MainActor in
@@ -706,8 +753,13 @@ final class EngineInstaller: ObservableObject {
             }
 
             Task { @MainActor in
-                self.progress = 1.0
                 self.isWorking = false
+                guard plan.valid(writer, in: .current) else {
+                    self.refreshState()
+                    self.errorMessage = EngineKit.Failure.changed.localizedDescription
+                    return
+                }
+                self.progress = 1.0
                 self.phase = L.t("Engine ready!", "Движок готов!")
                 Prefs.setEnginePath("nxnative", upstream.path)
                 NotificationCenter.default.post(name: .stmEnginePathsChanged, object: nil)

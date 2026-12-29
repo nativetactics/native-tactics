@@ -2,6 +2,28 @@
 enum L { static func t(_ en: String, _ ru: String) -> String { en } }
 
 extension MarioOverlay {
+    static func testLargeHashAndCopy() throws {
+        let fm = FileManager.default
+        let root = URL(fileURLWithPath: fm.currentDirectoryPath)
+            .appendingPathComponent(".nt-overlay-size-\(UUID().uuidString)")
+        try fm.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? fm.removeItem(at: root) }
+        let input = root.appendingPathComponent("source")
+        let output = root.appendingPathComponent("destination")
+        let fd = open(input.path, O_RDWR | O_CLOEXEC | O_CREAT | O_EXCL, 0o600)
+        precondition(fd >= 0)
+        defer { close(fd) }
+        precondition(ftruncate(fd, 96 << 20) == 0)
+        var old = rusage(), new = rusage()
+        precondition(getrusage(RUSAGE_SELF, &old) == 0)
+        let hash = try digest(input, copyingTo: output)
+        let copied = try digest(output)
+        precondition(getrusage(RUSAGE_SELF, &new) == 0)
+        precondition(hash == copied && hash == "425382d5857f04fc49585cabbdef6fc647472ee26f52c54caaaeaad17320b3f8")
+        print("Overlay peak growth", new.ru_maxrss - old.ru_maxrss, "bytes")
+        if new.ru_maxrss - old.ru_maxrss >= 64 << 20 { throw Problem.data }
+    }
+
     static func test(_ test: String) throws {
         let fm = FileManager.default
         let dir = URL(fileURLWithPath: fm.currentDirectoryPath).appendingPathComponent(".build/" + UUID().uuidString)
@@ -137,5 +159,6 @@ let suite = ["direct", "flat upgrade", "alias upgrade", "split", "direct duplica
              "enabled","disabled","missing","no old","version","build","foreign","rom","dlc","escape","invalid","conflict",
              "corrupt","size","metadata","extra","double","occupied","linked","late",
              "profile", "matching", "legacy", "empty", "no-staged", "auto", "new env link", "late staged", "late env", "pins", "different", "cancel"]
+do { try MarioOverlay.testLargeHashAndCopy() } catch { print("large copy failed"); exit(1) }
 for item in suite { try MarioOverlay.test(item) }
 print("MarioOverlay synthetic tests",suite.count,"passed")

@@ -330,13 +330,13 @@ enum CloudAppStore {
         return size >= 0 || (errno != ENOATTR && errno != ENOTSUP)
     }
 
-    private static func recordOrigin(at url: URL, unverified: Bool) throws {
+    private static func recordOrigin(on fd: Int32, unverified: Bool) throws {
         let result: Int32
         if unverified {
             var value: UInt8 = 1
-            result = setxattr(url.path, unverifiedOriginAttribute, &value, 1, 0, XATTR_NOFOLLOW)
+            result = fsetxattr(fd, unverifiedOriginAttribute, &value, 1, 0, 0)
         } else {
-            result = removexattr(url.path, unverifiedOriginAttribute, XATTR_NOFOLLOW)
+            result = fremovexattr(fd, unverifiedOriginAttribute, 0)
             if result != 0 && (errno == ENOATTR || errno == ENOTSUP) { return }
         }
         guard result == 0 else { throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
@@ -486,7 +486,7 @@ enum CloudAppStore {
     /// Open a directory pinned by `O_NOFOLLOW` after checking no symlinks on the path.
     private static func openDirPinned(_ dir: URL) throws -> Int32 {
         try CloudGate.noLinks(dir)
-        let fd = open(dir.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+        let fd = open(dir.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
         guard fd >= 0 else {
             throw (errno == ELOOP || errno == ENOTDIR ? StoreError.invalid : StoreError.unavailable)
         }
@@ -1800,7 +1800,7 @@ enum CloudAppStore {
     }
 
     /// Pre-flight check of ZIP entries before extraction: reject `..`, absolute paths, or multiple non-__MACOSX top-level roots.
-    private static func validateZipEntries(zipURL: URL, expectedAppName: String) throws {
+    private static func validateZipEntries(zipURL: URL, expectedAppName: String) throws -> String {
         let proc = Process()
         let pipe = Pipe()
         proc.executableURL = URL(fileURLWithPath: "/usr/bin/zipinfo")
@@ -1822,10 +1822,12 @@ enum CloudAppStore {
                 topRoots.insert(first)
             }
         }
-        guard topRoots.count == 1, let root = topRoots.first,
+        guard topRoots.count == 1, let root = topRoots.first, validateAppFileName(root),
+              !root.hasPrefix("."), !root.utf8.contains(0),
               root.lowercased() == expectedAppName.lowercased() else {
             throw StoreError.invalid
         }
+        return root
     }
 
     private static func matchesBundle(at url: URL, entry: LibraryEntry, titleID: String) -> Bool {
@@ -1845,13 +1847,16 @@ enum CloudAppStore {
         defer { ProcessInfo.processInfo.endActivity(activity) }
         guard let tid = entry.titleID?.uppercased(), CloudGate.title(tid) else { throw StoreError.invalid }
         let destinationDir = replaceExisting ? entry.url.deletingLastPathComponent() : destinationDir
-        let previousIdentity: RootIdentity?
-        if replaceExisting {
-            try CloudGate.noLinks(entry.url)
-            previousIdentity = try RootIdentity.of(entry.url)
-            guard matchesBundle(at: entry.url, entry: entry, titleID: tid) else { throw StoreError.invalid }
-        } else {
-            previousIdentity = nil
+        typealias ID = BuildHints.DirectoryID
+        // Pin the selection through the download. Take no game lock during network I/O.
+        var destinationFD = fm.fileExists(atPath: destinationDir.path) ? try openDirPinned(destinationDir) : -1
+        defer { if destinationFD >= 0 { close(destinationFD) } }
+        let previousFD = replaceExisting ? try openDirPinned(entry.url) : -1
+        defer { if previousFD >= 0 { close(previousFD) } }
+        let previous = replaceExisting ? try ID(previousFD, ".") : nil
+        if let previous {
+            guard try ID(destinationFD, entry.url.lastPathComponent) == previous,
+                  matchesBundle(at: entry.url, entry: entry, titleID: tid) else { throw StoreError.invalid }
         }
         var found: (dir: URL, dirFD: Int32, info: CloudAppInfo)?
         for target in CloudSync.appsDirectories() {
@@ -1876,8 +1881,11 @@ enum CloudAppStore {
         // Keep the assembled ZIP local even if the destination is on a different volume.
         try CloudGate.noLinks(destinationDir)
         let archiveDir = fm.temporaryDirectory.appendingPathComponent("nt-download-\(UUID().uuidString)", isDirectory: true)
-        defer { try? fm.removeItem(at: archiveDir) }
         try SecureStore.privateDir(archiveDir)
+        let archiveFD = try openDirPinned(archiveDir)
+        defer { close(archiveFD) }
+        let archive = try ID(archiveFD, ".")
+        defer { _ = archive.removeIfUnchanged(AT_FDCWD, archiveDir.path) }
 
         progress?(0.02, L.t("Copying and verifying from \(found.info.providerName)…", "Чтение и проверка SHA-256 из \(found.info.providerName)…"))
         let privateZip = archiveDir.appendingPathComponent("archive.zip")
@@ -1908,84 +1916,135 @@ enum CloudAppStore {
 
         // Validate archive entries BEFORE extraction.
         progress?(0.84, L.t("Checking archive…", "Проверка архива…"))
-        try validateZipEntries(zipURL: privateZip, expectedAppName: found.info.appFileName)
+        let extractedName = try validateZipEntries(zipURL: privateZip, expectedAppName: found.info.appFileName)
 
         // Stage extraction on the destination volume for the final move into place.
-        if !fm.fileExists(atPath: destinationDir.path) {
-            try fm.createDirectory(at: destinationDir, withIntermediateDirectories: true)
+        if destinationFD < 0 {
+            try CloudGate.noLinks(destinationDir)
+            try fm.createDirectory(at: destinationDir.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try fm.createDirectory(at: destinationDir, withIntermediateDirectories: false)
+            destinationFD = try openDirPinned(destinationDir)
         }
-        let stageDir = destinationDir.appendingPathComponent(".nt-install-\(UUID().uuidString)", isDirectory: true)
-        var retainStage = false
-        defer { if !retainStage { try? fm.removeItem(at: stageDir) } }
-        try SecureStore.privateDir(stageDir)
+        let parent = try ID(destinationFD, ".")
+        let extractDir = destinationDir.appendingPathComponent(".nt-install-\(UUID().uuidString)", isDirectory: true)
+        let leaf = extractDir.lastPathComponent
+        guard try ID(AT_FDCWD, destinationDir.path) == parent,
+              mkdirat(destinationFD, leaf, 0o700) == 0 else { throw StoreError.unavailable }
+        let extractionFD = openat(destinationFD, leaf, O_DIRECTORY | O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
+        guard extractionFD >= 0 else { throw StoreError.unavailable }
+        defer { close(extractionFD) }
+        let stage = try ID(extractionFD, ".")
+        func checkParents() throws {
+            try CloudGate.noLinks(extractDir)
+            guard try ID(AT_FDCWD, destinationDir.path) == parent,
+                  try ID(destinationFD, leaf) == stage, try ID(AT_FDCWD, extractDir.path) == stage
+            else { throw StoreError.invalid }
+        }
+        defer {
+            // Only remove an empty directory we created. Never recurse from a pathname.
+            if (try? checkParents()) == nil || unlinkat(destinationFD, leaf, AT_REMOVEDIR) != 0 {
+                progress?(nil, L.t("Check the temporary folder before removing it.",
+                                   "Проверьте временную папку перед удалением.") + "\n" + extractDir.path)
+            }
+        }
         progress?(0.88, L.t("Extracting app…", "Распаковка приложения…"))
-        let extractDir = stageDir.appendingPathComponent("extracted", isDirectory: true)
-        try SecureStore.privateDir(extractDir)
+        try checkParents()
+        guard try fm.contentsOfDirectory(atPath: extractDir.path).isEmpty else { throw StoreError.invalid }
+        // ditto merges into an existing directory. Own that exact directory
+        // before any writes so a partial extraction can be retired safely.
+        let extracted = extractDir.appendingPathComponent(extractedName, isDirectory: true)
+        // A name that cannot pass the cleanup gate must never receive a payload.
+        guard (try? InstalledExchangeBarrier.leaf(for: extracted)) != nil else { throw StoreError.invalid }
+        guard mkdirat(extractionFD, extractedName, 0o700) == 0 else { throw StoreError.unavailable }
+        let incomingFD = try openDirPinned(extracted)
+        defer { close(incomingFD) }
+        let incoming = try ID(incomingFD, ".")
+        guard incoming != previous else { throw StoreError.invalid }
+        let finalURL = replaceExisting ? entry.url : destinationDir.appendingPathComponent(found.info.appFileName)
+        let finalName = finalURL.lastPathComponent
+
+        func verify(_ swapped: Bool) throws {
+            try checkParents()
+            if swapped {
+                try BuildHints.verifyExchange(from: extracted, folder: extractionFD, to: finalURL,
+                    parent: destinationFD, ready: incoming, replaced: previous)
+            } else {
+                try BuildHints.verifyExchange(from: finalURL, folder: destinationFD, to: extracted,
+                    parent: extractionFD, ready: incoming, replaced: previous)
+            }
+        }
+        // nil means neither generation can safely be discarded. Both descriptors
+        // outlive registration, any rollback and cleanup, including failed exchanges.
+        var discard: ID? = incoming
+        defer {
+            if let discard, (try? checkParents()) != nil,
+               discard == incoming || (try? verify(true)) != nil,
+               flock(discard == incoming ? incomingFD : previousFD, LOCK_EX | LOCK_NB) == 0,
+               (try? ID(extractionFD, extractedName)) == discard,
+               let path = try? InstalledPlayLease.canonical(extracted.path),
+               (try? InstalledExchangeSeal.requirePublicParent(path.deletingLastPathComponent())) != nil,
+               (try? InstalledExchangeBarrier.requireAvailable(path)) != nil {
+                _ = discard.removeIfUnchanged(extractionFD, extractedName)
+            }
+        }
+
+        func checkExtracted() throws {
+            try checkParents()
+            guard try ID(extractionFD, extractedName) == incoming, try ID(AT_FDCWD, extracted.path) == incoming,
+                  try fm.contentsOfDirectory(atPath: extractDir.path) == [extractedName] else {
+                throw StoreError.invalid
+            }
+        }
+        try checkExtracted()
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
         proc.arguments = ["-x", "-k", privateZip.path, extractDir.path]
         try proc.run(); proc.waitUntilExit()
         guard proc.terminationStatus == 0 else { throw StoreError.io("ditto extract failed") }
-
-        let apps = ((try? fm.contentsOfDirectory(at: extractDir, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles])) ?? [])
-            .filter { $0.pathExtension.lowercased() == "app" }
-        guard apps.count == 1 else { throw StoreError.invalid }
-        let extracted = apps[0]
-        let extractedIdentity = try RootIdentity.of(extracted)
+        try checkExtracted()
         try assertNoEscapeSymlinks(in: extracted)
-
         guard matchesBundle(at: extracted, entry: entry, titleID: tid) else { throw StoreError.invalid }
-        try recordOrigin(at: extracted, unverified: unverifiedOrigin)
-
-        let finalURL = replaceExisting ? entry.url : destinationDir.appendingPathComponent(found.info.appFileName)
-        let finalName = finalURL.lastPathComponent
-        let extractedName = extracted.lastPathComponent
-        let destinationFD = try openDirPinned(destinationDir)
-        defer { close(destinationFD) }
-        let extractionFD = try openDirPinned(extractDir)
-        defer { close(extractionFD) }
-
-        try CloudSync.withSyncLock(blocking: true) {
-            if let previousIdentity {
-                try CloudGate.noLinks(finalURL)
-                guard matchesBundle(at: finalURL, entry: entry, titleID: tid),
-                      try bundleIdentity(at: destinationFD, name: finalName) == previousIdentity,
-                      try RootIdentity.of(finalURL) == previousIdentity else { throw StoreError.invalid }
+        try CloudSync.withSyncLock(blocking: false) {
+            guard flock(incomingFD, LOCK_EX | LOCK_NB) == 0,
+                  previousFD < 0 || flock(previousFD, LOCK_EX | LOCK_NB) == 0 else {
+                throw StoreError.io(L.t("The app is busy or cannot be locked for replacement.",
+                                        "Игра занята или недоступна для безопасной замены."))
             }
+            if !replaceExisting && fm.fileExists(atPath: finalURL.path) { throw StoreError.exists }
+            try verify(false)
+            guard !replaceExisting || matchesBundle(at: finalURL, entry: entry, titleID: tid),
+                  matchesBundle(at: extracted, entry: entry, titleID: tid) else { throw StoreError.invalid }
+            try recordOrigin(on: incomingFD, unverified: unverifiedOrigin)
+            try verify(false)
             let flags = UInt32(replaceExisting ? RENAME_SWAP : RENAME_EXCL)
             guard renameatx_np(extractionFD, extractedName, destinationFD, finalName, flags) == 0 else {
                 if !replaceExisting && errno == EEXIST { throw StoreError.exists }
                 throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
             }
+            discard = nil
             do {
-                guard try RootIdentity.of(finalURL) == extractedIdentity,
-                      try previousIdentity == nil || bundleIdentity(at: extractionFD, name: extractedName) == previousIdentity
-                else { throw StoreError.invalid }
+                try verify(true)
                 _ = try LibraryIndex.add(finalURL.path, cloudOriginUnverified: unverifiedOrigin)
             } catch {
-                // Move the new bundle back to staging, exchanging it with the original on updates.
-                guard (try? bundleIdentity(at: destinationFD, name: finalName)) == extractedIdentity,
-                      renameatx_np(destinationFD, finalName, extractionFD, extractedName, flags) == 0 else {
-                    retainStage = true
-                    let path = stageDir.path
-                    throw StoreError.io(L.t("Could not roll back the app installation. Recovery files are in \(path).",
-                                            "Не удалось откатить установку приложения. Файлы для восстановления находятся в \(path)."))
+                // A failed index write never authorizes exchanging an unknown directory.
+                guard (try? verify(true)) != nil,
+                      renameatx_np(destinationFD, finalName, extractionFD, extractedName, flags) == 0,
+                      (try? verify(false)) != nil else {
+                    throw StoreError.io(L.t("Cannot confirm rollback. Check both app locations.",
+                                            "Откат не подтверждён. Проверьте обе папки приложения.")
+                                        + "\n" + finalURL.path + "\n" + extracted.path)
                 }
+                discard = incoming
                 throw error
             }
+            // Registration committed. Never reverse it on a later location error.
+            try verify(true)
+            discard = previous
         }
         DispatchQueue.main.async {
             NotificationCenter.default.post(name: .stmLibraryChanged, object: nil)
         }
         return finalURL
-    }
-
-    private static func bundleIdentity(at dirFD: Int32, name: String) throws -> RootIdentity {
-        var info = stat()
-        guard fstatat(dirFD, name, &info, AT_SYMLINK_NOFOLLOW) == 0, info.st_mode & S_IFMT == S_IFDIR else {
-            throw StoreError.invalid
-        }
-        return RootIdentity(dev: info.st_dev, ino: info.st_ino)
     }
 
     private static func assertNoEscapeSymlinks(in app: URL) throws {

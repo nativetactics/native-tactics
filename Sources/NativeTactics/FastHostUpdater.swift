@@ -144,6 +144,129 @@ final class FastHostUpdater: ObservableObject {
     @Published var lastLog = ""
     @Published var errorMessage: String?
     @Published var successMessage: String?
+    @Published private(set) var preparingLocal = false
+    @Published private(set) var canStopPreparation = false
+    private var localBuilder:Builder?
+    private var session:UUID?
+
+    // Transfer the immutable reader and builder to exactly one work item.
+    // The main queue only calls Builder.cancel(), guarded by its cancelLock.
+    private struct BackgroundInput: @unchecked Sendable {
+        let reader:InstalledUpdateTicket
+        let worker:Builder
+    }
+
+    nonisolated static func localRow(_ selected:LibraryEntry, rows:[LibraryEntry],
+                                     presented:String?, busy:String?) throws -> LibraryEntry {
+        guard let id=selected.titleID, presented?.utf8.elementsEqual(selected.path.utf8)==true,
+              busy?.uppercased() != id.uppercased() else { throw LibraryError.appChanged }
+        let matches=rows.filter { $0.path.utf8.elementsEqual(selected.path.utf8) }
+        guard matches.count==1,let item=matches.first,!item.hidden,
+              item.titleID==id,item.bundleID==selected.bundleID,item.engine==selected.engine,
+              item.title==selected.title, item.cloudOriginUnverified != true
+        else { throw LibraryError.appChanged }
+        return item
+    }
+
+    func stopPreparation() {
+        guard preparingLocal,canStopPreparation else { return }
+        canStopPreparation=false
+        localBuilder?.cancel()
+    }
+
+    func prepareLocal(entry:LibraryEntry, displayed:EngineUpdateReport, store:LibraryStore) {
+        guard !isRunning else { return }
+        errorMessage=nil
+        successMessage=nil
+        lastLog=""
+        progress=0
+        let job=UUID()
+        let worker=Builder()
+        let unavailable=L.t("Local data could not be verified. You can still open the builder.",
+                            "Не удалось проверить локальные данные. Можно открыть мастер.")
+        let read: () throws -> LibraryEntry = {
+            try Self.localRow(entry,rows:store.entries,presented:store.engineUpdateEntry?.path,
+                              busy:store.cloudAppBusyTitleID)
+        }
+        let ticket:InstalledUpdateTicket
+        // Capture the exact row and its small markers before returning to the event loop.
+        do { ticket=try InstalledUpdateTicket(entry:read(),displayed:displayed) }
+        catch { errorMessage=unavailable;return }
+        session=job
+        localBuilder=worker
+        isRunning=true
+        preparingLocal=true
+        canStopPreparation=true
+        phase=L.t("Checking the installed game…","Проверяю установленную игру…")
+        let input=BackgroundInput(reader:ticket,worker:worker)
+        DispatchQueue.global(qos:.userInitiated).async {
+            let worker=input.worker
+            var good:String?
+            var bad:String?
+            do {
+                let result=try InstalledPreparation.run(input.reader,builder:worker,current:{
+                    try DispatchQueue.main.sync(execute:read)
+                },phase:{ next in
+                    // Finish any queued Stop action before moving the one-use
+                    // right to the builder and disable Stop synchronously.
+                    DispatchQueue.main.sync {
+                        guard self.session==job else { return }
+                        switch next {
+                        case .checking: self.progress=0.03
+                        case .inputs:
+                            self.phase=L.t("Checking local update data…","Проверяю данные для обновления…")
+                            self.progress=0.08
+                        case .building:
+                            self.canStopPreparation=false
+                            self.phase=L.t("Building a test copy…","Собираю тестовую копию…")
+                            self.progress=0.12
+                        case .verifying:
+                            self.canStopPreparation=false
+                            self.phase=L.t("Verifying the test copy…","Проверяю тестовую копию…")
+                            self.progress=0.95
+                        }
+                    }
+                },progress:{ amount in
+                    DispatchQueue.main.async {
+                        guard self.session==job else { return }
+                        self.progress=max(self.progress,0.12+amount*0.82)
+                    }
+                })
+                switch result {
+                case .current: good=L.t("This game is up to date.","Игра уже обновлена.")
+                case .prepared:
+                    good=L.t("Test copy ready for game checks. Your installed game is unchanged.",
+                             "Копия готова к проверке в игре. Установленная игра без изменений.")
+                case .recovered:
+                    good=L.t("Existing test copy verified. No new build was started.",
+                             "Готовая копия проверена. Повторная сборка не запускалась.")
+                }
+            } catch InstalledCandidateSlot.Failure.busy {
+                bad=L.t("Another window is already preparing this game.","Эта игра уже готовится в другом окне.")
+            } catch InstalledPreparation.Failure.cleanup {
+                bad=L.t("The temporary folder needs inspection before another attempt.",
+                        "Перед следующим запуском нужно проверить временную папку.")
+            } catch InstalledPreparation.Failure.build(_),InstalledPreparation.Failure.interrupted,
+                    InstalledCandidateSlot.Failure.invalid {
+                bad=L.t("Preparation is incomplete. Check the previous attempt before starting again.",
+                        "Подготовка не завершена. Сначала проверьте предыдущую попытку.")
+            } catch {
+                bad=worker.cancelled ? L.t("Preparation stopped.","Подготовка остановлена.") : unavailable
+            }
+            let success=good, failure=bad
+            DispatchQueue.main.async {
+                guard self.session==job else { return }
+                self.session=nil
+                self.localBuilder=nil
+                self.canStopPreparation=false
+                self.preparingLocal=false
+                self.isRunning=false
+                self.successMessage=success
+                self.errorMessage=failure
+                self.progress=success==nil ? 0 : 1
+            }
+        }
+    }
 
     nonisolated static func profileIssue(exit: Int32, expected: String,
                                          generated: @autoclosure () -> String?) -> String? {
@@ -162,32 +285,33 @@ final class FastHostUpdater: ObservableObject {
         return nil
     }
 
-    nonisolated static func installVerifiedClone(at app: URL, canReplace: () -> Bool,
-                                                 prepareAndVerify: (URL) throws -> Void) throws {
-        let fm = FileManager.default
-        let initial = try fm.attributesOfItem(atPath: app.path)
-        guard initial[.type] as? FileAttributeType == .typeDirectory,
-              let volume = initial[.systemNumber] as? NSNumber,
-              let inode = initial[.systemFileNumber] as? NSNumber else { throw CocoaError(.fileReadUnsupportedScheme) }
-        let staging = app.deletingLastPathComponent().appendingPathComponent(".nt-fast-update-\(UUID().uuidString)")
-        try fm.createDirectory(at: staging, withIntermediateDirectories: false,
-                               attributes: [.posixPermissions: 0o700])
-        defer { try? fm.removeItem(at: staging) }
-        let candidate = staging.appendingPathComponent(app.lastPathComponent, isDirectory: true)
-        guard clonefile(app.path, candidate.path, UInt32(CLONE_NOFOLLOW | CLONE_NOOWNERCOPY)) == 0 else {
-            let failure = errno
-            throw NSError(domain: NSPOSIXErrorDomain, code: Int(failure), userInfo: [NSLocalizedDescriptionKey: L.t(
-                "Could not stage a copy-on-write app update (error \(failure)). Use a full rebuild on this volume.",
-                "Не удалось подготовить копию приложения для обновления (код \(failure)). На этом томе используйте обычную сборку.")])
+    /// The swap owns the exact realpath and no-follow descriptors. The signing,
+    /// receipt and profile writers use Foundation URLs, which shorten the system
+    /// /private/var and /private/tmp aliases. Never resolve a user-provided link.
+    nonisolated static func writerURL(_ physical: URL) throws -> URL {
+        try InstalledExtraction.canonical(physical)
+        let url = physical.resolvingSymlinksInPath()
+        let name = url.path
+        if !name.utf8.elementsEqual(physical.path.utf8) {
+            guard name.hasPrefix("/var/") || name.hasPrefix("/tmp/"),
+                  physical.path.utf8.elementsEqual(("/private" + name).utf8)
+            else { throw CocoaError(.fileWriteInvalidFileName) }
         }
-        try prepareAndVerify(candidate)
-        try CloudSync.withSyncLock(blocking: false) {
-            let current = try fm.attributesOfItem(atPath: app.path)
-            guard current[.systemNumber] as? NSNumber == volume,
-                  current[.systemFileNumber] as? NSNumber == inode, canReplace() else { throw CloudError.changed }
-            guard renameatx_np(AT_FDCWD, candidate.path, AT_FDCWD, app.path, UInt32(RENAME_SWAP)) == 0 else {
-                throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
-            }
+        let current = try InstalledPlayLease.canonical(name)
+        guard current.path.utf8.elementsEqual(physical.path.utf8) else {
+            throw CocoaError(.fileWriteInvalidFileName)
+        }
+        return url
+    }
+
+    nonisolated static func installVerifiedClone(at app: URL, expected: InstalledExchange.Identity? = nil,
+                                                 canReplace: () -> Bool,
+                                                 prepareAndVerify: (URL) throws -> Void) throws {
+        try InstalledLibraryLease.swapHost(at: app, expected: expected, canReplace: canReplace) { physical in
+            let candidate = try writerURL(physical)
+            try prepareAndVerify(candidate)
+            guard try writerURL(physical).path.utf8.elementsEqual(candidate.path.utf8)
+            else { throw CloudError.changed }
         }
     }
 
@@ -278,10 +402,14 @@ final class FastHostUpdater: ObservableObject {
         return true
     }
 
-    func update(entry: LibraryEntry, onDone: (() -> Void)? = nil) {
+    func update(entry: LibraryEntry, displayed:EngineUpdateReport,
+                openBuilder:@escaping ()->Void, onDone: (() -> Void)? = nil) {
         guard !isRunning else { return }
         let appURL = URL(fileURLWithPath: entry.path, isDirectory: true).resolvingSymlinksInPath()
-        guard !Self.isRunning(appURL) else { errorMessage = CloudError.changed.localizedDescription; return }
+        if displayed.updateAction == .tryFastHost, Self.isRunning(appURL) {
+            errorMessage = CloudError.changed.localizedDescription
+            return
+        }
         guard let titleID = entry.titleID?.uppercased(), titleID.count == 16, titleID.allSatisfy(\.isHexDigit) else {
             errorMessage = L.t("Missing 16-hex title ID for this app.", "У приложения не указан 16-символьный Title ID.")
             return
@@ -313,10 +441,58 @@ final class FastHostUpdater: ObservableObject {
                     self.errorMessage = message
                 }
             }
-            guard let originalInfo = try? Data(contentsOf: info),
-                  let plist = try? EngineBuildProvenance.read(from: appURL),
-                  let profileDigest = EngineBuildProvenance.profileDigest(in: plist),
-                  let source = EngineUpdateChecker.inspect(entry: entry, buildRootOverride: configuredRoot)?.fastSource else {
+            let engineLease: EngineKitStore.Lease?
+            do { engineLease = try EngineKitStore.application.buildLease(for: configuredRoot) }
+            catch { fail(error.localizedDescription); return }
+            defer { withExtendedLifetime(engineLease) {} }
+            // Hold a read lease for this decision, never across its own final swap.
+            let source:EngineBuildSource
+            let observedApp:InstalledExchange.Identity
+            let originalInfo:Data
+            do {
+                let pin=try InstalledPlayLease(reading:entry.path)
+                defer { withExtendedLifetime(pin) {} }
+                guard pin.matches(appURL.path),EngineUpdateChecker.buildRoot(for:engine)==configuredRoot,
+                      LibraryIndex.verifiedEntry(for:appURL.path,expectedBundleID:entry.bundleID,
+                                                 expectedEngine:entry.engine,expectedTitleID:titleID) != nil
+                else { throw LibraryError.appChanged }
+                originalInfo=try Data(contentsOf:info)
+                let fresh=EngineUpdateChecker.inspect(entry:entry,buildRootOverride:configuredRoot)
+                try pin.verify(entry.path)
+                guard try Data(contentsOf:info)==originalInfo,
+                      EngineUpdateChecker.buildRoot(for:engine)==configuredRoot else { throw LibraryError.appChanged }
+                switch displayed.revalidate(for:entry,now:fresh) {
+                case .current:
+                    Task { @MainActor in
+                        self.isRunning=false
+                        self.progress=1.0
+                        self.successMessage=fresh?.recommendationTitle
+                        onDone?()
+                    }
+                    return
+                case .builder:
+                    Task { @MainActor in
+                        self.isRunning=false
+                        openBuilder()
+                    }
+                    return
+                case .refresh: throw LibraryError.appChanged
+                case .fast(let selected):
+                    source=selected
+                    observedApp=try InstalledLibraryLease.hostIdentity(at:appURL)
+                    try pin.verify(appURL.path)
+                }
+            } catch {
+                Task { @MainActor in
+                    self.isRunning=false
+                    self.errorMessage=FriendlyError.describe(error)
+                    onDone?()
+                }
+                return
+            }
+            guard let plist = try? EngineBuildProvenance.read(from: appURL),
+                  (try? Data(contentsOf:info))==originalInfo,
+                  let profileDigest = EngineBuildProvenance.profileDigest(in: plist) else {
                 fail(NxNativeVerify.componentIssue(app: appURL.path, knownEngine: entry.engine) ??
                      L.t("A fast host update could not be verified for this game. Use a full rebuild.",
                          "Для этой игры нельзя подтвердить совместимость быстрой замены хоста. Пересоберите игру."))
@@ -333,10 +509,6 @@ final class FastHostUpdater: ObservableObject {
             }
             let tmp = fm.temporaryDirectory.resolvingSymlinksInPath()
                 .appendingPathComponent("nt-fast-host-\(UUID().uuidString)", isDirectory: true)
-            let engineLease: EngineKitStore.Lease?
-            do { engineLease = try EngineKitStore.application.buildLease(for: source.repo) }
-            catch { fail(error.localizedDescription); return }
-            defer { withExtendedLifetime(engineLease) {} }
             defer { try? fm.removeItem(at: tmp) }
             let snapshot: EngineBuildSource
             let stageLauncher = tmp.appendingPathComponent("app/Contents/MacOS/nxnative")
@@ -464,7 +636,7 @@ pack_app.build_launcher(Path(sys.argv[2]), sys.argv[3], xcrun("--find", "clang")
             }
 
             do {
-                try Self.installVerifiedClone(at: appURL, canReplace: {
+                try Self.installVerifiedClone(at: appURL, expected: observedApp, canReplace: {
                     (try? Data(contentsOf: info)) == originalInfo && DispatchQueue.main.sync { !Self.isRunning(appURL) }
                 }) { candidate in
                     guard Self.pacingGatesMatch(titleID, in: buildRoot, app: candidate) else {

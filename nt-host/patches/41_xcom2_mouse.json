@@ -86,8 +86,8 @@
           "new": "        if (nt_rdr_pc_keys_active() || nt_xcom_mouse_enabled()) {\n            [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskFlagsChanged handler:^NSEvent *(NSEvent *e) {\n                if (e.window == win && g_in.kbd_on && !cp_blocks_input(g_cp.phase)) {\n                    bool blocked = s2pad_blocked() || nt_overlay_input_blocked();\n                    if (!blocked && nt_rdr_pc_keys_active()) nt_rdr_pc_modifiers(e.keyCode, e.modifierFlags);\n                    if (nt_xcom_mouse_enabled() && (e.keyCode == 56 || e.keyCode == 60)) {\n                        bool shift_down = (e.modifierFlags & NSEventModifierFlagShift) != 0;\n                        if (!shift_down || !blocked) nt_xcom_mouse_feed_key(NT_XCOM_KEY_LSHIFT, shift_down);\n                    }\n                }\n                return e;\n            }];\n        }\n"
         },
         {
-          "old": "        [nc addObserverForName:NSWindowDidResignKeyNotification object:win queue:nil usingBlock:^(NSNotification *n) {\n            (void)n;\n            hq_close();",
-          "new": "        [nc addObserverForName:NSWindowDidResignKeyNotification object:win queue:nil usingBlock:^(NSNotification *n) {\n            (void)n;\n            nt_xcom_mouse_feed(NT_XCOM_EV_RESET, 0.f, 0.f, 0.f, 0.f);\n            hq_close();"
+          "old": "        [nc addObserverForName:NSWindowDidResignKeyNotification object:win queue:nil usingBlock:^(NSNotification *n) {\n            (void)n;\n            [NSCursor setHiddenUntilMouseMoves:NO]; display_awake(0);\n            input_sync(0, win.miniaturized, g_text_box); hq_close();\n            focus_sync();",
+          "new": "        [nc addObserverForName:NSWindowDidResignKeyNotification object:win queue:nil usingBlock:^(NSNotification *n) {\n            (void)n;\n            nt_xcom_mouse_feed(NT_XCOM_EV_RESET, 0.f, 0.f, 0.f, 0.f);\n            [NSCursor setHiddenUntilMouseMoves:NO]; display_awake(0);\n            input_sync(0, win.miniaturized, g_text_box); hq_close();\n            focus_sync();"
         }
       ]
     },

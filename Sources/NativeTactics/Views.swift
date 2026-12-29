@@ -1239,23 +1239,22 @@ struct BuildView: View {
         .confirmationDialog(
             L.t("Replace existing app?", "Заменить существующее приложение?"),
             isPresented: Binding(
-                get: { m.confirmOverwriteAppPath != nil },
-                set: { if !$0 { m.confirmOverwriteAppPath = nil } }
+                get: { m.overwrite != nil },
+                set: { if !$0 { m.overwrite = nil } }
             ),
-            titleVisibility: .visible
-        ) {
+            titleVisibility: .visible, presenting: m.overwrite
+        ) { approval in
             Button(L.t("Replace App", "Заменить приложение"), role: .destructive) {
-                m.confirmOverwriteAppPath = nil
-                m.build()
+                m.replaceApp(approval)
             }
             Button(L.t("Choose Another Folder…", "Выбрать другую папку…")) {
-                m.confirmOverwriteAppPath = nil
+                m.overwrite = nil
                 if let p = pick(files: false, dirs: true).first { m.outDir = p; m.rebuildCachedRequest() }
             }
-            Button(L.t("Cancel", "Отмена"), role: .cancel) { m.confirmOverwriteAppPath = nil }
-        } message: {
-            Text(L.t("An app already exists at \(m.confirmOverwriteAppPath ?? ""). Building will replace it (saves are kept).",
-                     "По пути \(m.confirmOverwriteAppPath ?? "") уже есть приложение. Сборка заменит его (сохранения не затронутся)."))
+            Button(L.t("Cancel", "Отмена"), role: .cancel) { m.overwrite = nil }
+        } message: { approval in
+            Text(L.t("An app already exists at \(approval.output.path). Building will replace it (saves are kept).",
+                     "По пути \(approval.output.path) уже есть приложение. Сборка заменит его (сохранения не затронутся)."))
         }
     }
 }
@@ -1524,6 +1523,7 @@ struct SettingsView: View {
         }
         if let wizard, Paths.shouldRetargetGamesDir(previousWizard, previousDefault: previousDefaultGames) {
             wizard.outDir = newGames
+            wizard.rebuildCachedRequest()
         }
         NotificationCenter.default.post(name: .stmLibraryChanged, object: nil)
     }

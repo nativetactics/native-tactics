@@ -842,55 +842,14 @@ final class LibraryStore: ObservableObject {
     @Published var movingAppPath: String? = nil
     private var observers: [NSObjectProtocol] = []
     private struct LaunchSession {
-        let startedAt: Date
-        let startedUptime: TimeInterval = ProcessInfo.processInfo.systemUptime
-        var endedAt: Date?
-        var endedUptime: TimeInterval?
-        var game: (title: String, path: String)?
+        let startedUptime: TimeInterval
+        let endedAt: Date?
+        let endedUptime: TimeInterval?
+        let game: (title: String, path: String)?
     }
-    private var launched: [pid_t: LaunchSession] = [:]
-    private var pending: [String: String] = [:]
-    var pendingCountForTest: Int { pending.count }
+    var pendingCountForTest: Int { InstalledRunningGames.shared.pendingCount }
     init() {
         let nc = NSWorkspace.shared.notificationCenter
-        observers.append(nc.addObserver(forName: NSWorkspace.didLaunchApplicationNotification, object: nil, queue: .main) { [weak self] n in
-            let startedAt = Date()
-            guard let self, !self.pending.isEmpty,
-                  let app = n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
-                  let path = app.bundleURL?.path else { return }
-            let pid = app.processIdentifier
-            self.launched[pid] = LaunchSession(startedAt: startedAt)
-            DispatchQueue.global(qos: .userInteractive).async { [weak self] in
-                let key = LibraryIndex.normalized(path)
-                DispatchQueue.main.async {
-                    guard let self, var session = self.launched[pid], session.startedAt == startedAt else { return }
-                    guard let title = self.pending.removeValue(forKey: key) else {
-                        self.launched.removeValue(forKey: pid)
-                        return
-                    }
-                    session.game = (title: title, path: key)
-                    if session.endedAt != nil {
-                        self.launched.removeValue(forKey: pid)
-                        self.finishSession(session)
-                    } else {
-                        self.launched[pid] = session
-                    }
-                }
-            }
-        })
-        observers.append(nc.addObserver(forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main) { [weak self] n in
-            guard let self, let app = n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
-                  var session = self.launched[app.processIdentifier] else { return }
-            session.endedAt = Date()
-            session.endedUptime = ProcessInfo.processInfo.systemUptime
-            if session.game == nil {
-                // Path resolution can finish after the termination notification.
-                self.launched[app.processIdentifier] = session
-            } else {
-                self.launched.removeValue(forKey: app.processIdentifier)
-                self.finishSession(session)
-            }
-        })
         observers.append(nc.addObserver(forName: NSWorkspace.didMountNotification, object: nil, queue: .main) { [weak self] _ in
             guard let self else { return }
             let wasOffline = self.offlineCustomRoot != nil
@@ -2030,10 +1989,15 @@ final class LibraryStore: ObservableObject {
             let expectedBundle = listedSnapshot?.bundleID
             let expectedEngine = listedSnapshot?.engine
             let expectedTitle = listedSnapshot?.titleID
+            // Pin before the first verification, including any cloud pull.
+            guard let pin=try? InstalledPlayLease(reading:norm) else {
+                DispatchQueue.main.async { self.message=LibraryError.appChanged.localizedDescription; completion?() }
+                return
+            }
             // Bundle verification off the main thread (detect already covers nxnative staticCheck).
-            guard let verified = LibraryIndex.verifiedEntry(for: path, expectedBundleID: expectedBundle,
+            guard let verified = LibraryIndex.verifiedEntry(for: pin.url.path, expectedBundleID: expectedBundle,
                                                             expectedEngine: expectedEngine,
-                                                            expectedTitleID: expectedTitle) else {
+                                                            expectedTitleID: expectedTitle), pin.matches(verified.path) else {
                 let issue = NxNativeVerify.componentIssue(app: path, knownEngine: expectedEngine)
                 DispatchQueue.main.async { self.message = issue ?? LibraryError.invalidApp.localizedDescription; completion?() }
                 return
@@ -2045,7 +2009,7 @@ final class LibraryStore: ObservableObject {
                 CloudSync.automaticResult(direction: "pull", title: syncTitle) { error in
                     if let error { self.cloudMessage = error.localizedDescription }
                     self.queue.async {
-                        self.openAfterVerify(path: verified.path, expectedBundleID: verified.bundleID,
+                        self.openAfterVerify(pin:pin, path: verified.path, expectedBundleID: verified.bundleID,
                                              expectedEngine: verified.engine, expectedTitleID: verified.titleID,
                                              titleID: syncTitle, reverify: true,
                                              pullError: error, open: open,
@@ -2055,7 +2019,7 @@ final class LibraryStore: ObservableObject {
                 }
             } else {
                 // Cloud off — already verified once; do not check the bundle a second time.
-                self.openAfterVerify(path: verified.path, expectedBundleID: verified.bundleID,
+                self.openAfterVerify(pin:pin, path: verified.path, expectedBundleID: verified.bundleID,
                                      expectedEngine: verified.engine, expectedTitleID: verified.titleID,
                                      titleID: syncTitle, reverify: false, open: open,
                                      activateExisting: activateExisting, confirmUnverified: confirmUnverified,
@@ -2089,11 +2053,15 @@ final class LibraryStore: ObservableObject {
         }
     }
 
-    private func openAfterVerify(path: String, expectedBundleID: String?, expectedEngine: String?,
+    private func openAfterVerify(pin:InstalledPlayLease, path: String, expectedBundleID: String?, expectedEngine: String?,
                                  expectedTitleID: String?, titleID: String?, reverify: Bool, pullError: CloudError? = nil,
                                  open: ((URL) -> Bool)?, activateExisting: ((URL) -> Bool)?,
                                  confirmUnverified: (() -> Bool)?, completion: (() -> Void)?) {
         // Still on library queue; open itself must run on main.
+        guard pin.matches(path) else {
+            DispatchQueue.main.async { self.message=LibraryError.appChanged.localizedDescription; completion?() }
+            return
+        }
         let launchPath: String
         let launchTitleID: String?
         let offline: OfflinePlan
@@ -2117,6 +2085,11 @@ final class LibraryStore: ObservableObject {
         let pendingKey = LibraryIndex.normalized(launchPath)
         let pendingTitle = launchTitleID ?? ""
         DispatchQueue.main.async {
+            guard pin.matches(launchPath) else {
+                self.message=LibraryError.appChanged.localizedDescription
+                completion?()
+                return
+            }
             let lockFD: Int32
             do {
                 lockFD = try CloudSync.acquireSyncLock(blocking: false)
@@ -2126,18 +2099,22 @@ final class LibraryStore: ObservableObject {
                 return
             }
             let url = URL(fileURLWithPath: launchPath)
+            let holds=InstalledRunningGames.shared
+            let reservation=holds.acquiredSyncLock()
             let listedOrigin = (try? LibraryIndex.load())?.first { $0.path == pendingKey }?.cloudOriginUnverified
             if listedOrigin == true || CloudAppStore.hasUnverifiedOrigin(at: url) {
                 guard confirmUnverified?() ?? Self.confirmUnverifiedCloudApp(installing: false) else {
-                    close(lockFD)
+                    holds.releaseSyncLock(reservation,fd:lockFD)
                     completion?()
                     return
                 }
             }
-            let finish: (Bool) -> Void = { success in
-                close(lockFD)
-                guard success else {
-                    self.pending.removeValue(forKey: pendingKey)
+            let finish: (Bool, (() -> Bool)?) -> Void = { success, resolve in
+                guard holds.releaseSyncLock(reservation,fd:lockFD) else { return }
+                // A very short game can already have exited. Resolve its
+                // ticket after releasing the cloud lock, including on failure.
+                let accepted=resolve?() ?? true
+                guard success, accepted, pin.matches(launchPath) else {
                     self.message = LibraryError.launchFailed.localizedDescription
                     completion?()
                     return
@@ -2159,15 +2136,17 @@ final class LibraryStore: ObservableObject {
                 }
             }
             if let activateExisting {
+                guard pin.matches(launchPath) else { finish(false,nil); return }
                 if activateExisting(url) {
-                    finish(true)
+                    finish(true,nil)
                     return
                 }
             } else if open == nil {
                 let targetStd = url.standardizedFileURL
-                if let running = NSWorkspace.shared.runningApplications.first(where: { $0.bundleURL?.standardizedFileURL == targetStd }) {
-                    running.activate(options: [])
-                    finish(true)
+                if let running = NSWorkspace.shared.runningApplications.first(where: { !$0.isTerminated && $0.bundleURL?.standardizedFileURL == targetStd }) {
+                    guard let path=running.bundleURL?.path, pin.matches(path) else { finish(false,nil); return }
+                    let ticket=holds.begin(pin)
+                    finish(running.activate(options: []),{ holds.end(ticket,pin:pin,with:running) })
                     return
                 }
             }
@@ -2175,7 +2154,7 @@ final class LibraryStore: ObservableObject {
             guard Self.allowOfflineLaunch(ifNeeded: offline.ask || conflict, ask: {
                 Self.offlineLaunchAlert(conflict: conflict)
             }) else {
-                close(lockFD)
+                holds.releaseSyncLock(reservation,fd:lockFD)
                 completion?()
                 return
             }
@@ -2183,34 +2162,50 @@ final class LibraryStore: ObservableObject {
                 do {
                     try CloudSaveHistory.protectOfflineStart(title: slot.title, nxNative: slot.nxNative)
                 } catch {
-                    close(lockFD)
+                    holds.releaseSyncLock(reservation,fd:lockFD)
                     self.message = FriendlyError.describe(error)
                     completion?()
                     return
                 }
             }
-            self.pending[pendingKey] = pendingTitle
+            guard pin.matches(launchPath) else { finish(false,nil); return }
             if let open {
-                finish(open(url))
+                finish(open(url),nil)
             } else {
                 let cfg = NSWorkspace.OpenConfiguration()
                 let portableEnv = Self.portableLaunchEnvironment(titleID: launchTitleID, engine: expectedEngine, appPath: launchPath)
                 if !portableEnv.isEmpty {
                     cfg.environment = portableEnv
                 }
+                let ticket=holds.begin(pin) { [weak owner=self] interval in
+                    owner?.finishSession(LaunchSession(startedUptime:interval.start,endedAt:interval.date,
+                                                       endedUptime:interval.end,game:(pendingTitle,pendingKey)))
+                }
+                var response:NSRunningApplication?
                 Self.openWithRegistrationRecovery(open: { complete in
                     DispatchQueue.main.async {
+                        guard pin.matches(launchPath) else { complete(false,nil); return }
                         NSWorkspace.shared.openApplication(at: url, configuration: cfg) { app, error in
-                            complete(app != nil, error)
+                            DispatchQueue.main.async {
+                                if let app {
+                                    response=app
+                                    let matches=app.bundleURL.map { pin.matches($0.path) } ?? false
+                                    complete(matches,nil)
+                                } else {
+                                    complete(false,error)
+                                }
+                            }
                         }
                     }
                 }, register: { complete in
                     DispatchQueue.global(qos: .userInitiated).async {
                         let lsreg = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
-                        complete(Sh.ok([lsreg, "-f", url.path]))
+                        complete(pin.matches(launchPath) && Sh.ok([lsreg, "-f", url.path]))
                     }
                 }, finish: { success in
-                    DispatchQueue.main.async { finish(success) }
+                    DispatchQueue.main.async {
+                        finish(success,{ holds.end(ticket,pin:pin,with:response) })
+                    }
                 })
             }
         }

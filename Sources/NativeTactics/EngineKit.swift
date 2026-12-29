@@ -134,7 +134,15 @@ struct EngineKit: Decodable, Equatable, Sendable {
         let file = try FileHandle(forReadingFrom: url)
         defer { try? file.close() }
         var hash = SHA256()
-        while let block = try file.read(upToCount: 1 << 20), !block.isEmpty { hash.update(data: block) }
+        // The surrounding task may not drain its pool until the entire engine has been verified.
+        while true {
+            let more = try autoreleasepool { () throws -> Bool in
+                guard let block = try file.read(upToCount: 1 << 20), !block.isEmpty else { return false }
+                hash.update(data: block)
+                return true
+            }
+            if !more { break }
+        }
         return hex(hash.finalize())
     }
 

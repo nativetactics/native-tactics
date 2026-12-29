@@ -187,9 +187,11 @@ enum BuildHints {
         (try? url.resourceValues(forKeys: [.volumeIdentifierKey]))?.volumeIdentifier as? NSObject
     }
 
-    private struct DirectoryID: Equatable {
+    struct DirectoryID: Equatable {
         let device: dev_t
         let inode: ino_t
+        let generation: UInt32
+        let owner: uid_t
 
         init(_ parent: Int32, _ name: String) throws {
             var info = stat()
@@ -199,6 +201,8 @@ enum BuildHints {
             }
             device = info.st_dev
             inode = info.st_ino
+            generation = info.st_gen
+            owner = info.st_uid
         }
 
         func removeIfUnchanged(_ parent: Int32, _ name: String) -> Bool {
@@ -215,9 +219,53 @@ enum BuildHints {
         }
     }
 
+    // Coordinate with InstalledPlayLease, including on shared / removable media.
+    // These are existing apps, not private cache entries. No uid or mode policy.
+    private static func lockApp(_ fd: Int32) throws {
+        guard flock(fd, LOCK_EX | LOCK_NB) == 0 else {
+            throw BuildError.message(L.t("The app is busy or cannot be locked for replacement.",
+                                         "Игра занята или недоступна для безопасной замены."))
+        }
+    }
+
+    private static func checkLocation(_ url: URL, parent: Int32) throws {
+        guard let raw = realpath(url.deletingLastPathComponent().path, nil) else { throw CloudError.changed }
+        defer { free(raw) }
+        guard let path = String(validatingUTF8: raw),
+              try DirectoryID(AT_FDCWD, path) == DirectoryID(parent, ".") else { throw CloudError.changed }
+        let directory = URL(fileURLWithPath: path, isDirectory: true)
+        try InstalledExchangeSeal.requirePublicParent(directory)
+        try InstalledExchangeBarrier.requireAvailable(directory.appendingPathComponent(url.lastPathComponent))
+    }
+
+    /// macOS swaps names unconditionally. Treat any unexpected pair as unresolved.
+    /// Do not try another exchange or recursively delete either side on failure.
+    static func verifyExchange(from: URL, folder: Int32, to: URL, parent: Int32,
+                               ready: DirectoryID, replaced: DirectoryID?) throws {
+        do {
+            try checkLocation(from, parent: folder)
+            try checkLocation(to, parent: parent)
+            guard try DirectoryID(parent, to.lastPathComponent) == ready,
+                  try DirectoryID(AT_FDCWD, to.path) == ready else { throw CloudError.changed }
+            if let replaced {
+                guard try DirectoryID(folder, from.lastPathComponent) == replaced,
+                      try DirectoryID(AT_FDCWD, from.path) == replaced else { throw CloudError.changed }
+            } else {
+                var info = stat()
+                guard fstatat(folder, from.lastPathComponent, &info, AT_SYMLINK_NOFOLLOW) != 0,
+                      errno == ENOENT else { throw CloudError.changed }
+            }
+        } catch {
+            throw BuildError.message(L.t("Cannot confirm the installation. Check both locations before retrying.",
+                                         "Не удалось подтвердить установку. Перед повтором проверьте обе папки.")
+                                     + "\n" + from.path + "\n" + to.path)
+        }
+    }
+
     /// Keep the direct move/replace only when both volumes are known to be the same.
     static func publish(staging: String, final outApp: String,
                         mount: BuildMount? = nil,
+                        selection: BuildOutput? = nil,
                         volume: (URL) -> NSObject? = volumeID,
                         space: (URL) -> UInt64? = { BuildCapacity.available($0) },
                         warning: (String) -> Void = { fputs($0 + "\n", stderr) },
@@ -232,31 +280,72 @@ enum BuildHints {
         let stagingURL = URL(fileURLWithPath: staging)
         let outURL = URL(fileURLWithPath: outApp)
         let outParent = outURL.deletingLastPathComponent()
-        let stageVol = volume(stagingURL)
-        let sameVolume = stageVol != nil && stageVol == volume(outParent)
-        let replacing = fm.fileExists(atPath: outApp)
-        let sourceID = sameVolume ? nil : try? DirectoryID(AT_FDCWD, staging)
+        let sourceID = try? DirectoryID(AT_FDCWD, staging)
+        var sameVolume = false
         do {
+            let changed = BuildError.message(L.t("The app or its folder changed during copying. Installation stopped.",
+                                                 "Во время копирования приложение или его папка изменились. Установка остановлена."))
+            guard let original = sourceID else { throw changed }
+            let name = outURL.lastPathComponent, sourceName = stagingURL.lastPathComponent
+            let parent = open(outParent.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+            guard parent >= 0 else { throw changed }
+            defer { close(parent) }
+            let sourceParent = open(stagingURL.deletingLastPathComponent().path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+            guard sourceParent >= 0 else { throw changed }
+            defer { close(sourceParent) }
+            let flags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC
+            let source = openat(sourceParent, sourceName, flags)
+            guard source >= 0 else { throw changed }
+            defer { close(source) }
+            guard try DirectoryID(source, ".") == original else { throw changed }
+            try lockApp(source)
+            // Pin the initial target before any callbacks. Let readers continue
+            // during a long copy. Refuse publication if still in use at commit.
+            let prior = openat(parent, name, flags)
+            guard prior >= 0 || errno == ENOENT else { throw changed }
+            defer { if prior >= 0 { close(prior) } }
+            let replacing = prior >= 0
+            let previous = replacing ? try DirectoryID(prior, ".") : nil
+            try selection?.requireTarget(outApp, parent: parent, prior: previous)
+            let partial = staging + ".partial"
+            let partialID = try? DirectoryID(AT_FDCWD, partial)
+            let stageVol = volume(stagingURL)
+            sameVolume = stageVol != nil && stageVol == volume(outParent)
             let destination = try mount ?? BuildMount.capture(outParent)
             try destination?.recheck()
+            try checkLocation(stagingURL, parent: sourceParent)
+            try checkLocation(outURL, parent: parent)
+
+            func permit() throws {
+                if replacing { try lockApp(prior) }
+                try BuildFilePlan.requirePublish(staging: staging, final: outApp)
+                try destination?.recheck()
+                try checkLocation(stagingURL, parent: sourceParent)
+                try checkLocation(outURL, parent: parent)
+                try selection?.requireTarget(outApp, parent: parent, prior: previous)
+                guard try DirectoryID(sourceParent, sourceName) == original,
+                      try DirectoryID(AT_FDCWD, staging) == original else { throw changed }
+                if let previous {
+                    guard try DirectoryID(parent, name) == previous,
+                          try DirectoryID(AT_FDCWD, outApp) == previous else { throw changed }
+                }
+            }
+
             if sameVolume {
-                if replacing {
-                    _ = try fm.replaceItemAt(outURL, withItemAt: stagingURL, backupItemName: nil, options: .usingNewMetadataOnly)
-                } else {
-                    try fm.moveItem(at: stagingURL, to: outURL)
+                try permit()
+                let operation = UInt32(replacing ? RENAME_SWAP : RENAME_EXCL)
+                guard renameatx_np(sourceParent, sourceName, parent, name, operation) == 0 else {
+                    throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
                 }
-                removeStaging(staging)
+                try verifyExchange(from: stagingURL, folder: sourceParent, to: outURL, parent: parent,
+                                   ready: original, replaced: previous)
+                if let previous, !previous.removeIfUnchanged(sourceParent, sourceName) {
+                    warning("[app-copy] " + L.t("Previous app retained at ", "Предыдущая копия оставлена в ") + staging)
+                }
+                if fm.fileExists(atPath: partial), partialID?.removeIfUnchanged(AT_FDCWD, partial) != true {
+                    warning("[app-copy] " + L.t("Temporary item retained at ", "Временный объект оставлен в ") + partial)
+                }
             } else {
-                guard let original = sourceID else {
-                    throw BuildError.message(L.t("Expected an app directory.", "Ожидалась папка приложения."))
-                }
-                let partial = staging + ".partial"
-                let partialID = try? DirectoryID(AT_FDCWD, partial)
-                let parent = open(outParent.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
-                guard parent >= 0 else { throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
-                defer { close(parent) }
-                let name = outURL.lastPathComponent
-                let previous = replacing ? try DirectoryID(parent, name) : nil
                 try BuildCapacity.checkCopy(stagingURL, target: outParent, space: space, warning: warning)
                 try destination?.recheck()
                 let temp = outParent.appendingPathComponent(".nt-copy-\(UUID().uuidString).noindex", isDirectory: true)
@@ -276,8 +365,9 @@ enum BuildHints {
                 var cleanupID: DirectoryID?
                 var rootFD: Int32 = -1
                 var installed = false
+                var unresolved = false
                 func cleanup() -> Bool {
-                    guard ownsFolder() else { return false }
+                    guard !unresolved, ownsFolder() else { return false }
                     if let cleanupID, !cleanupID.removeIfUnchanged(folder, name) { return false }
                     return ownsFolder() && unlinkat(parent, leaf, AT_REMOVEDIR) == 0
                 }
@@ -294,8 +384,7 @@ enum BuildHints {
                     if rootFD >= 0 { close(rootFD) }
                     if folder >= 0 { close(folder) }
                 }
-                let changed = BuildError.message(L.t("The app or its folder changed during copying. Installation stopped.",
-                                                     "Во время копирования приложение или его папка изменились. Установка остановлена."))
+                // Both the source and the destination directory are already pinned.
                 guard ownsFolder() else { throw changed }
                 let copy = temp.appendingPathComponent(name, isDirectory: true)
                 // Pin an empty, private root before the first byte is copied.
@@ -311,6 +400,7 @@ enum BuildHints {
                     (try? DirectoryID(AT_FDCWD, copy.path)) == candidate
                 }
                 guard copyStillOwned() else { throw changed }
+                try lockApp(rootFD)
                 cleanupID = candidate
                 guard (try? DirectoryID(AT_FDCWD, staging)) == original else { throw changed }
                 // With a trailing slash copyfile(3) fills our existing directory.
@@ -322,11 +412,9 @@ enum BuildHints {
                 }
                 guard copyStillOwned() else { throw changed }
                 try verifyCopy(copy.path)
-                try BuildFilePlan.requirePublish(staging: staging, final: outApp)
-                try destination?.recheck()
-                guard ownsFolder(), (try? DirectoryID(AT_FDCWD, staging)) == original,
-                      try DirectoryID(folder, name) == candidate,
-                      try previous == nil || DirectoryID(parent, name) == previous else { throw changed }
+                try checkLocation(copy, parent: folder)
+                try permit()
+                guard copyStillOwned(), try DirectoryID(rootFD, ".") == candidate else { throw changed }
                 // No remove-then-move fallback. On failure the previous app stays in place.
                 let flags = UInt32(replacing ? RENAME_SWAP : RENAME_EXCL)
                 guard renameatx_np(folder, name, parent, name, flags) == 0 else {
@@ -337,6 +425,10 @@ enum BuildHints {
                     }
                     throw NSError(domain: NSPOSIXErrorDomain, code: Int(code))
                 }
+                unresolved = true
+                try verifyExchange(from: copy, folder: folder, to: outURL, parent: parent,
+                                   ready: candidate, replaced: previous)
+                unresolved = false
                 installed = true
                 cleanupID = previous
                 if !original.removeIfUnchanged(AT_FDCWD, staging) { warnAbout(staging) }
@@ -351,6 +443,7 @@ enum BuildHints {
                 guard let sourceID, (try? DirectoryID(AT_FDCWD, staging)) == sourceID else { return reason }
                 return reason + "\n" + L.t("The original build is in \(staging)", "Собранное приложение осталось в \(staging)")
             }
+            guard let sourceID, (try? DirectoryID(AT_FDCWD, staging)) == sourceID else { return FriendlyError.describe(error) }
             return L.t("Could not publish app (\(error.localizedDescription)). Staging left at \(staging)",
                        "Не удалось опубликовать приложение (\(error.localizedDescription)). Staging: \(staging)")
         }

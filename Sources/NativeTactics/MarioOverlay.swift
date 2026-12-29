@@ -66,10 +66,16 @@ enum MarioOverlay {
             target = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
         }
         var h = SHA256()
-        while let block = try src.read(upToCount: 1 << 20), !block.isEmpty {
-            if shouldStop() { throw CancellationError() }
-            h.update(data: block)
-            try target?.write(contentsOf: block)
+        // Never keep Foundation's temporary data alive across a whole game image.
+        while true {
+            let more = try autoreleasepool { () throws -> Bool in
+                guard let block = try src.read(upToCount: 1 << 20), !block.isEmpty else { return false }
+                if shouldStop() { throw CancellationError() }
+                h.update(data: block)
+                try target?.write(contentsOf: block)
+                return true
+            }
+            if !more { break }
         }
         try target?.close()
         return h.finalize().map { String(format: "%02x", $0) }.joined()

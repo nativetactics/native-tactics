@@ -4512,7 +4512,12 @@ enum SelfTest {
                   unknown.hasUpdates && unknown.recommendation == .fullRebuild &&
                   unknown.updateAction == .openBuilder && unknown.recommendationTitle != repUpToDate.recommendationTitle)
 
-            try checkFastHostCompatibility(in: tmp, check: { name, result in check(name, result) })
+            do {
+                try checkFastHostCompatibility(in: tmp, check: { name, result in check(name, result) })
+            } catch {
+                let issue = error as NSError
+                check("Host compatibility test threw: \(issue.domain) \(issue.code) \(issue.localizedDescription)", false)
+            }
 
             // ShelfGridNav: keyboard & GameController 2D grid navigation
             let navIds = ["a", "b", "c", "d", "e"]
@@ -4798,7 +4803,7 @@ enum SelfTest {
         return failed == 0 ? 0 : 1
     }
 
-    private static func checkFastHostCompatibility(in tmp: URL, check: (String, Bool) -> Void) throws {
+    static func checkFastHostCompatibility(in tmp: URL, check: (String, Bool) -> Void) throws {
         let fm = FileManager.default
         let fixture = tmp.appendingPathComponent("fast-host-compatibility")
         let repo = fixture.appendingPathComponent("upstream-nxnative")
@@ -4956,13 +4961,14 @@ enum SelfTest {
         check("fast update requires the compiled profile fingerprint", report()?.fastSource == nil)
         try originalInfo.write(to: info)
 
+        enum ExpectedInterruption: Error { case afterRecord }
         do {
             try FastHostUpdater.installVerifiedClone(at: app, canReplace: { true }) { clone in
                 try EngineBuildProvenance.record(snapshot, in: clone, fullBuild: false)
-                throw CocoaError(.fileWriteUnknown)
+                throw ExpectedInterruption.afterRecord
             }
             check("failed staged update leaves the original host revision", false)
-        } catch {
+        } catch ExpectedInterruption.afterRecord {
             let actual = try Data(contentsOf: info)
             check("failed staged update leaves the original host revision", actual == originalInfo && report()?.fastSource == candidate)
         }

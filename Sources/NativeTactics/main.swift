@@ -53,7 +53,8 @@ if Paths.envSupport == nil {
 #endif
 // CLI / secure-migrate / snapshots: synchronous SecureStore.launch.
 // GUI: schedule migration on Setup.queue BEFORE WizardModel.revalidate (same serial queue).
-if !isRemote && !isSelfTest && !isSecureMigrate && args != ["--cli", "--install-build-modules"] {
+if !isRemote && !isSelfTest && !isSecureMigrate && !(isCLI && InstalledRebuild.isRequested(args))
+    && args != ["--cli", "--install-build-modules"] {
     if isCLI || isSnapshots {
         SecureStore.launch()
     } else {

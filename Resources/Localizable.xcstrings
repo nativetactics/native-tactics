@@ -528,6 +528,23 @@
         }
       }
     },
+    "Another window is already preparing this game.": {
+      "comment": "FastHostUpdater.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Another window is already preparing this game."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Эта игра уже готовится в другом окне."
+          }
+        }
+      }
+    },
     "Any Mac gamepad works; face buttons follow on-screen prompts.": {
       "comment": "Views.swift",
       "localizations": {
@@ -919,6 +936,23 @@
         }
       }
     },
+    "Building a test copy…": {
+      "comment": "FastHostUpdater.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Building a test copy…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Собираю тестовую копию…"
+          }
+        }
+      }
+    },
     "Building launcher…": {
       "comment": "FastHostUpdater.swift",
       "localizations": {
@@ -1119,6 +1153,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Отменено"
+          }
+        }
+      }
+    },
+    "Cannot confirm rollback. Check both app locations.": {
+      "comment": "CloudAppStore.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cannot confirm rollback. Check both app locations."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Откат не подтверждён. Проверьте обе папки приложения."
+          }
+        }
+      }
+    },
+    "Cannot confirm the installation. Check both locations before retrying.": {
+      "comment": "BuildHints.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cannot confirm the installation. Check both locations before retrying."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось подтвердить установку. Перед повтором проверьте обе папки."
           }
         }
       }
@@ -1412,6 +1480,23 @@
         }
       }
     },
+    "Check the temporary folder before removing it.": {
+      "comment": "CloudAppStore.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check the temporary folder before removing it."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверьте временную папку перед удалением."
+          }
+        }
+      }
+    },
     "Checking archive…": {
       "comment": "CloudAppStore.swift",
       "localizations": {
@@ -1582,6 +1667,23 @@
         }
       }
     },
+    "Checking local update data…": {
+      "comment": "FastHostUpdater.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking local update data…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверяю данные для обновления…"
+          }
+        }
+      }
+    },
     "Checking memory address ranges": {
       "comment": "BuildProgressDetails.swift",
       "localizations": {
@@ -1629,6 +1731,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Проверяю движок и применяю патчи…"
+          }
+        }
+      }
+    },
+    "Checking the installed game…": {
+      "comment": "FastHostUpdater.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking the installed game…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверяю установленную игру…"
           }
         }
       }
@@ -4013,6 +4132,23 @@
         }
       }
     },
+    "Existing test copy verified. No new build was started.": {
+      "comment": "FastHostUpdater.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Existing test copy verified. No new build was started."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Готовая копия проверена. Повторная сборка не запускалась."
+          }
+        }
+      }
+    },
     "Expected an app directory.": {
       "comment": "BuildHints.swift",
       "localizations": {
@@ -4451,6 +4587,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Для файлов NUP и распакованных игр Switch 2 выберите движок nxnative."
+          }
+        }
+      }
+    },
+    "For single-game packages with saved inputs. Creates a private test copy and leaves the installed game in place.": {
+      "comment": "EngineUpdateChecker.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "For single-game packages with saved inputs. Creates a private test copy and leaves the installed game in place."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Для одной игры без дополнений с сохранёнными данными сборки. Тестовая копия создаётся отдельно, установленная игра остаётся на месте."
           }
         }
       }
@@ -5641,6 +5794,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Локальная сборка отличается от архива в облаке"
+          }
+        }
+      }
+    },
+    "Local data could not be verified. You can still open the builder.": {
+      "comment": "FastHostUpdater.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Local data could not be verified. You can still open the builder."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось проверить локальные данные. Можно открыть мастер."
           }
         }
       }
@@ -7413,6 +7583,57 @@
         }
       }
     },
+    "Preparation is incomplete. Check the previous attempt before starting again.": {
+      "comment": "FastHostUpdater.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preparation is incomplete. Check the previous attempt before starting again."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подготовка не завершена. Сначала проверьте предыдущую попытку."
+          }
+        }
+      }
+    },
+    "Preparation stopped.": {
+      "comment": "FastHostUpdater.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preparation stopped."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подготовка остановлена."
+          }
+        }
+      }
+    },
+    "Prepare from installed game": {
+      "comment": "EngineUpdateChecker.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prepare from installed game"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подготовить из установленной игры"
+          }
+        }
+      }
+    },
     "Preparing build command": {
       "comment": "BuildProgressDetails.swift",
       "localizations": {
@@ -7528,6 +7749,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Предпросмотр недоступен: "
+          }
+        }
+      }
+    },
+    "Previous app retained at ": {
+      "comment": "BuildHints.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Previous app retained at "
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Предыдущая копия оставлена в "
           }
         }
       }
@@ -9096,6 +9334,23 @@
         }
       }
     },
+    "Stop preparation": {
+      "comment": "EngineUpdateChecker.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop preparation"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Остановить подготовку"
+          }
+        }
+      }
+    },
     "Stop watching": {
       "comment": "Views.swift",
       "localizations": {
@@ -9283,6 +9538,40 @@
         }
       }
     },
+    "Temporary item retained at ": {
+      "comment": "BuildHints.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Temporary item retained at "
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Временный объект оставлен в "
+          }
+        }
+      }
+    },
+    "Test copy ready for game checks. Your installed game is unchanged.": {
+      "comment": "FastHostUpdater.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Test copy ready for game checks. Your installed game is unchanged."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Копия готова к проверке в игре. Установленная игра без изменений."
+          }
+        }
+      }
+    },
     "The active player is uncertain. Choose a registered profile to continue.": {
       "comment": "ManualSaveProfilePicker.swift",
       "localizations": {
@@ -9317,6 +9606,23 @@
         }
       }
     },
+    "The app is busy or cannot be locked for replacement.": {
+      "comment": "BuildHints.swift, CloudAppStore.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The app is busy or cannot be locked for replacement."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Игра занята или недоступна для безопасной замены."
+          }
+        }
+      }
+    },
     "The app or its folder changed during copying. Installation stopped.": {
       "comment": "BuildHints.swift",
       "localizations": {
@@ -9347,6 +9653,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Приложение установлено. Безопасно очистить временную папку не удалось."
+          }
+        }
+      }
+    },
+    "The build settings, app or folder changed. Check the destination and start again.": {
+      "comment": "BuildOutput.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The build settings, app or folder changed. Check the destination and start again."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Параметры сборки, игра или папка изменились. Проверьте путь и запустите сборку снова."
           }
         }
       }
@@ -9946,6 +10269,23 @@
         }
       }
     },
+    "The temporary folder needs inspection before another attempt.": {
+      "comment": "FastHostUpdater.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The temporary folder needs inspection before another attempt."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Перед следующим запуском нужно проверить временную папку."
+          }
+        }
+      }
+    },
     "This Mac already has keys or firmware. Restoring from the vault will replace them.": {
       "comment": "Views.swift",
       "localizations": {
@@ -10044,6 +10384,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "У этой игры пока нет файлов сохранений."
+          }
+        }
+      }
+    },
+    "This game is up to date.": {
+      "comment": "FastHostUpdater.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This game is up to date."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Игра уже обновлена."
           }
         }
       }
@@ -10707,6 +11064,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Проверяю предыдущий движок…"
+          }
+        }
+      }
+    },
+    "Verifying the test copy…": {
+      "comment": "FastHostUpdater.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verifying the test copy…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверяю тестовую копию…"
           }
         }
       }

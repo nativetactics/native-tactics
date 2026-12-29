@@ -159,35 +159,58 @@ enum BuildReceiptStore {
         let fd = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW_ANY | O_NONBLOCK)
         guard fd >= 0 else { return nil }
         defer { close(fd) }
-        var a = stat(), b = stat()
+        var a = stat(), b = stat(), linked = stat()
         guard fstat(fd, &a) == 0, a.st_mode & S_IFMT == S_IFREG,
               a.st_size >= 0, a.st_size <= max else { return nil }
         let h = FileHandle(fileDescriptor: fd, closeOnDealloc: false)
         guard let value = try? body(h, Int(a.st_size)),
               fstat(fd, &b) == 0, a.st_size == b.st_size,
               a.st_ctimespec.tv_sec == b.st_ctimespec.tv_sec,
-              a.st_ctimespec.tv_nsec == b.st_ctimespec.tv_nsec else { return nil }
+              a.st_ctimespec.tv_nsec == b.st_ctimespec.tv_nsec,
+              lstat(path, &linked) == 0, linked.st_dev == b.st_dev, linked.st_ino == b.st_ino,
+              linked.st_size == b.st_size, linked.st_ctimespec.tv_sec == b.st_ctimespec.tv_sec,
+              linked.st_ctimespec.tv_nsec == b.st_ctimespec.tv_nsec else { return nil }
         return value
     }
 
-    private static func sha256File(_ url: URL, metrics: BuildReceiptMetrics? = nil, maxBytes: Int = 256 << 20) -> String? {
-        withRegular(url, max: maxBytes) { h, size in
-            var hasher = SHA256(), remaining = size
-            guard size > 0 else { return nil }
-            while remaining > 0 {
-                guard let chunk = try h.read(upToCount: min(remaining, 65536)), !chunk.isEmpty else { return nil }
-                remaining -= chunk.count
-                metrics?.bytesRead += Int64(chunk.count)
-                hasher.update(data: chunk)
+    private struct HashedFile {
+        let size: Int
+        let prefix: Data
+        let digest: String
+    }
+
+    private static func hashedFile(_ url: URL, metrics: BuildReceiptMetrics?, maxBytes: Int,
+                                   prefixCount: Int = 0) -> HashedFile? {
+        withRegular(url, max:maxBytes) { h, size in
+            var hasher=SHA256(), remaining=size
+            var prefix=Data()
+            guard size>0, prefixCount>=0, prefixCount<=8, size>=prefixCount else { return nil }
+            while remaining>0 {
+                guard let chunk=try h.read(upToCount:min(remaining,65536)), !chunk.isEmpty else { return nil }
+                remaining-=chunk.count
+                if prefix.count<prefixCount { prefix.append(contentsOf:chunk.prefix(prefixCount-prefix.count)) }
+                metrics?.bytesRead+=Int64(chunk.count)
+                hasher.update(data:chunk)
             }
-            metrics?.filesHashed += 1
-            return hasher.finalize().map { String(format:"%02x", $0) }.joined()
+            metrics?.filesHashed+=1
+            let digest=hasher.finalize().map { String(format:"%02x",$0) }.joined()
+            return HashedFile(size:size,prefix:prefix,digest:digest)
         }
+    }
+
+    private static func sha256File(_ url: URL, metrics: BuildReceiptMetrics? = nil, maxBytes: Int = 256 << 20) -> String? {
+        hashedFile(url,metrics:metrics,maxBytes:maxBytes)?.digest
     }
 
     private static func readSmallData(_ url: URL, maxBytes: Int = 2 << 20, metrics: BuildReceiptMetrics? = nil) -> Data? {
         withRegular(url, max: maxBytes) { h, size in
-            guard size > 0, let data = try h.readToEnd(), data.count == size else { return nil }
+            guard size > 0 else { return nil }
+            var data=Data()
+            data.reserveCapacity(size)
+            while data.count<size {
+                guard let part=try h.read(upToCount:min(65536,size-data.count)), !part.isEmpty else { return nil }
+                data.append(part)
+            }
             metrics?.bytesRead += Int64(size)
             return data
         }
@@ -195,14 +218,6 @@ enum BuildReceiptStore {
 
     static func runtimeTable(_ url: URL) -> Data? {
         readSmallData(url, maxBytes:16 << 20)
-    }
-
-    private static func header(_ url: URL, metrics: BuildReceiptMetrics?) -> Data? {
-        withRegular(url, max: 32 << 20) { h, _ in
-            guard let head = try h.read(upToCount: 8), head.count == 8 else { return nil }
-            metrics?.bytesRead += 8
-            return head
-        }
     }
 
     private static func readPlist(in app: URL, metrics: BuildReceiptMetrics? = nil) -> [String: Any]? {
@@ -422,8 +437,8 @@ enum BuildReceiptStore {
         return "none"
     }
 
-    private static func parseKV(_ url: URL, metrics: BuildReceiptMetrics?) throws -> [String: String] {
-        guard FileManager.default.fileExists(atPath: url.path) else { return [:] }
+    private static func parseKV(_ url: URL, metrics: BuildReceiptMetrics?,
+                                digests: inout [String:String]) throws -> [String: String] {
         let error = BuildReceiptError.ioFailed("pso.invalid_table")
         guard let data = tableData(url, metrics: metrics),
               let text = String(data: data, encoding: .utf8) else { throw error }
@@ -433,13 +448,15 @@ enum BuildReceiptStore {
             guard parts.count == 2, !parts[0].isEmpty,
                   out.updateValue(parts[1], forKey: parts[0]) == nil else { throw error }
         }
+        // The metadata and its digest must describe the very same bytes.
+        digests[url.lastPathComponent] = SHA256.hash(data:data).map { String(format:"%02x",$0) }.joined()
+        metrics?.filesHashed += 1
         return out
     }
 
     private static func inspectPSO(in app: URL, chain: String?, metrics: BuildReceiptMetrics?,
                                    missing: inout [String]) throws -> BuildReceipt.PSOProvenance {
-        guard let dir = psoRoot(in: app),
-              let names = try? FileManager.default.contentsOfDirectory(atPath: dir.path) else {
+        guard let dir = psoRoot(in: app) else {
             missing.append("pso.archive_dir")
             return BuildReceipt.PSOProvenance(
                 present: false, targetGPU: nil, metalToolchain: nil,
@@ -449,25 +466,31 @@ enum BuildReceiptStore {
             )
         }
         let bad = BuildReceiptError.ioFailed("pso.inconsistent_metadata")
-        guard dir.resolvingSymlinksInPath().path == dir.path else { throw bad }
+        var first=stat(), last=stat()
+        guard dir.resolvingSymlinksInPath().path == dir.path, lstat(dir.path,&first)==0,
+              first.st_mode & S_IFMT == S_IFDIR,
+              let names=try? FileManager.default.contentsOfDirectory(atPath:dir.path) else { throw bad }
         let sorted = names.filter { !$0.hasPrefix(".") }.sorted()
-        let prebuilt = try parseKV(dir.appendingPathComponent("prebuilt.tsv"), metrics: metrics)
-        let prewarm = try parseKV(dir.appendingPathComponent("prewarm.tsv"), metrics: metrics)
-        let archive = try parseKV(dir.appendingPathComponent("archive.tsv"), metrics: metrics)
+        guard sorted.count <= 8192 else { throw bad }
+        var indexSHA = [String:String](), tableSHA = [String:String]()
+        func table(_ name:String) throws -> [String:String] {
+            guard sorted.contains(name) else {
+                var alias=stat()
+                guard lstat(dir.appendingPathComponent(name).path,&alias) != 0, errno==ENOENT else { throw bad }
+                return [:]
+            }
+            return try parseKV(dir.appendingPathComponent(name),metrics:metrics,digests:&tableSHA)
+        }
+        let prebuilt = try table("prebuilt.tsv")
+        let prewarm = try table("prewarm.tsv")
+        let archive = try table("archive.tsv")
         let archives = sorted.filter { $0.hasSuffix(".mtl4a") }
         let keys = sorted.filter { $0.hasSuffix(".keys") }
         let binds = sorted.filter { $0.hasSuffix(".keys.bind") }
-        var indexSHA = [String:String](), tableSHA = [String:String]()
-        guard sorted.count <= 8192 else { throw bad }
-        for name in ["prebuilt.tsv","prewarm.tsv","archive.tsv","rest_pairs.tsv"] where sorted.contains(name) {
-            guard let hash = sha256File(dir.appendingPathComponent(name), metrics: metrics, maxBytes: 32 << 20)
+        if sorted.contains("rest_pairs.tsv") {
+            guard let hash = sha256File(dir.appendingPathComponent("rest_pairs.tsv"), metrics: metrics, maxBytes: 32 << 20)
             else { throw bad }
-            tableSHA[name] = hash
-        }
-        for name in keys + binds {
-            guard let hash = sha256File(dir.appendingPathComponent(name), metrics: metrics, maxBytes: 32 << 20)
-            else { throw bad }
-            indexSHA[name] = hash
+            tableSHA["rest_pairs.tsv"] = hash
         }
         let warm = archives.filter { $0.contains("-prewarm-") }
         let ordinary = archives.count - warm.count
@@ -481,18 +504,21 @@ enum BuildReceiptStore {
         for name in keys {
             let pair = String(name.dropLast(5)) + ".mtl4a"
             let u = dir.appendingPathComponent(name)
-            guard indexes[pair] != nil, (fileSize(u) ?? 0) >= 16,
-                  let hdr = header(u, metrics: metrics), hdr.count == 8,
-                  let magic = String(data: hdr, encoding: .ascii),
+            guard indexes[pair] != nil,
+                  let bytes = hashedFile(u,metrics:metrics,maxBytes:32<<20,prefixCount:8),bytes.size >= 16,
+                  let magic = String(data: bytes.prefix, encoding: .ascii),
                   magic == (warm.contains(pair) ? "DMPSOIX2" : "DMPSOIX3") else { throw bad }
+            indexSHA[name] = bytes.digest
             indexes[pair] = magic
             formats.insert(magic)
         }
         for name in binds {
             let pair = String(name.dropLast(".keys.bind".count)) + ".mtl4a"
             let u = dir.appendingPathComponent(name)
-            guard indexes[pair] == "DMPSOIX3", fileSize(u) == 104,
-                  header(u, metrics: metrics) == Data("DMPSOBD1".utf8) else { throw bad }
+            guard indexes[pair] == "DMPSOIX3",
+                  let bytes = hashedFile(u,metrics:metrics,maxBytes:104,prefixCount:8),bytes.size == 104,
+                  bytes.prefix == Data("DMPSOBD1".utf8) else { throw bad }
+            indexSHA[name] = bytes.digest
         }
         // A plausible header and a common stem do not authenticate the archive/index pair.
         if !binds.isEmpty { missing.append("pso.bindings_unverified") }
@@ -524,6 +550,9 @@ enum BuildReceiptStore {
             guard (ordinary > 0) == (bases > 0 || rest > 0 || compute > 0) else { throw bad }
         } else { missing.append("pso.pipeline_counts") }
         if archives.isEmpty { missing.append("pso.archives") }
+        guard lstat(dir.path,&last)==0, first.st_dev==last.st_dev, first.st_ino==last.st_ino,
+              first.st_ctimespec.tv_sec==last.st_ctimespec.tv_sec,
+              first.st_ctimespec.tv_nsec==last.st_ctimespec.tv_nsec else { throw bad }
         return try BuildReceipt.PSOProvenance(
             present: !archives.isEmpty, targetGPU: gpu, metalToolchain: tc,
             prebuiltDepth: prebuilt["depth"], prebuiltPairsHash: pairs.last,

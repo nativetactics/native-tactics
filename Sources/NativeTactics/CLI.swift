@@ -11,6 +11,7 @@ import Foundation
 enum CLI {
     static func say(_ s: String) { print(s); fflush(stdout) }
     static func run(_ argv: [String]) -> Int32 {
+        if InstalledRebuild.isRequested(argv) { return InstalledRebuild.run(argv) }
         if argv == ["--cli", "--install-build-modules"] {
             do {
                 try BuildPython.install()

@@ -1,0 +1,73 @@
+{
+  "additional_files": [
+    {
+      "file": "dm/gfx/tools/dmsh_xlate_cache.py",
+      "replacements": [
+        {
+          "new": "            if stage=='gs' and type(meta.get('geometry_stride')) is not int:return False\n            # Geometry rewrites and reflection also read the constant/storage descriptors.\n            fields_sb = ('binding','flags','cb_slot','slot','cb_offset') if stage=='gs' else ('binding','flags','cb_slot')\n            for slot,fields in (('cbufs',('slot','fixed')),('sbufs',fields_sb)):\n                if not isinstance(meta.get(slot),list):return False\n                if not all(isinstance(b,dict) and all(type(b.get(f)) is int for f in fields) for b in meta[slot]):\n                    return False\n",
+          "old": "            if stage=='gs':\n                if type(meta.get('geometry_stride')) is not int:return False\n            else:\n                for slot,fields in (('cbufs',('slot','fixed')),('sbufs',('binding','flags','cb_slot'))):\n                    if not isinstance(meta.get(slot),list):return False\n                    if not all(isinstance(b,dict) and all(type(b.get(f)) is int for f in fields) for b in meta[slot]):\n                        return False\n"
+        }
+      ]
+    },
+    {
+      "file": "dm/gfx/tools/dmsh_build.py",
+      "replacements": [
+        {
+          "new": "def cache_outputs(key, digest, cached=False, payloads=None):\n    root = cache_path(digest); files = {}\n    geometry_bundle = loc.get(key, ('',))[0][:2] == 'gs'\n    lean_coverage = None",
+          "old": "def cache_outputs(key, digest, cached=False):\n    root = cache_path(digest); files = {}"
+        },
+        {
+          "new": "        files[label] = found\n        # The six geometry variants are one result. A lean topology is optional,\n        # but all files for it must survive in every enabled target.\n        geometry_bundle = geometry_bundle or len(found) > len(required)\n        if geometry_bundle:\n            exts = ['.json'] + (['.metal'] if label == 'mac' else []) + (['.metallib'] if label in TARGETS else [])\n            for suffix in ('_bg0', '_bg1', '_bg2', '_bg3', '_bg4', '_bgv'):\n                if not all(key + suffix + ext in found for ext in exts): return None\n            lean = set()\n            for suffix in ('_bl0', '_bl1', '_bl3'):\n                present = [key + suffix + ext in found for ext in exts]\n                if all(present): lean.add(suffix)\n                elif any(present): return None\n            if lean_coverage is not None and lean_coverage != lean: return None\n            lean_coverage = lean\n    if cached:\n        import hashlib\n        # Bind the membership and bytes to this exact shader. A dropped optional\n        # topology or a swapped blob must not count as a hit. For restore keep\n        # the verified bytes until the set is complete, before any file writes.\n        try:\n            proof = json.loads(STORE.get(f'{root}/nt-outputs.v1/{key}') or b'null')\n            if not isinstance(proof, dict) or set(proof) != {'digest','files','key'}: return None\n            if proof['key'] != key or proof['digest'] != digest or not isinstance(proof['files'], dict): return None\n            members = {f'{root}/{label}/{name}' for label, names in files.items() for name in names}\n            if set(proof['files']) != members: return None\n            for src in sorted(members):\n                data = STORE.get(src)\n                if not data or hashlib.sha256(data).hexdigest() != proof['files'][src]: return None\n                if payloads is not None:\n                    import tempfile\n                    if 'buffer' not in payloads:\n                        payloads['buffer'] = tempfile.SpooledTemporaryFile(max_size=4 << 20, dir=stage_dir(\"mac\"))\n                    tmp = payloads['buffer']\n                    offset = tmp.tell()\n                    if offset + len(data) > (4 << 20): tmp.rollover()\n                    if tmp.write(data) != len(data): return None\n                    payloads[src] = (offset, len(data))\n                del data\n        except (ValueError, KeyError, TypeError, RecursionError, OverflowError):\n            return None\n    return root, files",
+          "old": "        files[label] = found\n    return root, files"
+        },
+        {
+          "new": "def restore_cache(key, digest):\n    proof = {}\n    def read_verified(name):\n        offset, size = proof[name]\n        tmp = proof['buffer']\n        tmp.seek(offset)\n        value = tmp.read(size)\n        if len(value) != size: raise OSError('short read from verified shader staging')\n        return value\n    try:\n        found = cache_outputs(key, digest, cached=True, payloads=proof)\n        if not found: return False\n        root, files = found\n        for label, names in files.items():\n            directory = stage_dir(label)\n            for name in names:\n                src = f'{root}/{label}/{name}'; dst = os.path.join(directory, name)\n                if name.endswith('.json'):\n                    data = read_verified(src)\n                    if data is None: return False   # pruned by another build since the look above: a miss, which builds it\n                    _nt_cache_write(dst, re.sub(rb'(\"chain\"\\s*:\\s*\")[^\"]*\"', rb'\\g<1>' + CHAIN.encode() + b'\"', data, count=1), binary=True)\n                else: _nt_cache_write(dst, read_verified(src), binary=True)\n        return True\n    finally:\n        if 'buffer' in proof: proof['buffer'].close()\n\n",
+          "old": "def restore_cache(key, digest):\n    found = cache_outputs(key, digest, cached=True)\n    if not found: return False\n    root, files = found\n    for label, names in files.items():\n        directory = stage_dir(label)\n        for name in names:\n            src = f'{root}/{label}/{name}'; dst = os.path.join(directory, name)\n            if name.endswith('.json'):\n                data = STORE.get(src)\n                if data is None: return False   # pruned by another build since the look above: a miss, which builds it\n                _nt_cache_write(dst, re.sub(rb'(\"chain\"\\s*:\\s*\")[^\"]*\"', rb'\\g<1>' + CHAIN.encode() + b'\"', data, count=1), binary=True)\n            elif not STORE.to_file(src, dst): return False\n    return True\n\n"
+        },
+        {
+          "new": "        try: old = json.loads(STORE.get(cache_meta_path(key)) or b'null')\n        except (ValueError, TypeError, RecursionError, OverflowError): old = None\n        if not isinstance(old, dict): old = None\n        if old and old.get('code_fp') != code_fp:",
+          "old": "        old = json.loads(STORE.get(cache_meta_path(key)) or b'null')\n        if old and old.get('code_fp') != code_fp:"
+        },
+        {
+          "new": "    root, files = found\n    import hashlib\n    file_hashes = {}\n    with STORE.batch():   # a stop leaves the whole entry or none of it",
+          "old": "    root, files = found\n    with STORE.batch():   # a stop leaves the whole entry or none of it"
+        },
+        {
+          "new": "                    encoded = json.dumps(value, ensure_ascii=False, indent=1).encode()\n                else:\n                    with open(src, 'rb') as f: encoded = f.read()\n                if not encoded: raise ValueError('empty shader output: ' + name)\n                addr = f'{root}/{label}/{name}'\n                STORE.put(addr, encoded)\n                file_hashes[addr] = hashlib.sha256(encoded).hexdigest()\n        STORE.put(f'{root}/nt-outputs.v1/{key}', json.dumps({'key':key,'digest':digest,'files':file_hashes},\n                                                          sort_keys=True, separators=(',',':')).encode())",
+          "old": "                    STORE.put(f'{root}/{label}/{name}', json.dumps(value, ensure_ascii=False, indent=1).encode())\n                else: STORE.put_file(f'{root}/{label}/{name}', src)"
+        }
+      ]
+    }
+  ],
+  "file": "scripts/build_ipa_from_nsp.py",
+  "replacements": [
+    {
+      "new": "def _nt_mod_content(mods):\n    # A same-size edit with preserved dates must still invalidate the pre-scan.\n    return tuple(_nt_prep_romfs_input(Path(d)) for d in mods)\n\n\ndef _nt_mod_result(row):\n    m = re.fullmatch(r'mod shaders: ([0-9]{1,14}); deferred: ([0-9]{1,14}); unread: 0(?:; digest: ([0-9a-f]{32}))?', row)\n    return bool(m and bool(int(m[1]) or int(m[2])) == bool(m[3]))\n\n\ndef _nt_mod_probe(kf, key):\n    if not key:\n        return None\n    try:\n        if _nt_prep_is_owned_file(kf) is None or kf.stat().st_size > 512: return None\n        check, row = kf.read_text(encoding=\"utf-8\").splitlines()\n    except (OSError, ValueError):\n        return None\n    if not _nt_mod_result(row) or check != fingerprint('nt-mod-receipt-v1', key, row): return None\n    return row\n\n\ndef scan_mod_shaders(py, repo, roms, mains, dlc_roms, mods, pkg, env, logs, inputs, g, proofs=()):\n    \"\"\"Pre-scan RomFS mod folders via shader_split.py --check-mods and return a content digest when they hold shaders\n    (or Unity files needing game bundle type trees), or None when they hold none. Keying the main split on that digest\n    means shaderless mods and edits to non-shader mod files leave the split and shader libraries cached.\"\"\"\n    kf = pkg.with_name(pkg.name + '.mods.key')\n    _nt_prep_output(kf, 'mod scan key')\n    key = None\n    if proofs and len(proofs) == len(mods) and None not in proofs:\n        key = fingerprint('nt-mod-probe-v1', *inputs, proofs, *split_profile_settings(g))\n    cached = _nt_mod_probe(kf, key)\n    if cached is None:\n        PROG.set(step='reading the mod folders')",
+      "old": "def scan_mod_shaders(py, repo, roms, mains, dlc_roms, mods, pkg, env, logs, inputs, g):\n    \"\"\"Pre-scan RomFS mod folders via shader_split.py --check-mods and return a content digest when they hold shaders\n    (or Unity files needing game bundle type trees), or None when they hold none. Keying the main split on that digest\n    means shaderless mods and edits to non-shader mod files leave the split and shader libraries cached.\"\"\"\n    kf = pkg.with_name(pkg.name + '.mods.key')\n    mod_stats = [x for i, folder in enumerate(mods) for x in (('mod', i), ('stat', Path(folder)))]\n    key = fingerprint(*inputs, *mod_stats, *split_profile_settings(g))\n    cached = reused(kf, key) if key else None\n    if cached is None:\n        rmtree(kf)\n        PROG.set(step='reading the mod folders')"
+    },
+    {
+      "new": "        cached = lines[-1]\n        if key and _nt_mod_result(cached):\n            if _nt_mod_content(mods) != proofs:\n                raise BuildError('A mod changed during shader discovery. Retry after writes finish.')\n            _nt_prep_output(kf, 'mod scan key')\n            stamp = fingerprint('nt-mod-receipt-v1', key, cached)\n            atomic_text(kf, f'{stamp}\\n{cached}\\n')\n",
+      "old": "        cached = lines[-1]\n        if key: kf.write_text(f'{key}\\n{cached}\\n')\n"
+    },
+    {
+      "new": "    # Keep the protected staging path for mods. Only the original split key includes their digest.\n    prep_on = _nt_prep_reuse_enabled(env)\n    need_stock_early = bool(mods) or not prep_on or (not write_tables and bool(derive_dlc or derive_compute))",
+      "old": "    # Keep upstream discovery, digest and diagnostics authoritative for a modded split.\n    prep_on = _nt_prep_reuse_enabled(env) and not mods\n    need_stock_early = not prep_on or (not write_tables and bool(derive_dlc or derive_compute))"
+    },
+    {
+      "new": "    mod_digest = None\n    if mods:\n        with _nt_prep_lock(pkg.parent) if prep_on else contextlib.nullcontext():\n            mod_proofs = _nt_mod_content(mods)\n            mod_digest = scan_mod_shaders(py, repo, roms, mains, dlc_roms, mods, pkg, env, logs, inputs, g, mod_proofs)\n    if mod_digest: inputs += [('mods', mod_digest)]",
+      "old": "    mod_digest = scan_mod_shaders(py, repo, roms, mains, dlc_roms, mods, pkg, env, logs, inputs, g) if mods else None\n    if mod_digest: inputs += [('mods', mod_digest)]"
+    },
+    {
+      "new": "            ready = not mods and not interrupted and pkg.is_dir() and have_tables and have_pairs\n            rec = _nt_prep_read_receipt(prep_rf, 'shader_split', prep_work_id, g.id) if ready else None\n            prep_key = None if mods else _compute_prep_key(rec)",
+      "old": "            ready = not interrupted and pkg.is_dir() and have_tables and have_pairs\n            rec = _nt_prep_read_receipt(prep_rf, 'shader_split', prep_work_id, g.id) if ready else None\n            prep_key = _compute_prep_key(rec)"
+    },
+    {
+      "new": "        if (not prep_on or (mods and not interrupted)) and key and pkg.is_dir() and have_tables and have_pairs and (note := reused(kf, key)) is not None:",
+      "old": "        if not prep_on and key and pkg.is_dir() and have_tables and have_pairs and (note := reused(kf, key)) is not None:"
+    },
+    {
+      "new": "        if mods and _nt_mod_content(mods) != mod_proofs:\n            raise BuildError('A mod changed during shader preparation. Retry after writes finish.')\n        if prep_on and not os.path.samestat(created, tmp.lstat()):",
+      "old": "        if prep_on and not os.path.samestat(created, tmp.lstat()):"
+    }
+  ]
+}

@@ -30,20 +30,20 @@
       "new": "    result = {'files': files, 'keys': {arch: (work / f'key.{arch}').read_text() if (work / f'key.{arch}').is_file() else None for arch in archs}}\n    if scope := _ntp_scope('macos'):\n        result['nt_pso_scope'] = list(scope)\n        result['nt_pso_hash'] = {name: _ntp_fingerprint(out / name) for name in files}\n    return result"
     },
     {
-      "old": "        if files and kf.is_file() and kf.read_text().strip() == key and not failed_needs_sparse_retry(work, arch):",
-      "new": "        nt_final = _ntp_address(a.platform, 'published', key)\n        nt_failed = failed_file(work, arch)\n        key = nt_final or key\n        if (files and kf.is_file() and kf.read_text().strip() == key and not failed_needs_sparse_retry(work, arch)\n                and _ntp_accept(kf, nt_final, _ntp_published_files(files), nt_failed)):"
+      "old": "        current = kf.is_file() and kf.read_text().strip() == key and not failed_needs_sparse_retry(work, arch)\n        if files and current:",
+      "new": "        # Keep whole inputs independent of the trim, even without an external scope.\n        nt_input = key\n        nt_full = _ntp_address(a.platform, 'published', nt_input)\n        nt_whole = nt_full or nt_input\n        if trim:\n            key = hashlib.sha256(json.dumps([nt_input, trim]).encode()).hexdigest()\n        nt_final = _ntp_address(a.platform, 'published', key) if trim else nt_full\n        nt_failed = failed_file(work, arch)\n        key = nt_final or key\n        if (files and kf.is_file() and kf.read_text().strip() == key and not failed_needs_sparse_retry(work, arch)\n                and _ntp_accept(kf, nt_final, _ntp_published_files(files), nt_failed)):"
     },
     {
-      "old": "            if a.batch_size and len(groups_of(bases, computes, a.batch_size)) > 1:",
-      "new": "            grouped = a.batch_size and len(groups_of(bases, computes, a.batch_size)) > 1\n            single = None if grouped else _ntp_address(a.platform, 'single', key)\n            nt_reused = False\n            if grouped:"
+      "old": "            if len(groups) > 1:",
+      "new": "            single = None if groups else _ntp_address(a.platform, 'single', nt_whole)\n            nt_reused = False\n            if len(groups) > 1:"
     },
     {
-      "old": "            else:\n                run_work = scratch.sub(f'single-{arch}', space_needed(len(bases) + len(computes)))",
-      "new": "            elif single and ext_pso_get('base', arch, single, part, nt_failed):\n                nt_reused = True\n                fb, fc, partials = [], [], [part]\n                # Only complete successes are stored. DMPSOIX3 needs these inputs even on a hit.\n                chunk_items = [(bases, computes)]\n            else:\n                run_work = scratch.sub(f'single-{arch}', space_needed(len(bases) + len(computes)))"
+      "old": "            else:\n                if groups and a.platform == 'macos':   # cached as a group of several is, whole, so a change of the trim runs no metal-tt\n                    piece, _ = compile_batch(lib_dir, bases, work / f'batches.{arch}' / groups[0][0], arch, a.platform, osmin, tv, computes, scratch=scratch)",
+      "new": "            elif single and ext_pso_get('base', arch, single, part, nt_failed):\n                nt_reused = True\n                fb, fc, partials = [], [], [part]\n                # Only complete successes are stored. DMPSOIX3 needs these inputs even on a hit.\n                chunk_items = [(bases, computes)]\n            else:\n                if groups and a.platform == 'macos':   # cached as a group of several is, whole, so a change of the trim runs no metal-tt\n                    piece, _ = compile_batch(lib_dir, bases, work / f'batches.{arch}' / groups[0][0], arch, a.platform, osmin, tv, computes, scratch=scratch)"
     },
     {
-      "old": "            parts_record(work, arch).write_text(parts_text(total, a.part_pipelines)); kf.write_text(key + '\\n')",
-      "new": "            parts_record(work, arch).write_text(parts_text(total, a.part_pipelines))\n            _ntp_record(kf, nt_final, _ntp_published_files(published[arch]), nt_failed)\n            kf.write_text(key + '\\n')\n            if single and not nt_reused and not fb and not fc and total == 1 and not sparse_fb:\n                ext_pso_put('base', arch, single, published[arch][0], nt_failed)"
+      "old": "            parts_record(work, arch).write_text(parts_text(total, a.part_pipelines, trim)); kf.write_text(key + '\\n')",
+      "new": "            parts_record(work, arch).write_text(parts_text(total, a.part_pipelines, trim))\n            _ntp_record(kf, nt_final, _ntp_published_files(published[arch]), nt_failed)\n            kf.write_text(key + '\\n')"
     },
     {
       "old": "        return build(a, lib_dir, out, work, scratch)",
@@ -56,6 +56,18 @@
     {
       "old": "    if not prewarm_complete_archive(path.parent, key): return None\n    # Bound the number of unreferenced pipelines retained in each original archive.\n    members = [(k, h) for k, h in struct.iter_unpack('<Q32s', data[64:]) if k in pending]\n    if len(members) < prewarm_minimum(size): return None\n    keep = [k for k, h in members if prewarm_member_digest(maps, pending[k], target) == h]\n    if len(keep) >= prewarm_minimum(size): return keep, key, data\n\n\n",
       "new": "    # Bound the number of unreferenced pipelines retained in each original archive.\n    members = [(k, h) for k, h in struct.iter_unpack('<Q32s', data[64:]) if k in pending]\n    if len(members) < prewarm_minimum(size) or len({k for k, _ in members}) != len(members): return None\n    keep = [k for k, h in members if prewarm_member_digest(maps, pending[k], target) == h]\n    if len(keep) < prewarm_minimum(size): return None\n    # Verify live library hints for the retained entries, but authenticate the original full archive.\n    platform = target[1]\n    nt_key = None\n    if _ntp_scope(platform):\n        cfg = prewarm_batch_script(*maps, [pending[k] for k in keep])\n        nt_key = _ntp_prewarm_address(platform, key, cfg)\n        if not nt_key: return None\n    if prewarm_complete_archive(path.parent, key, nt_key): return keep, key, data\n\n\n"
+    },
+    {
+      "old": "            published[arch] = [out / part_name(arch, n, total) for n in range(1, total + 1)]",
+      "new": "            published[arch] = [out / part_name(arch, n, total) for n in range(1, total + 1)]\n            if single and not nt_reused and not fb and not fc and total == 1 and not sparse_fb:\n                ext_pso_put('base', arch, single, partials[0], nt_failed)"
+    },
+    {
+      "old": "        if trim and current and len(groups) == 1 and published_parts(out, work, arch, a.part_pipelines):   # a whole archive of one group, from before that group was cached: it is its piece\n            piece = work / f'batches.{arch}' / groups[0][0] / f'{arch}.mtl4a'\n            publish(dst, piece); (piece.parent / kf.name).write_text(key + '\\n')\n            for f in (failed_file(work, arch), sparse_fallback_file(work, arch)):\n                if f.is_file(): shutil.copyfile(f, piece.parent / f.name)\n                else: (piece.parent / f.name).unlink(missing_ok=True)",
+      "new": "        # A published archive can seed a whole group only with a bound index and matching omissions."
+    },
+    {
+      "old": "    inputs = {'format': 2, 'image':",
+      "new": "    inputs = {'format': 2, 'trim': trim_state(a.platform), 'image':"
     }
   ],
   "additional_files": [

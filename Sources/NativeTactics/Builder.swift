@@ -12,9 +12,9 @@ enum VerifiedGameData {
         result.removeValue(forKey: variable)
         let explicit: String?
         #if NT_TEST_CLI
-        explicit = r.verifiedResourceSource
+        explicit = r.installed?.input.app.path ?? r.verifiedResourceSource
         #else
-        explicit = nil
+        explicit = r.installed?.input.app.path
         #endif
         guard (explicit != nil || (managed && r.work == nil && r.checkoutOverride == nil)),
               r.enginePath == nil, r.compat.buildable, r.compat.extraArgs.isEmpty, r.dlc.isEmpty,
@@ -41,11 +41,16 @@ enum VerifiedGameData {
         do {
             try BuildFilePlan.requireSeparate(output:name, inputs:[staging, work, engineRoot] + (explicit == nil ? [] : [r.outApp]))
         } catch { return result }
-        guard NxNativeVerify.staticCheck(app:name,expectedTitleID:title) == nil,
-              case .valid(let receipt) = BuildReceiptStore.readAndVerify(app:app),
-              receipt.titleID == title, receipt.schemaVersion >= 2,
-              Sh.run(["/usr/bin/codesign","--verify","--deep","--strict",name],onLine:nil) == 0
-        else { return result }
+        if let plan=r.installed {
+            guard plan.permits(r), plan.input.app.path == name,
+                  (try? plan.input.check()) != nil else { return result }
+        } else {
+            guard NxNativeVerify.staticCheck(app:name,expectedTitleID:title) == nil,
+                  case .valid(let receipt) = BuildReceiptStore.readAndVerify(app:app),
+                  receipt.titleID == title, receipt.schemaVersion >= 2,
+                  Sh.run(["/usr/bin/codesign","--verify","--deep","--strict",name],onLine:nil) == 0
+            else { return result }
+        }
         var current = stat()
         guard lstat(name,&current) == 0, original.st_dev == current.st_dev, original.st_ino == current.st_ino
         else { return result }
@@ -77,6 +82,10 @@ struct BuildRequest {
     var checkoutOverride: String? = nil
     /// Imported sources in this session. Keep them out of the log, defaults and build command.
     var originalInputs: [String] = []
+    /// Only a verified, private workspace prepared from a specific signed installation.
+    var installed: InstalledRebuild.Prepared? = nil
+    /// When a library action already checked the target, require that exact kit.
+    var requiredSource: EngineBuildSource? = nil
     #if NT_TEST_CLI
     var verifiedResourceSource: String? = nil
     #endif
@@ -114,6 +123,7 @@ struct BuildRequest {
     /// Engine writes here; on success BuildHints.publish swaps into outApp (failed builds never clobber a working app).
     var stagingApp: String { BuildHints.stagingApp(for: outApp) }
     var keysOptional: Bool {
+        if let installed { return installed.permits(self) }
         if let e = compat.engine, e.id == "nxnative", NxNativeInput.keysOptional(base) { return true }
         return false
     }
@@ -213,7 +223,14 @@ final class Builder {
         return true
     }
 
-    static func command(_ r: BuildRequest, scratch: BuildScratch = BuildScratch()) throws -> (exe: String, args: [String], env: [String: String], cwd: String) {
+    static func command(_ r: BuildRequest, scratch: BuildScratch = BuildScratch(),
+                        writer:EngineKitStore.Writer?=nil,
+                        shouldStop: () -> Bool = { false }) throws -> (exe: String, args: [String], env: [String: String], cwd: String) {
+        if shouldStop() { throw CancellationError() }
+        if let plan = r.installed {
+            guard plan.permits(r) else { throw InstalledBuild.unavailable }
+            try plan.check(beforeLaunch:true)
+        }
         var r = r
         r.dlc = PackageIdentity.unique(r.dlc)
         guard let e = r.compat.engine, r.compat.buildable else { throw BuildError.message(L.t("this title cannot be built here", "эту игру здесь собрать нельзя")) }
@@ -233,27 +250,36 @@ final class Builder {
             throw BuildError.message(update.reason + L.t(" Update the engine in Settings → Engines.",
                                                         " Обновите движок в Настройках → Движки."))
         }
-        if r.enginePath == nil, let stale = e.staleDerivedReason(from: configuredPath) {
+        let decision = r.enginePath.map { EngineManifest.BuildPathDecision.ready($0) }
+            ?? e.checkedBuildPath(from: configuredPath)
+        let enginePath: String
+        switch decision {
+        case .ready(let path):
+            enginePath = path
+        case .stale(let stale):
+            // A local operation has already authorized a particular source
+            // tree. Do not repair or change it in the middle of that attempt.
+            if r.installed != nil { throw BuildError.message(stale) }
             // Auto-repatch derived-nxnative if bundled nt-host is available so users never hit a manual CLI step.
-            var repaired = false
             let upstream = URL(fileURLWithPath: configuredPath, isDirectory: true).standardizedFileURL
-            if EngineLocator.isManaged(upstream, root: EngineLocator.baseRoot), let ntHost = NtHostBundle.bundledLocation() {
-                let derived = upstream.deletingLastPathComponent().appendingPathComponent("derived-nxnative", isDirectory: true)
-                let script = ntHost.appendingPathComponent("apply_nt_host.py").path
-                if Sh.run(["/usr/bin/python3", script, "--upstream", upstream.path, "--derived", derived.path], onLine: { _ in }) == 0,
-                   e.staleDerivedReason(from: configuredPath) == nil {
-                    repaired = true
-                }
-            }
-            if !repaired {
-                throw BuildError.message(stale)
-            }
+            guard EngineLocator.isManaged(upstream, root: EngineLocator.baseRoot),
+                  let ntHost = NtHostBundle.bundledLocation(),
+                  let repairLease = try EngineKitStore.application.maintenanceLease(for: upstream, using: writer)
+            else { throw BuildError.message(stale) }
+            defer { withExtendedLifetime(repairLease) {} }
+            let derived = upstream.deletingLastPathComponent().appendingPathComponent("derived-nxnative", isDirectory: true)
+            let script = ntHost.appendingPathComponent("apply_nt_host.py").path
+            if shouldStop() { throw CancellationError() }
+            guard Sh.run(["/usr/bin/python3", script, "--upstream", upstream.path, "--derived", derived.path], onLine: { _ in }) == 0,
+                  case let .ready(repaired) = e.checkedBuildPath(from: configuredPath),
+                  repaired == derived.path else { throw BuildError.message(stale) }
+            enginePath = repaired
         }
-        let enginePath = r.enginePath ?? e.preferredBuildPath(from: configuredPath)
+        try r.installed?.requireDriver(at:enginePath)
         guard e.available(at: enginePath) else { throw BuildError.message(L.t("engine checkout not found: \(enginePath)", "не найдена папка движка: \(enginePath)")) }
-        // Switch 1 always requires keys — even when the nxnative manifest marks keys as optional.
+        // Packaged imports require keys. A verified local extraction has no packages.
         if r.keys.isEmpty {
-            if kind == .switch1 {
+            if kind == .switch1 && r.installed == nil {
                 throw BuildError.message(L.t("prod.keys are required for Switch 1 packages", "для пакетов Switch 1 нужны prod.keys"))
             }
             if e.id != "nxnative" {
@@ -280,7 +306,9 @@ final class Builder {
         var packageBase = URL(fileURLWithPath: r.base).standardizedFileURL.path
         var aocDir: String? = nil
         if e.id == "nxnative" {
-            if kind == .nup {
+            if r.installed != nil {
+                guard kind == .switch1, packageBase == work else { throw InstalledBuild.unavailable }
+            } else if kind == .nup {
                 let probed = NxNativeInput.probe(r.base, titleID: r.titleID)
                 if let err = probed.error { throw BuildError.message(err) }
                 if let nupFile = NxNativeInput.resolvedNUPFile(r.base) {
@@ -361,6 +389,10 @@ final class Builder {
             }
         }
         // Engine defaults may supplement but must not replace an explicit user selection.
+        if let plan = r.installed {
+            argv += ["--package",plan.options.version]
+            try plan.requireCommand(argv)
+        }
         let userEnv = ProcessInfo.processInfo.environment
         if let tools = userEnv["TOOLCHAINS"] { env["TOOLCHAINS"] = tools }
         if userEnv["MACNATIVE_NO_METAL"] == "1" { env["MACNATIVE_NO_METAL"] = "1" }
@@ -437,10 +469,17 @@ final class Builder {
 
     /// Blocking; call off the main thread. Returns the exit status.
     /// Builds into a staging .app; on success publishes into outApp (failed builds never replace a working app).
-    func run(_ r: BuildRequest, onPreparation: (BuildProgress.Preparation?) -> Void = { _ in },
+    func run(_ r: BuildRequest, selection: BuildOutput? = nil,
+             onPreparation: (BuildProgress.Preparation?) -> Void = { _ in },
              onLine: @escaping (String, Double?) -> Void) -> Int32 {
         onPreparation(.inputs)
-        do { try BuildFilePlan.requireDestination(r) }
+        let output: BuildOutput
+        do {
+            output = try selection ?? BuildOutput(r.outApp, createOnly: r.installed != nil)
+            guard r.installed == nil || !output.replacesApp else { throw BuildOutput.changed }
+            try output.check(r.outApp)
+            try BuildFilePlan.requireDestination(r)
+        }
         catch { onLine(error.localizedDescription, nil); return 2 }
         let logURL = Paths.sub("logs").appendingPathComponent("build-\(Int(Date().timeIntervalSince1970))-\(UUID().uuidString).log")
         let created = FileManager.default.createFile(atPath: logURL.path, contents: nil, attributes: [.posixPermissions: 0o600])
@@ -472,7 +511,7 @@ final class Builder {
                 report(L.t("ERROR: prod.keys are required", "ОШИБКА: нужны prod.keys"), nil)
                 return 2
             }
-            return runPlain(r, original: r, onPreparation: onPreparation, onLine: report)
+            return runPlain(r, original: r, initial: output, onPreparation: onPreparation, onLine: report)
         }
         do {
             let inputs = [r.keys] + (r.titleKeys.map { [$0] } ?? []) + (r.firmware.map { [$0] } ?? [])
@@ -480,12 +519,14 @@ final class Builder {
                 var request = r; request.keys = plain[0]; var i = 1
                 if r.titleKeys != nil { request.titleKeys = plain[i]; i += 1 }
                 if r.firmware != nil { request.firmware = plain[i] }
-                return runPlain(request, original: r, onPreparation: onPreparation, onLine: report)
+                return runPlain(request, original: r, initial: output, onPreparation: onPreparation, onLine: report)
             }
         } catch { report("[stm-secure] " + error.localizedDescription, nil); return 2 }
     }
-    private func runPlain(_ r: BuildRequest, original: BuildRequest, onPreparation: (BuildProgress.Preparation?) -> Void,
+    private func runPlain(_ r: BuildRequest, original: BuildRequest, initial: BuildOutput,
+                          onPreparation: (BuildProgress.Preparation?) -> Void,
                           onLine: @escaping (String, Double?) -> Void) -> Int32 {
+        var target = initial
         var staged = r
         let staging = r.stagingApp
         func cancelStaging() -> Int32 {
@@ -496,6 +537,8 @@ final class Builder {
         staged.engineOut = staging
         let workPath = Builder.workDir(staged)
         func checkPlan() throws {
+            try target.check(r.outApp)
+            try r.installed?.check(beforeLaunch:false)
             try BuildFilePlan.requireDestination(original)
             try BuildFilePlan.requireSeparate(output: r.outApp, inputs: [staging, staging + ".partial", workPath])
         }
@@ -511,16 +554,24 @@ final class Builder {
         onLine(BuildVolumeLog.line(work: workPath, staging: stagingFolder, destination: destination), nil)
         let profileDir = ProfileStore.shared.dir(r.titleID)
         let engineID = r.compat.engine?.id
-        let lease: EngineKitStore.Lease?
+        var lease: EngineKitStore.Lease?
+        var maintenance: EngineKitStore.Writer?
         if engineID == "nxnative", let engine = r.compat.engine {
             onPreparation(.engine)
             let path = r.enginePath ?? r.checkoutOverride.map { ($0 as NSString).expandingTildeInPath } ?? engine.path
             do {
-                lease = try EngineKitStore.application.buildLease(for: URL(fileURLWithPath: path, isDirectory: true))
-                if lease != nil { staged.checkoutOverride = path }
+                let checkout=URL(fileURLWithPath:path,isDirectory:true)
+                let store=EngineKitStore.application
+                if r.installed==nil, r.enginePath==nil,
+                   EngineLocator.isManaged(checkout,root:store.base),
+                   engine.staleDerivedReason(from:path) != nil {
+                    maintenance=try store.maintenanceLease(for:checkout)
+                } else { lease=try store.buildLease(for:checkout) }
+                if lease != nil || maintenance != nil { staged.checkoutOverride = path }
             } catch { onLine(error.localizedDescription, nil); return 2 }
-        } else { lease = nil }
-        defer { withExtendedLifetime(lease) {} }
+        }
+        let isManaged=lease != nil || maintenance != nil
+        defer { withExtendedLifetime((lease,maintenance)) {} }
         let scratch = BuildScratch()
         defer { scratch.cleanup() }
         // Skip old games/totk engine-overlay for nxnative (uses nt-host / DM_* instead).
@@ -533,13 +584,18 @@ final class Builder {
         onPreparation(.folders)
         do { try Builder.validateWorkDir(workPath, internalVolume: engineID == "nxnative") }
         catch { onLine("ERROR: \(error)", nil); return 2 }
+        let fresh=InstalledImport.begin(original,managed:isManaged,work:workPath)
         onPreparation(.python)
         do { try PythonEnv.prepareWorkVenv(workPath, engineID: engineID, onLine: { onLine($0, nil) }) }
         catch { onLine("ERROR: \(error)", nil); return 2 }
         staged.work = workPath
         let cmd: (exe: String, args: [String], env: [String: String], cwd: String)
         onPreparation(.command)
-        do { cmd = try Builder.command(staged, scratch: scratch) } catch { onLine("ERROR: \(error)", nil); return 2 }
+        do {
+            cmd = try Builder.command(staged, scratch:scratch, writer:maintenance, shouldStop: { self.cancelled })
+        } catch is CancellationError { return cancelStaging() }
+        catch { onLine("ERROR: \(error)", nil); return 2 }
+        if cancelled { return cancelStaging() }
         // command() resolves the actual patched tree and Xcode selection for both input paths.
         if engineID == "nxnative" {
             if let message = EngineTarget.warning(cmd.cwd, developerDir: cmd.env["DEVELOPER_DIR"]) {
@@ -553,10 +609,15 @@ final class Builder {
         }
         if cancelled { return cancelStaging() }
         let engineSource = engineID == "nxnative" ? EngineBuildSource.capture(at: URL(fileURLWithPath: cmd.cwd)) : nil
+        var localProof: InstalledRebuild.Finalization?
+        if r.installed != nil {
+            do { localProof = try InstalledRebuild.Finalization(engineSource, expected: r.requiredSource) }
+            catch { onLine(InstalledBuild.unavailable.localizedDescription, nil); return 2 }
+        }
         onPreparation(.folders)
         do {
             try destinationMount?.recheck()
-            try FileManager.default.createDirectory(atPath: r.outDir, withIntermediateDirectories: true)
+            target = try target.prepareDirectory()
         } catch { onLine(error.localizedDescription, nil); return 2 }
         BuildHints.removeStaging(staging)
         let useJSON = r.compat.engine?.usesJSONProgress == true
@@ -569,10 +630,22 @@ final class Builder {
         let reuse = ShaderSnapshotPolicy.options(ProcessInfo.processInfo.environment,
             enabled: Prefs.d.bool(forKey: ShaderSnapshotPolicy.preferenceKey),
             xlateEnabled: Prefs.d.bool(forKey: ShaderSnapshotPolicy.xlatePreferenceKey))
-        let shaderEnvironment = ShaderSnapshotPolicy.buildEnvironment(cmd.env, original: r, managed: lease != nil,
+        let shaderEnvironment = ShaderSnapshotPolicy.buildEnvironment(cmd.env, original: r, managed: isManaged,
             options: reuse, engineRoot: cmd.cwd, dataRootMode: Paths.mode)
-        p.environment = VerifiedGameData.environment(shaderEnvironment, request: r, managed: lease != nil,
+        let freshToken=fresh?.launchToken()
+        let importEnvironment=InstalledImport.environment(shaderEnvironment,
+            token:engineSource == nil ? nil : freshToken,local:r.installed != nil)
+        do { try target.check(r.outApp) }
+        catch { onLine(error.localizedDescription, nil); return 2 }
+        p.environment = VerifiedGameData.environment(importEnvironment, request: r, managed: isManaged,
                                                       staging: staging, work: workPath, engineRoot: cmd.cwd)
+        if let plan = r.installed {
+            do {
+                try plan.check(beforeLaunch:true)
+                try plan.requireDriver(at: cmd.cwd)
+                guard p.environment?[VerifiedGameData.variable] == plan.input.app.path else { throw InstalledBuild.unavailable }
+            } catch { onLine(error.localizedDescription,nil); return 2 }
+        }
         p.currentDirectoryURL = URL(fileURLWithPath: cmd.cwd)
         let pipe = Pipe(); p.standardOutput = pipe; p.standardError = pipe
         onLine("$ " + Self.commandForLog([cmd.exe] + cmd.args), 0)
@@ -667,7 +740,7 @@ final class Builder {
         let achievementRules = try? Data(contentsOf: Achievements.rulesURL(r.titleID))
         let keepLocalMenus = engineID == "nxnative" && MarioOverlay.matches(r.titleID)
         var recheckMenus: MarioOverlay.Recheck?
-        if status == 0, engineSource != nil || achievementRules != nil || keepLocalMenus {
+        if status == 0, r.installed != nil || engineSource != nil || achievementRules != nil || keepLocalMenus {
             onLine(L.t("Finalizing the app", "Завершение сборки приложения"), nil)
             if cancelled { return cancelStaging() }
             do {
@@ -680,6 +753,7 @@ final class Builder {
                         profileDigest: EngineBuildProvenance.generatedProfileDigest(at: source.root, titleID: r.titleID))
                 }
                 if keepLocalMenus {
+                    try target.check(r.outApp)
                     recheckMenus = try MarioOverlay.preserve(installed: URL(fileURLWithPath: r.outApp),
                                                              staging: app, titleID: r.titleID,
                                                              shouldStop: { self.cancelled })
@@ -689,12 +763,13 @@ final class Builder {
                     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
                     try achievementRules.write(to: dir.appendingPathComponent("\(r.titleID).achievements.json"), options: .atomic)
                 }
+                var verifiedReceipt:BuildReceipt?
                 if let source=engineSource,
                    FileManager.default.fileExists(atPath: app.appendingPathComponent("Contents/Resources/dm/shader_map.tsv").path) {
                     let id=r.titleID
                     let ctx=BuildReceiptEngineContext(
                         upstreamSHA:source.revision,
-                        engineKitID:EngineKitStore.kitID(for:source.repo.deletingLastPathComponent(),base:EngineLocator.baseRoot),
+                        engineKitID:source.managedKitID,
                         patchRecipe:source.patchRecipe,
                         hostProfileSHA256:EngineBuildProvenance.generatedProfileDigest(at:source.root,titleID:id),
                         engineRoot:source.root,programIDsByIndex:try BuildReceiptStore.profileIDs(root:source.root,titleID:id))
@@ -703,6 +778,18 @@ final class Builder {
                     // Check the self-contained result before signing, as a reader without the build tree would.
                     guard case .valid(let readBack)=BuildReceiptStore.readAndVerify(app:app),
                           receipt == readBack else { throw BuildReceiptError.ioFailed("receipt.staging") }
+                    verifiedReceipt=readBack
+                }
+                if let plan = r.installed {
+                    let receipt = try plan.finish(app,verified:verifiedReceipt,stop:{ self.cancelled })
+                    guard localProof != nil else { throw InstalledBuild.unavailable }
+                    try localProof?.record(host: receipt.host.upstreamSHA, guest: receipt.guest?.upstreamSHA,
+                                           hostRecipe: receipt.host.patchRecipe, guestRecipe: receipt.guest?.patchRecipe,
+                                           kitID:receipt.host.engineKitID)
+                } else if let fresh, let source=engineSource {
+                    if try fresh.finish(app:app,engine:source.root,verified:verifiedReceipt,stop:{ self.cancelled }) {
+                        onLine(L.build("Local update data prepared.","Данные для локального обновления готовы."),nil)
+                    }
                 }
                 AppleDoubleCleaner.strip(in: app, shouldStop: { self.cancelled })
                 if cancelled { return cancelStaging() }
@@ -728,8 +815,15 @@ final class Builder {
         }
         if cancelled { return cancelStaging() }
         if status == 0 {
+            func confirmOutput() throws {
+                try checkPlan()
+                if r.installed != nil {
+                    guard let localProof else { throw InstalledBuild.unavailable }
+                    try localProof.requirePublish()
+                }
+            }
             let result = publishIfActive {
-                do { try checkPlan() }
+                do { try confirmOutput() }
                 catch { return error.localizedDescription }
                 do {
                     try recheckMenus?()
@@ -737,12 +831,12 @@ final class Builder {
                     BuildHints.removeStaging(staging)
                     return error.localizedDescription
                 }
-                return BuildHints.publish(staging: staging, final: r.outApp, mount: destinationMount,
+                return BuildHints.publish(staging: staging, final: r.outApp, mount: destinationMount, selection: target,
                                           warning: { onLine($0, nil) }) { copy in
                     onLine(L.t("Verifying the copied app", "Проверка копии приложения"), nil)
                     try BuildHints.verifyCopiedApp(copy, engineID: engineID, expectedTitleID: r.titleID)
                     // The copy can take minutes. Recheck preserved local changes before the swap.
-                    try checkPlan()
+                    try confirmOutput()
                     try recheckMenus?()
                 }
             }
@@ -752,8 +846,11 @@ final class Builder {
                 onLine("ERROR: \(err)", nil); status = 3
             } else {
                 onLine(L.t("Published → \(r.outApp)", "Опубликовано → \(r.outApp)"), 1.0)
-                do { try LibraryIndex.add(r.outApp, titleID: r.titleID) }
-                catch { onLine(L.t("Library: ", "Библиотека: ") + error.localizedDescription, nil) }
+                // A local rebuild is a candidate until it has been accepted.
+                if r.installed == nil {
+                    do { try LibraryIndex.add(r.outApp, titleID: r.titleID) }
+                    catch { onLine(L.t("Library: ", "Библиотека: ") + error.localizedDescription, nil) }
+                }
             }
         } else {
             BuildHints.removeStaging(staging)
