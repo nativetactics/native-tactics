@@ -9436,6 +9436,23 @@
         }
       }
     },
+    "Support Development…": {
+      "comment": "main.swift",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Support Development…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Поддержать разработку…"
+          }
+        }
+      }
+    },
     "Supported languages": {
       "comment": "GameDetailsSheet.swift",
       "localizations": {

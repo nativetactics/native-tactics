@@ -22,6 +22,11 @@ struct NativeTacticsApp: App {
                     AboutInfo.showPanel()
                 }
             }
+            CommandGroup(after: .help) {
+                Button(L.t("Support Development…", "Поддержать разработку…")) {
+                    NSWorkspace.shared.open(URL(string: "https://boosty.to/nativetactics")!)
+                }
+            }
         }
         Settings { SettingsView(wizard: model).environmentObject(locale).id(locale.revision) }
     }
