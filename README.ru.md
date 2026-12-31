@@ -1,6 +1,6 @@
 # Native Tactics
 
-[English](README.md) · **Русский** · [Сайт](https://nativetactics.github.io/native-tactics/) · [Обсуждения](https://github.com/nativetactics/native-tactics/discussions) · [X](https://x.com/NativeTactics) · [YouTube](https://www.youtube.com/@nativetacticsapp) · [Reddit](https://www.reddit.com/user/NativeTactics) · [r/NativeTactics](https://www.reddit.com/r/NativeTactics) · [Discord](https://discord.gg/eWP6amZnX4)
+[English](README.md) · **Русский** · [Сайт](https://nativetactics.github.io/native-tactics/) · [Обсуждения](https://github.com/nativetactics/native-tactics/discussions) · [X](https://x.com/NativeTactics) · [Bluesky](https://bsky.app/profile/nativetactics.bsky.social) · [Mastodon](https://mastodon.social/@nativetactics) · [YouTube](https://www.youtube.com/@nativetacticsapp) · [Reddit](https://www.reddit.com/user/NativeTactics) · [r/NativeTactics](https://www.reddit.com/r/NativeTactics) · [Discord](https://discord.gg/eWP6amZnX4)
 
 ![Native Tactics](docs/social-preview.png)
 
@@ -52,6 +52,10 @@ Native Tactics — мастер и лаунчер для macOS, который �
 - Сетевая игра по LAN ещё в разработке.
 - **Сообщество:** [r/NativeTactics](https://www.reddit.com/r/NativeTactics) — отзывы тестеров и сообщения об ошибках.
 - Если вы нашли баг или хотите предложить улучшение — пожалуйста, напишите в **[r/NativeTactics](https://www.reddit.com/r/NativeTactics)** или в **[GitHub Issues](https://github.com/nativetactics/native-tactics/issues)**! К сообщению удобно приложить очищенный офлайн-отчёт из **Настройки → Общие → Диагностика → Собрать отчёт диагностики…** (личные пути и ключи туда не попадают).
+
+### Поддержать
+
+Native Tactics — бесплатный проект с открытым исходным кодом. Если он вам полезен, вы можете поддержать разработку на [Boosty](https://boosty.to/nativetactics).
 
 ### Благодарности и используемые проекты
 - **[seedds/nxnative](https://github.com/seedds/nxnative)** (лицензия MIT) — основной нативный движок трансляции Switch / Switch 2 и Metal 4.

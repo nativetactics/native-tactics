@@ -1,6 +1,6 @@
 # Native Tactics
 
-**English** · [Русский](README.ru.md) · [Website](https://nativetactics.github.io/native-tactics/) · [Discussions](https://github.com/nativetactics/native-tactics/discussions) · [X](https://x.com/NativeTactics) · [YouTube](https://www.youtube.com/@nativetacticsapp) · [Reddit](https://www.reddit.com/user/NativeTactics) · [r/NativeTactics](https://www.reddit.com/r/NativeTactics) · [Discord](https://discord.gg/eWP6amZnX4)
+**English** · [Русский](README.ru.md) · [Website](https://nativetactics.github.io/native-tactics/) · [Discussions](https://github.com/nativetactics/native-tactics/discussions) · [X](https://x.com/NativeTactics) · [Bluesky](https://bsky.app/profile/nativetactics.bsky.social) · [Mastodon](https://mastodon.social/@nativetactics) · [YouTube](https://www.youtube.com/@nativetacticsapp) · [Reddit](https://www.reddit.com/user/NativeTactics) · [r/NativeTactics](https://www.reddit.com/r/NativeTactics) · [Discord](https://discord.gg/eWP6amZnX4)
 
 ![Native Tactics](docs/social-preview.png)
 
@@ -52,6 +52,10 @@ Download the [`.dmg` or `.zip`](https://github.com/nativetactics/native-tactics/
 - LAN Remote Play is still in development.
 - **Community:** [r/NativeTactics](https://www.reddit.com/r/NativeTactics) — tester feedback and bug reports.
 - Found a bug or have an idea/feature request? Please post in **[r/NativeTactics](https://www.reddit.com/r/NativeTactics)** or open an issue at **[GitHub Issues](https://github.com/nativetactics/native-tactics/issues)**! You can attach a scrubbed offline report from **Settings → General → Diagnostics → Collect Diagnostic Report…** (no personal paths or keys are included).
+
+### Support
+
+Native Tactics is free and open source. If you find it useful, you can support development on [Boosty](https://boosty.to/nativetactics).
 
 ### Credits & Upstream Projects
 - **[seedds/nxnative](https://github.com/seedds/nxnative)** (MIT License) — primary native Switch / Switch 2 runtime & Metal 4 translation engine.
